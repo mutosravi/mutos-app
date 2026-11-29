@@ -116,7 +116,7 @@
   const st = document.createElement('style'); st.textContent = S.CSS; document.head.appendChild(st);
 
   // ---------- data ----------
-  let settings = {}, series = [], items = [], parties = [], docs = [], txns = [], banks = [], weddings = [];
+  let settings = {}, series = [], items = [], parties = [], docs = [], txns = [], banks = [], weddings = [], boardEvents = [];
   const today = W.todayIST();
   async function pageAll(table) {
     const out = [];
@@ -141,7 +141,7 @@
     $('dl-states').innerHTML = ['Uttar Pradesh', 'Delhi', 'Uttarakhand', 'Haryana', 'Punjab', 'Jammu and Kashmir', 'Rajasthan', 'Madhya Pradesh', 'Bihar', 'Maharashtra', 'Karnataka', 'Gujarat', 'West Bengal', 'Chandigarh', 'Himachal Pradesh', 'Goa', 'Tamil Nadu', 'Kerala', 'Telangana'].map(x => '<option value="' + x + '">').join('');
   }
   async function loadBoard() {
-    try { weddings = W.weddingsFrom(await W.loadDocs(c, 'events')); } catch (e) { weddings = []; }
+    try { boardEvents = await W.loadDocs(c, 'events'); weddings = W.weddingsFrom(boardEvents); } catch (e) { weddings = []; boardEvents = []; }
     weddings.sort((a, b) => String(b.first).localeCompare(String(a.first)));
     $('dl-clients').innerHTML = weddings.map(w => '<option value="' + esc(w.title) + '">' + esc(W.dayShort(w.first)) + '</option>').join('');
   }
@@ -153,13 +153,27 @@
   const isBill = d => d.kind === 'invoice' || d.kind === 'gst_invoice';
   const bal = d => r2(d.total - d.paid);
   function docState(d) {
-    if (d.status === 'cancelled') return ['Cancelled', 'mute'];
-    if (d.kind === 'quotation') return d.status === 'converted' ? ['Booked', 'ok'] : d.due_date && d.due_date < today ? ['Expired', 'mute'] : ['Open', 'wait'];
+    if (d.status === 'cancelled') return [d.lost_reason ? 'Lost · ' + d.lost_reason : 'Cancelled', 'mute'];
+    if (d.kind === 'quotation') return d.status === 'converted' ? [d.booked_at ? 'Booked · billed' : 'Billed', 'ok'] : d.booked_at ? ['Booked', 'ok'] : d.due_date && d.due_date < today ? ['Expired', 'mute'] : ['Open', 'wait'];
     const b = bal(d); if (b <= 0) return ['Paid', 'ok'];
     if (d.due_date && d.due_date < today) return ['Overdue', 'no'];
     return d.paid > 0 ? ['Part paid', 'wait'] : ['Unpaid', 'no'];
   }
   const pill = d => { const [t, k] = docState(d); return '<span class="pill ' + k + '">' + t + '</span>'; };
+  // booking (049): which line is a shoot, which is waiting for a date, the shoot on the board
+  const isShootLine = l => !!String(l.event || '').trim();
+  const hasDate = l => /^\d{4}-\d{2}-\d{2}$/.test(l.date || '') && !l.tbc;
+  const evOf = id => id && boardEvents.find(e => e.id === id);
+  const toConfirm = () => { const out = []; docs.forEach(d => { if (d.kind === 'quotation' && d.booked_at && live(d)) (d.lines || []).forEach((l, i) => { if (isShootLine(l) && !l.ev && !hasDate(l)) out.push({ d, l, i }); }); }); return out; };
+  // "2 Candid Photographers, 1 Wide Photographer, 2 Cinematographers, 1 Wide Videographer, 1 Aerial" → "3+3+Dr" (the board's coverage)
+  function coverageOf(team) {
+    const t = String(team || ''); if (!t.trim()) return '';
+    const n = re => (t.match(new RegExp('(\\d+)\\s+[^,]*?' + re, 'gi')) || []).reduce((a, m) => a + Number(m.match(/\d+/)[0]), 0);
+    const ph = n('photograph'), vd = n('(?:cinematograph|videograph)'), dr = /aerial|drone/i.test(t), di = /director/i.test(t);
+    if (!ph && !vd) return '';
+    return ph + '+' + vd + (di ? '+D' : '') + (dr ? '+Dr' : '');
+  }
+  const typeOf = it => it && /wedding/i.test(it.category || it.name || '') && !/pre-?wedding/i.test(it.category || it.name || '') ? 'full' : 'short';
   function partyBal(p) {
     let b = Number(p.opening) || 0;
     docs.forEach(d => { if (d.party === p.id && live(d)) { if (isBill(d)) b += Number(d.total); else if (d.kind === 'purchase') b -= Number(d.total); } });
@@ -204,7 +218,8 @@
   function renderHome() {
     const pb = parties.map(p => partyBal(p)), collect = pb.filter(x => x > 0).reduce((a, b) => a + b, 0), pay = -pb.filter(x => x < 0).reduce((a, b) => a + b, 0);
     const cash = banks.filter(b => b.active).reduce((a, b) => a + bankBal(b), 0);
-    const openQ = docs.filter(d => d.kind === 'quotation' && d.status === 'open' && !(d.due_date && d.due_date < today));
+    const openQ = docs.filter(d => d.kind === 'quotation' && d.status === 'open' && !d.booked_at && !(d.due_date && d.due_date < today));
+    const toFix = toConfirm();
     const unpaid = docs.filter(d => isBill(d) && live(d) && bal(d) > 0).sort((a, b) => (a.due_date || a.doc_date).localeCompare(b.due_date || b.doc_date));
     const monthStart = today.slice(0, 8) + '01';
     const mSales = docs.filter(d => isBill(d) && live(d) && d.doc_date >= monthStart).reduce((a, d) => a + Number(d.total), 0);
@@ -222,6 +237,7 @@
       '<p class="meta" style="margin-top:10px">This month: bills ' + inr(mSales) + ' · received ' + inr(mIn) + ' · paid out ' + inr(mOut) + '</p>' +
       '<div class="sechead"><h2>Bills to collect</h2><button type="button" class="x" id="h-allbills">All bills</button></div>' +
       (unpaid.length ? '<div class="lst">' + unpaid.slice(0, 6).map(docRow).join('') + '</div>' : '<p class="meta">Nothing due.</p>') +
+      (toFix.length ? '<div class="sechead"><h2>Dates to confirm</h2></div><p class="meta">Booked functions with no date yet: not on the board until the date is fixed.</p><div class="lst">' + toFix.slice(0, 8).map(x => '<button type="button" class="lrow" data-doc="' + x.d.id + '" data-tbcrow><span class="nm">' + esc(x.d.title || partyOf(x.d.party).name) + ' · ' + esc(x.l.event) + '</span><span class="amt"><span class="pill wait">date?</span></span><span class="meta">' + esc(S.KIND.quotation) + ' ' + esc(x.d.number) + '</span><span></span></button>').join('') + '</div>' : '') +
       '<div class="sechead"><h2>Open quotations</h2><button type="button" class="x" id="h-allq">All quotations</button></div>' +
       (openQ.length ? '<div class="lst">' + openQ.slice(0, 5).map(docRow).join('') + '</div>' : '<p class="meta">None open.</p>') +
       '<div class="sechead"><h2>Latest money</h2><button type="button" class="x" id="h-allm">All</button></div>' +
@@ -242,9 +258,9 @@
   const KINDS = [['quotation', 'Quotations'], ['bills', 'Bills'], ['gst_invoice', 'GST invoices'], ['purchase', 'Purchases']];
   function renderBills() {
     const ofKind = d => bf.kind === 'bills' ? d.kind === 'invoice' : d.kind === bf.kind;
-    const views = bf.kind === 'quotation' ? [['open', 'Open'], ['booked', 'Booked'], ['all', 'All']] : [['due', 'To collect'], ['paid', 'Paid'], ['all', 'All']];
+    const views = bf.kind === 'quotation' ? [['open', 'Open'], ['booked', 'Booked'], ['lost', 'Lost'], ['all', 'All']] : [['due', 'To collect'], ['paid', 'Paid'], ['all', 'All']];
     if (!views.some(v => v[0] === bf.view)) bf.view = 'all';
-    const inView = d => ({ open: d.status === 'open', booked: d.status === 'converted', due: live(d) && bal(d) > 0, paid: live(d) && bal(d) <= 0, all: true })[bf.view];
+    const inView = d => ({ open: d.status === 'open' && !d.booked_at, booked: live(d) && (!!d.booked_at || d.status === 'converted'), lost: !!d.lost_reason, due: live(d) && bal(d) > 0, paid: live(d) && bal(d) <= 0, all: true })[bf.view];
     const q = bf.q.trim().toLowerCase();
     const list = docs.filter(d => ofKind(d) && inView(d) && (!q || (partyOf(d.party).name + ' ' + d.number + ' ' + (d.title || '') + ' ' + (partyOf(d.party).phone || '')).toLowerCase().includes(q)));
     const sum = list.filter(live).reduce((a, d) => a + Number(d.total), 0);
@@ -275,10 +291,13 @@
       '<div class="acts">' + (d.status !== 'cancelled' ? '<button type="button" class="pillbtn" id="dv-wa">Share on WhatsApp</button>' : '') +
       (d.kind !== 'purchase' ? '<button type="button" class="pillbtn light" id="dv-print">Print / PDF</button><button type="button" class="pillbtn light" id="dv-copy">Copy link</button>' : '') +
       (d.status === 'open' || (d.status !== 'cancelled' && !q) ? '<button type="button" class="pillbtn light" id="dv-edit">Edit</button>' : '') +
-      (q && d.status === 'open' ? '<button type="button" class="pillbtn rose" id="dv-bill">Booked: make bill</button><button type="button" class="pillbtn light" id="dv-gst">Make GST invoice</button>' : '') +
+      (q && d.status === 'open' && !d.booked_at ? '<button type="button" class="pillbtn rose" id="dv-book">✓ Booked: put on the board</button>' : '') +
+      (q && d.status === 'open' ? '<button type="button" class="pillbtn' + (d.booked_at ? ' rose' : ' light') + '" id="dv-bill">Make bill</button><button type="button" class="pillbtn light" id="dv-gst">Make GST invoice</button>' : '') +
+      (q && d.status === 'open' && !d.booked_at ? '<button type="button" class="pillbtn light" id="dv-lost">Lost…</button>' : '') +
       ((isBill(d) || d.kind === 'purchase') && d.status !== 'cancelled' && bal(d) > 0 ? '<button type="button" class="pillbtn rose" id="dv-pay">' + (d.kind === 'purchase' ? 'Pay this' : 'Record payment') + '</button>' : '') +
       '<button type="button" class="pillbtn light" id="dv-copyas">Copy as new</button>' +
       (d.status !== 'cancelled' && !(d.paid > 0) ? '<button type="button" class="pillbtn light" id="dv-cancel">Cancel…</button>' : '') + '</div>' +
+      (q && d.booked_at && live(d) ? boardPart(d) : '') +
       (pays.length ? '<h4>Payments</h4><div class="lst">' + pays.map(txnRow).join('') + '</div>' : '') +
       '<div class="preview">' + S.docHtml(d, p, Object.assign({}, settings, { gstin: settings.gstin }), banks.filter(b => b.on_bills && b.active && b.kind === 'bank')) + '</div>', true);
     wire(bg);
@@ -291,12 +310,105 @@
     on('dv-copy', async () => { try { await navigator.clipboard.writeText(shareUrl(d)); toast('Link copied'); } catch (e) { toast(shareUrl(d)); } });
     on('dv-edit', () => { close(bg); editDoc(d.kind, d); });
     on('dv-bill', () => { close(bg); editDoc('invoice', null, { from: d }); });
+    on('dv-book', () => { close(bg); bookSheet(d); });
+    on('dv-lost', () => { close(bg); lostSheet(d); });
+    bg.querySelectorAll('[data-tbcgo]').forEach(b => b.addEventListener('click', async () => {
+      const i = +b.dataset.tbcgo, inp = bg.querySelector('[data-tbcdate="' + i + '"]'), dt = inp ? inp.value : (d.lines[i] || {}).date;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dt || '')) { toast('Pick the date first', true); return; }
+      b.disabled = true;
+      const nl = JSON.parse(JSON.stringify(d.lines)); nl[i].date = dt; delete nl[i].tbc;
+      const up = await c.from('sales_docs').update({ lines: nl }).eq('id', d.id);
+      if (up.error) { b.disabled = false; toast(errMsg(up.error), true); return; }
+      const r = await c.rpc('sales_book', { p_doc: d.id, p_title: d.title || null, p_only: [i] });
+      if (r.error || (r.data && r.data.error)) { b.disabled = false; toast((r.data && r.data.error) || errMsg(r.error), true); return; }
+      close(bg); await loadBoard(); await refresh(); toast(bookedText(r.data)); openDoc(docs.find(x => x.id === d.id));
+    }));
     on('dv-gst', () => { close(bg); editDoc('gst_invoice', null, { from: d }); });
     on('dv-pay', () => { close(bg); payForm(d.kind === 'purchase' ? 'out' : 'in', { party: d.party, doc: d }); });
     on('dv-copyas', () => { close(bg); editDoc(d.kind, null, { copy: d }); });
     on('dv-cancel', () => askWhy('Cancel ' + S.KIND[d.kind].toLowerCase() + ' ' + d.number + '?', 'The number stays used; the bill shows CANCELLED.', async why => {
       const { error } = await c.from('sales_docs').update({ status: 'cancelled', cancel_why: why }).eq('id', d.id);
       if (error) { toast(errMsg(error), true); return false; } close(bg); toast('Cancelled'); await refresh(); return true; }));
+  }
+  // ---------- booking (29 Nov 2026, Ravi: "Quotation integrates with shoot board"; 049) ----------
+  const bookedText = r => { const n = (r.made || []).length, k = (r.linked || []).length, t = (r.tbc || []).length;
+    return [n ? n + ' shoot' + (n > 1 ? 's' : '') + ' put on the board' : 'Nothing new on the board', k ? k + ' already there (linked)' : '', t ? t + ' date' + (t > 1 ? 's' : '') + ' to confirm' : ''].filter(Boolean).join(' · ') + '.'; };
+  // what is on the board for a booked quotation, with what differs (the board is right about dates and places once booked)
+  function boardPart(d) {
+    const rows = (d.lines || []).map((l, i) => ({ l, i })).filter(x => isShootLine(x.l));
+    if (!rows.length) return '';
+    return '<h4>On the board</h4><div class="lst">' + rows.map(({ l, i }) => {
+      const ev = evOf(l.ev);
+      if (ev) {
+        const diff = [];
+        if (l.date && ev.date && l.date !== ev.date) diff.push('date on the board ' + S.day(ev.date) + ' (quotation: ' + S.day(l.date) + ')');
+        if (l.place && ev.location && l.place.trim().toLowerCase() !== ev.location.trim().toLowerCase()) diff.push('venue on the board ' + ev.location + ' (quotation: ' + l.place + ')');
+        if (ev.status === 'cancelled') diff.push('cancelled on the board');
+        return '<div class="lrow" style="cursor:default"><span class="nm">✓ ' + esc(ev.name) + '</span><span class="amt"></span><span class="meta">' + esc([S.day(ev.date), ev.slot, ev.location].filter(Boolean).join(' · ')) + '</span><span></span>' +
+          (diff.length ? '<span class="warnbox bd-diff" style="grid-column:1/-1;margin:4px 0 0">Differs: ' + esc(diff.join('; ')) + '. The board is right; change the bill if the price changes.</span>' : '') + '</div>';
+      }
+      if (l.ev) return '<div class="lrow" style="cursor:default"><span class="nm">' + esc(l.event) + '</span><span class="amt"><span class="pill mute">removed from the board</span></span><span class="meta">The shoot is not on the board any more.</span><span></span></div>';
+      return '<div class="lrow bd-tbc" style="cursor:default"><span class="nm">' + esc(l.event) + '</span><span class="amt"><span class="pill wait">' + (hasDate(l) ? 'not on the board yet' : 'date to confirm') + '</span></span>' +
+        '<span class="meta" style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + (hasDate(l) ? esc(S.day(l.date)) : '<input class="in" type="date" data-tbcdate="' + i + '" style="width:auto">') +
+        '<button type="button" class="pillbtn light" data-tbcgo="' + i + '" style="min-height:36px">Put on the board</button></span></div>';
+    }).join('') + '</div>';
+  }
+  function bookSheet(d) {
+    const p = partyOf(d.party), wk = d.wedding_key || p.wedding_key, w0 = wk && weddings.find(x => x.key === wk);
+    const name0 = (w0 && w0.title) || d.title || String(p.name || '').replace(/^(mr|mrs|ms|miss|dr|shri|smt)\.?\s+/i, '');
+    const fl = (d.lines || []).filter(isShootLine);
+    const bg = sheet('<h3>Booked: ' + esc(d.number) + '</h3><p class="sub">The functions go on the shoot board as shoots (no crew yet). The bill can come later; it changes nothing on the board.</p>' +
+      '<div class="form-grid"><label class="wide">Client on the board<input class="in" id="bk-client" list="dl-clients" autocomplete="off" value="' + esc(name0) + '"></label>' +
+      '<div class="wide meta" id="bk-match"></div>' +
+      '<label>Kind of client<select class="in" id="bk-occ">' + [['wedding', 'Wedding'], ['engagement', 'Engagement'], ['anniversary', 'Anniversary'], ['birthday', 'Birthday'], ['event', 'Event'], ['other', 'Other']].map(([k, t]) => '<option value="' + k + '">' + t + '</option>').join('') + '</select></label>' +
+      '<label>Contact on the day<input class="in" id="bk-cn" value="' + esc(p.name || '') + '"></label><label>Their phone<input class="in" id="bk-cp" inputmode="tel" value="' + esc(p.phone || '') + '"></label>' +
+      '<label class="wide">Family Gmail (optional: their login to the family page)<input class="in" id="bk-mail" type="email" placeholder="name@gmail.com"></label></div>' +
+      '<h4>Functions</h4>' + (fl.length ? '<div class="lst">' + fl.map(l => '<div class="lrow" style="cursor:default"><span class="nm">' + esc(l.event) + '</span><span class="amt">' + (hasDate(l) ? '' : '<span class="pill wait">date to confirm</span>') + '</span><span class="meta">' + esc([hasDate(l) ? S.day(l.date) : '', l.slot, l.place, l.coverage].filter(Boolean).join(' · ')) + '</span><span></span></div>').join('') + '</div>'
+        : '<p class="warnbox">No line has a function (Event) written: nothing would go on the board. Edit the quotation first.</p>') +
+      '<div class="acts"><button type="button" class="pillbtn light" id="bk-x">Back</button><button type="button" class="pillbtn rose" id="bk-go"' + (fl.length ? '' : ' disabled') + '>Book and put on the board</button></div>', true);
+    const g = id => bg.querySelector('#' + id);
+    const occ0 = (w0 && w0.events.find(e => e.occasion) || {}).occasion; if (occ0) g('bk-occ').value = occ0;
+    const match = () => {
+      const t = g('bk-client').value.trim().toLowerCase(), w = t && weddings.find(x => x.title.toLowerCase() === t);
+      const ph = String(p.phone || '').replace(/\D/g, '').slice(-10), byPhone = ph.length === 10 && !w ? weddings.find(x => x.events.some(e => String(e.contactPhone || '').replace(/\D/g, '').slice(-10) === ph)) : null;
+      g('bk-match').innerHTML = w ? '✓ Already on the board with ' + w.events.length + ' shoot' + (w.events.length > 1 ? 's' : '') + ': a function on the same day is linked, the others are added.'
+        : byPhone ? 'The phone is on the board as <b>' + esc(byPhone.title) + '</b>. <button type="button" class="x" id="bk-use">Use that name</button>' : 'New client on the board.';
+      const u = g('bk-use'); if (u) u.addEventListener('click', () => { g('bk-client').value = byPhone.title; match(); });
+      return w;
+    };
+    g('bk-client').addEventListener('input', match); match();
+    g('bk-x').addEventListener('click', () => close(bg));
+    g('bk-go').addEventListener('click', async () => {
+      const title = g('bk-client').value.trim(); if (!title) { toast('Write the client\'s name for the board', true); return; }
+      const w = match(), mail = g('bk-mail').value.trim();
+      if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { toast('That Gmail does not look right', true); return; }
+      g('bk-go').disabled = true;
+      const r = await c.rpc('sales_book', { p_doc: d.id, p_title: title, p_key: w ? w.key : null, p_occasion: g('bk-occ').value, p_contact_name: g('bk-cn').value.trim() || null, p_contact_phone: g('bk-cp').value.trim() || null, p_emails: mail ? [mail] : null });
+      if (r.error || (r.data && r.data.error)) { g('bk-go').disabled = false; toast((r.data && r.data.error) ? r.data.error : /sales_book/.test(errMsg(r.error)) ? 'Run supabase/049_booking_to_board.sql in Supabase first.' : errMsg(r.error), true); return; }
+      close(bg); await loadBoard(); await refresh();
+      const done = sheet('<h3>Booked ✓</h3><p class="sub" id="bk-done">' + esc(bookedText(r.data)) + (r.data.login ? ' The family can sign in with ' + esc(mail) + '.' : '') + '</p>' +
+        '<p class="meta">Assign the crew on the board. The family page fills in once your board has synced.</p>' +
+        '<div class="acts"><button type="button" class="pillbtn light" id="bk-close">Done</button><button type="button" class="pillbtn rose" id="bk-adv">Record the advance</button></div>');
+      done.querySelector('#bk-close').addEventListener('click', () => { close(done); openDoc(docs.find(x => x.id === d.id)); });
+      done.querySelector('#bk-adv').addEventListener('click', () => { close(done); payForm('in', { party: d.party }); });
+    });
+  }
+  function lostSheet(d) {
+    const R = [['price', 'Price'], ['date taken', 'Our date was taken'], ['went elsewhere', 'Went elsewhere'], ['no reply', 'No reply'], ['other', 'Other']];
+    const bg = sheet('<h3>Lost: ' + esc(d.number) + '</h3><p class="sub">Why did it not book? After a season this tells you what to change.</p>' +
+      '<div class="chips" id="ls-r">' + R.map(([k, t]) => '<button type="button" class="chip-b" data-r="' + k + '">' + t + '</button>').join('') + '</div>' +
+      '<div class="form-grid" style="margin-top:8px"><label class="wide">Note (optional)<input class="in" id="ls-note" maxlength="150" placeholder="e.g. went with a cheaper studio"></label></div>' +
+      '<div class="acts"><button type="button" class="pillbtn light" id="ls-x">Back</button><button type="button" class="pillbtn rose" id="ls-go">Mark lost</button></div>');
+    let why = null;
+    bg.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => { why = b.dataset.r; bg.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === b)); }));
+    bg.querySelector('#ls-x').addEventListener('click', () => close(bg));
+    bg.querySelector('#ls-go').addEventListener('click', async () => {
+      if (!why) { toast('Pick why', true); return; }
+      const note = bg.querySelector('#ls-note').value.trim();
+      const { error } = await c.from('sales_docs').update({ status: 'cancelled', lost_reason: why, cancel_why: ('Lost: ' + why + (note ? ' · ' + note : '')).slice(0, 200) }).eq('id', d.id);
+      if (error) { toast(/lost_reason/.test(errMsg(error)) ? 'Run supabase/049_booking_to_board.sql in Supabase first.' : errMsg(error), true); return; }
+      close(bg); await refresh(); toast('Marked lost (' + why + '). Its pencilled dates leave the board.');
+    });
   }
   function askWhy(title, sub, go) {
     const bg = sheet('<h3>' + esc(title) + '</h3><p class="sub">' + esc(sub) + '</p><div class="form-grid"><label class="wide">Why?<input class="in" id="aw-why" maxlength="200"></label></div>' +
@@ -367,6 +479,11 @@
           '<div class="form-grid"><label class="wide">Service / item<input class="in" data-k="name" list="dl-items" autocomplete="off" value="' + esc(l.name || '') + '" placeholder="Pick from the price list or type"></label>' +
           (!pur ? '<label>Event<input class="in" data-k="event" value="' + esc(l.event || '') + '" placeholder="Haldi, Wedding…"></label><label>Event date<input class="in" type="date" data-k="date" value="' + esc(l.date || '') + '"></label>' +
             '<label>Place<input class="in" data-k="place" value="' + esc(l.place || '') + '"></label><label>Hours<input class="in" data-k="hours" inputmode="decimal" value="' + esc(l.hours || '') + '"></label>' : '') +
+          (q ? '<details class="wide bd"' + (l.event ? ' open' : '') + '><summary class="meta">For the shoot board' + (l.ev ? ' · ✓ on the board' : '') + '</summary><div class="form-grid" style="margin-top:6px">' +
+            '<label>Slot<select class="in" data-k="slot">' + ['', 'Morning', 'Evening', 'Full day'].map(x => '<option value="' + x + '"' + ((l.slot || '') === x ? ' selected' : '') + '>' + (x || '–') + '</option>').join('') + '</select></label>' +
+            '<label>Coverage<input class="in" data-k="coverage" maxlength="30" value="' + esc(l.coverage || '') + '" placeholder="e.g. 2+2+Dr"></label>' +
+            '<label>Day<select class="in" data-k="type"><option value=""' + (!l.type ? ' selected' : '') + '>auto</option><option value="full"' + (l.type === 'full' ? ' selected' : '') + '>Full day</option><option value="short"' + (l.type === 'short' ? ' selected' : '') + '>Short event</option></select></label>' +
+            '<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-k="tbc"' + (l.tbc ? ' checked' : '') + ' style="width:20px;height:20px"> Date not fixed yet</label></div></details>' : '') +
           '<label>Qty<input class="in" data-k="qty" inputmode="decimal" value="' + esc(l.qty == null ? 1 : l.qty) + '"></label><label>Rate ₹<input class="in" data-k="rate" inputmode="decimal" value="' + esc(l.rate == null ? '' : l.rate) + '"></label>' +
           '<label>Discount %<input class="in" data-k="disc" inputmode="decimal" value="' + esc(l.disc || '') + '"></label>' +
           (gst || pur ? '<label>GST %<select class="in" data-k="gst">' + (pur ? [0, 5, 12, 18, 28] : [0, 5, 12, 18, 28]).map(g => '<option' + (Number(l.gst == null ? (pur ? 0 : 18) : l.gst) === g ? ' selected' : '') + '>' + g + '</option>').join('') + '</select></label>' : '') +
@@ -376,11 +493,13 @@
       }).join('');
       $b('de-lines').querySelectorAll('[data-k]').forEach(inp => {
         const i = +inp.closest('[data-i]').dataset.i, k = inp.dataset.k;
+        if (inp.type === 'checkbox') { inp.addEventListener('change', () => { lines[i][k] = inp.checked || undefined; }); return; }
         inp.addEventListener('input', () => { lines[i][k] = inp.value; if (['qty', 'rate', 'disc', 'gst'].includes(k)) { inp.closest('.line').querySelector('.line-amt').textContent = inr(S.lineCalc(lines[i], kind).total, true); drawTot(); } });
         if (k === 'name') inp.addEventListener('change', () => {
           const it = itemByName(inp.value); if (!it) return;
           Object.assign(lines[i], { item: it.id, name: it.name, rate: it.price, unit: it.unit, tier: it.tier || undefined, desc: it.team || lines[i].desc || '', deliverables: it.deliverables || lines[i].deliverables || '' });
           if (it.hours && !lines[i].hours) lines[i].hours = it.hours;
+          if (q) { if (!lines[i].coverage) lines[i].coverage = coverageOf(it.team) || undefined; if (!lines[i].type) lines[i].type = typeOf(it); }
           if (gst || pur) lines[i].gst = gst ? it.gst_rate : lines[i].gst;
           redraw();
         });
@@ -401,7 +520,7 @@
       const k = clientKey(), w = weddings.find(x => x.key === k);
       if (!w) { toast('Pick the client on the board first', true); return; }
       const tier = $b('de-tier').value;
-      const fresh = w.events.map(ev => { const it = itemByName(guessItem(ev, tier)); return { item: it && it.id, name: it ? it.name : guessItem(ev, tier), tier: it && it.tier || undefined, event: W.fnName(ev, w), date: ev.date, place: ev.location || '', hours: ev.eventType === 'short' ? 5 : (it && it.hours) || '', qty: 1, rate: it ? it.price : 0, unit: it ? it.unit : 'SSN', desc: it ? it.team || '' : '', deliverables: it ? it.deliverables || '' : '', gst: gst ? (it ? it.gst_rate : 18) : undefined }; });
+      const fresh = w.events.map(ev => { const it = itemByName(guessItem(ev, tier)); return { item: it && it.id, name: it ? it.name : guessItem(ev, tier), tier: it && it.tier || undefined, event: W.fnName(ev, w), date: ev.date, place: ev.location || '', hours: ev.eventType === 'short' ? 5 : (it && it.hours) || '', qty: 1, rate: it ? it.price : 0, unit: it ? it.unit : 'SSN', desc: it ? it.team || '' : '', deliverables: it ? it.deliverables || '' : '', slot: ev.slot || undefined, coverage: ev.coverage || undefined, type: ev.eventType || undefined, gst: gst ? (it ? it.gst_rate : 18) : undefined }; });
       lines = lines.filter(l => l.name).concat(fresh); drawLines(); drawTot();
       if (!$b('de-title').value) $b('de-title').value = w.title;
       toast(fresh.length + ' lines from the board. Check the package of each.');
@@ -428,6 +547,15 @@
         const r = d ? await c.from('sales_docs').update(row).eq('id', d.id).select().single() : await c.from('sales_docs').insert(row).select().single();
         if (r.error) throw r.error;
         close(bg); toast((d ? 'Saved ' : 'Made ') + S.KIND[kind].toLowerCase() + ' ' + r.data.number);
+        if (d && q && d.booked_at) {   // a booked quotation changed: new functions with a date can go on the board; removed ones stay there
+          const nl = r.data.lines || [], add = nl.map((l, i) => ({ l, i })).filter(x => isShootLine(x.l) && !x.l.ev && hasDate(x.l));
+          const gone = (d.lines || []).filter(l => l.ev && !nl.some(x => x.ev === l.ev)).map(l => (evOf(l.ev) || {}).name || l.event);
+          if (add.length && confirm('Put ' + add.length + ' new function' + (add.length > 1 ? 's' : '') + ' on the board? ' + add.map(x => x.l.event).join(', '))) {
+            const rb = await c.rpc('sales_book', { p_doc: d.id, p_title: d.title || null, p_only: add.map(x => x.i) });
+            if (rb.error || (rb.data && rb.data.error)) toast((rb.data && rb.data.error) || errMsg(rb.error), true); else { await loadBoard(); toast(bookedText(rb.data)); }
+          }
+          if (gone.length) toast('Removed from the quotation but still on the board: ' + gone.join(', ') + '. Delete them on the board if they are really off.', true);
+        }
         await refresh(); openDoc(docs.find(x => x.id === r.data.id) || r.data);
       } catch (e) { toast(errMsg(e), true); btn.disabled = false; }
     });
@@ -858,6 +986,7 @@
   loadBoard().then(() => { if (new URLSearchParams(location.search).get('link')) linkClients(); else if (!document.querySelector('.sheet-bg')) render(); });
   // ?new=quotation&client=<wedding_key> (from the Clients window)
   const qs = new URLSearchParams(location.search);
+  if (qs.get('doc')) { await loadBoard(); const d0 = docs.find(x => x.id === qs.get('doc')); if (d0) openDoc(d0); }   // a pencilled card on the board → its quotation
   if (qs.get('new') && ['quotation', 'invoice', 'gst_invoice'].includes(qs.get('new'))) { await loadBoard(); const k = qs.get('client'), p = k && parties.find(x => x.wedding_key === k); editDoc(qs.get('new'), null, { copy: { party: p ? p.id : null, lines: [], wedding_key: k || null } }); }
   // live: another person's entries show up without reloading
   try {

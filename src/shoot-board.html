@@ -190,6 +190,13 @@ button.sb-pill:hover { border-color: var(--gold); color: var(--gold); }
 .sb-same-team { display: block; width: 100%; text-align: left; margin: 10px 0 0; background: var(--paper); border: 1px dashed var(--ok); color: var(--ok-ink); border-radius: 5px; padding: 6px 8px; font-size: 11.5px; font-family: var(--font-mono); cursor: pointer; overflow-wrap: anywhere; }
 .sb-travel-card { background: #efe9f6; color: #3b2a58; border: 2px dashed #b9a5d6; border-radius: 6px; padding: 12px 14px; font-size: 13px; line-height: 1.45; align-self: start; }
 .sb-list .sb-travel-card { margin: 6px 0; }
+.sb-pencil-card { background: repeating-linear-gradient(135deg, #fbf7ef, #fbf7ef 10px, #f6efe1 10px, #f6efe1 20px); color: #5a4a2a; border: 2px dashed #d8c08a; border-radius: 6px; padding: 10px 14px; font-size: 13px; line-height: 1.45; align-self: start; opacity: .92; }
+.sb-list .sb-pencil-card { margin: 6px 0; }
+.sb-pencil-head { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #8a6d2c; }
+.sb-pencil-title { font-size: 15px; font-weight: 700; margin-top: 2px; }
+.sb-pencil-go { display: inline-block; margin-top: 6px; color: #6b5222; font-weight: 600; }
+.sb-banner.booking { background: #fbe3d6; color: #7a2e12; }
+.sb-banner.booking button { margin-left: 6px; background: #fff; border: 1px solid #e0a98d; color: #7a2e12; border-radius: 5px; padding: 1px 8px; font: inherit; font-weight: 600; cursor: pointer; }
 .sb-travel-head { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #6b4f93; }
 .sb-travel-title { font-size: 16px; font-weight: 700; margin-top: 2px; }
 .sb-travel-sub { color: #6b5a85; margin-bottom: 6px; }
@@ -577,7 +584,9 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       ...(Array.isArray(ev.gearNA) && ev.gearNA.length ? { gearNA: ev.gearNA.slice() } : {}),
       ...(() => { const q = {}; if (ev.sharedQty && typeof ev.sharedQty === 'object' && Array.isArray(ev.equipmentIds)) ev.equipmentIds.forEach(id => { const n = Math.floor(Number(ev.sharedQty[id])); if (n > 1) q[id] = n; }); return Object.keys(q).length ? { sharedQty: q } : {}; })(),
       ...(ev.outstation === true || ev.outstation === false ? { outstation: ev.outstation } : {}),
-      ...(ev.assistOK ? { assistOK: true } : {})
+      ...(ev.assistOK ? { assistOK: true } : {}),
+      ...(ev.bookedFrom ? { bookedFrom: String(ev.bookedFrom) } : {}),   // the Sales desk quotation that booked it (049)
+      ...(ev.bookingCancelled && typeof ev.bookingCancelled === 'object' ? { bookingCancelled: { doc: String(ev.bookingCancelled.doc || ''), why: String(ev.bookingCancelled.why || ''), at: String(ev.bookingCancelled.at || '') } } : {})
     };
   }
   function num(v) { const n = Number(v); return isFinite(n) && v !== '' && v !== null && v !== undefined ? n : null; }
@@ -4049,6 +4058,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     const need = crewNeeded(ev.coverage), have = crewCount(ev);
     let h = '<div class="sb-tape" style="background:' + colorFor(ev.wedding || ev.location || ev.id, TAPE_COLORS) + '"></div>';
     h += '<div class="sb-card-tools"><button class="sb-icon-btn" type="button" data-action="copyassign" title="Copy team & gear" aria-label="Copy team and gear">⎘</button><button class="sb-icon-btn" type="button" data-action="edit" title="Edit shoot, notes, cancel" aria-label="Edit shoot">✎</button></div>';
+    if (!cancelled && ev.bookingCancelled) h += '<div class="sb-banner booking">Booking cancelled? ' + escapeHtml('Quotation ' + ev.bookingCancelled.doc + (ev.bookingCancelled.why ? ': ' + ev.bookingCancelled.why : '')) + '. Cancel it with ✎, or <button type="button" data-action="keepbooking">Keep the shoot</button></div>';
     if (cancelled) h += '<div class="sb-banner muted">Cancelled</div>';
     else if (short) h += '<div class="sb-banner warn">Short on crew · ' + crewCount(ev) + ' of ' + crewNeeded(ev.coverage) + (isGearShort(ev) ? ' · gear: ' + gearShortText(ev) : '') + (isAssistShort(ev) ? ' · ' + assistShortText(ev) : '') + '</div>';
     else if (gearShort) h += '<div class="sb-banner gear">Short on gear · ' + gearShortText(ev) + (isAssistShort(ev) ? ' · ' + assistShortText(ev) : '') + '</div>';
@@ -4214,6 +4224,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
         case 'assistunconfirm': delete ev.assistOK; break;
         case 'removepersongear': if (assignment) assignment.gearIds = assignment.gearIds.filter(id => id !== gear); break;
         case 'removegengear': removeShared(ev, gear); break;
+        case 'keepbooking': delete ev.bookingCancelled; toast(ev.name + ' stays on the board.', true); break;
         case 'sharedmore': if (unitsSpare(ev, gear) > 0) setSharedUnits(ev, gear, sharedUnits(ev, gear) + 1); else { toast('All ' + gearQty(gear) + ' ' + gName(gear) + ' are in use at this time.'); return; } break;
         case 'sharedless': if (sharedUnits(ev, gear) > 1) setSharedUnits(ev, gear, sharedUnits(ev, gear) - 1); break;
         case 'farbefore': case 'farafter': {
@@ -4247,7 +4258,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     if (dim) row.style.opacity = '0.72';
     row.setAttribute('aria-expanded', String(expandedRows.has(ev.id)));
     const names = ev.assignments.map(a => (findShooter(a.memberId) || {}).name).filter(Boolean);
-    row.innerHTML = '<span class="sb-serial">#' + serial + '</span><span class="sb-row-name">' + escapeHtml(ev.name) + '</span>' +
+    row.innerHTML = '<span class="sb-serial">#' + serial + '</span><span class="sb-row-name">' + escapeHtml(ev.name) + (ev.bookingCancelled && isActive(ev) ? ' <span class="sb-tag" style="color:#7a2e12;font-weight:600">· booking cancelled?</span>' : '') + '</span>' +
       '<span>' + (!isActive(ev) ? '<span class="sb-tag">Cancelled</span>' : conflict ? '<span class="sb-tag" style="background:var(--danger-soft);color:var(--danger-ink)">Clash</span>' : need !== null ? '<span class="sb-tag ' + (have >= need ? 'crew-ok' : 'crew-short') + '">' + have + '/' + need + '</span>' : '') + '</span>' +
       '<span class="sb-row-meta">' + escapeHtml(ev.slot + (ev.callTime ? ' · ' + formatTime12(ev.callTime) : '') + ' · ' + (ev.location || 'No location') + (names.length ? ' · ' + names.join(', ') : '')) + '</span>';
     row.addEventListener('click', () => { if (expandedRows.has(ev.id)) expandedRows.delete(ev.id); else expandedRows.add(ev.id); renderBoard(); });
@@ -4458,6 +4469,11 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
         if (state.events.some(o => o.id !== ev.id && isActive(o) && o.date === d && samePlace(o, ev))) return;   // a shoot at the same place that day: not just travelling
         (travelOn[d] = travelOn[d] || []).push({ ev, side: n < 0 ? 'before' : 'after' }); }); });
     Object.keys(travelOn).forEach(d => { if (!groups[d]) groups[d] = []; });
+    // pencilled dates (29 Nov 2026, Ravi; 049): functions on quotations sent but not booked, from the Sales desk (app only). No crew,
+    // nobody blocked; they leave when the quotation is booked, lost or past "valid till"
+    const pencilOn = {};
+    if (!searchText && !matchIds && Array.isArray(window.__mutosPencils)) window.__mutosPencils.forEach(x => { if (x && x.date) (pencilOn[x.date] = pencilOn[x.date] || []).push(x); });
+    Object.keys(pencilOn).forEach(d => { if (!groups[d]) groups[d] = []; });
     const dateKeys = Object.keys(groups).sort((a, b) => a === 'No date set' ? 1 : b === 'No date set' ? -1 : a.localeCompare(b));
     // serials count every shoot on a date so numbers stay stable under filters
     eventSerials = {};
@@ -4509,7 +4525,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       });
       const list = (arr, empty) => arr.length ? arr.map(x => escapeHtml(x.name)).join(', ') : empty;
       const bodies = freeGear.filter(eq => gearBucket(eq) === 'bodies'), lenses = freeGear.filter(eq => gearBucket(eq) === 'lenses'), other = freeGear.filter(eq => gearBucket(eq) === 'other');
-      let hh = '<div class="sb-date-head"><span class="sb-date-title">' + escapeHtml(formatDateLong(dateKey === 'No date set' ? null : dateKey)) + '</span><span class="sb-date-count">' + evs.length + (evs.length === 1 ? ' shoot' : ' shoots') + ((travelOn[dateKey] || []).length ? ' · 🛫 ' + travelOn[dateKey].length + ' travelling' : '') + (matchIds ? ' · ' + evs.filter(e => matchIds.has(e.id)).length + ' ' + ({ short: 'short on crew', gear: 'short on gear', drone: 'short on drone', assist: 'short on assistant', clash: 'double-booked', premium: 'premium', mine: 'yours', week: 'this week', wedding: evs.filter(e => matchIds.has(e.id)).length === 1 ? 'wedding' : 'weddings' })[prefs.filter] : '') + '</span>';
+      let hh = '<div class="sb-date-head"><span class="sb-date-title">' + escapeHtml(formatDateLong(dateKey === 'No date set' ? null : dateKey)) + '</span><span class="sb-date-count">' + evs.length + (evs.length === 1 ? ' shoot' : ' shoots') + ((travelOn[dateKey] || []).length ? ' · 🛫 ' + travelOn[dateKey].length + ' travelling' : '') + ((pencilOn[dateKey] || []).length ? ' · ✎ ' + pencilOn[dateKey].length + ' quoted' : '') + (matchIds ? ' · ' + evs.filter(e => matchIds.has(e.id)).length + ' ' + ({ short: 'short on crew', gear: 'short on gear', drone: 'short on drone', assist: 'short on assistant', clash: 'double-booked', premium: 'premium', mine: 'yours', week: 'this week', wedding: evs.filter(e => matchIds.has(e.id)).length === 1 ? 'wedding' : 'weddings' })[prefs.filter] : '') + '</span>';
       if (dateKey !== 'No date set') {
         dayInfo[dateKey] = { free: freeShooters.map(p => p.name), freeIn: freeShooters.filter(p => !isFreelancer(p)).map(p => p.name), freeFl: freeShooters.filter(isFreelancer).map(p => p.name + (availOf(p, dateKey) === 'yes' ? ' (✓ free)' : availOf(p, dateKey) === 'asked' ? ' (asked)' : '')), freeAsst: freeAssistants.map(p => p.name), away: awayNames, travelling: [...travelling.entries()].map(([k, pl]) => displayName(k) + ' (' + pl + ')'), bodies: bodies.map(e => e.name) };
         hh += '<button type="button" class="sb-date-add" data-action="dayaway" title="Tick everyone who is not available on this date">✋ who is away</button><button type="button" class="sb-date-add" style="margin-left:6px" data-action="daystatus" title="A summary of this day to send to a team member: shoots, crew filled, who is free">➤ send day status</button><button type="button" class="sb-date-add" style="margin-left:6px" data-action="addhere">+ add shoot on this date</button>';
@@ -4543,6 +4559,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
         const listEl = document.createElement('div'); listEl.className = 'sb-list';
         shown.forEach(ev => listEl.appendChild(createRowEl(ev, eventSerials[ev.id], changedSet, dimOf(ev))));
         if (!dayPick[dateKey]) (travelOn[dateKey] || []).forEach(t => listEl.appendChild(travelCardEl(t.ev, t.side, dateKey)));
+        if (!dayPick[dateKey]) (pencilOn[dateKey] || []).forEach(x => listEl.appendChild(pencilCardEl(x)));
         if (shown.length < evs.length) { const more = document.createElement('button'); more.type = 'button'; more.className = 'sb-day-all'; more.textContent = 'Show all ' + evs.length + ' shoots of this day'; more.addEventListener('click', () => { delete dayPick[dateKey]; renderBoard(); }); listEl.appendChild(more); }
         if (showingNewForm && newFormTargetKey === dateKey) listEl.appendChild(buildNewEventForm(dateKey));
         section.appendChild(listEl);
@@ -4550,6 +4567,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
         const grid = document.createElement('div'); grid.className = 'sb-board';
         shown.forEach(ev => grid.appendChild(createCardEl(ev, tilt++, eventSerials[ev.id], changedSet, { dim: dimOf(ev) })));
         if (!dayPick[dateKey]) (travelOn[dateKey] || []).forEach(t => grid.appendChild(travelCardEl(t.ev, t.side, dateKey)));
+        if (!dayPick[dateKey]) (pencilOn[dateKey] || []).forEach(x => grid.appendChild(pencilCardEl(x)));
         if (shown.length < evs.length) { const more = document.createElement('button'); more.type = 'button'; more.className = 'sb-day-all'; more.textContent = 'Show all ' + evs.length + ' shoots of this day'; more.addEventListener('click', () => { delete dayPick[dateKey]; renderBoard(); }); grid.appendChild(more); }
         if (showingNewForm && newFormTargetKey === dateKey) grid.appendChild(buildNewEventForm(dateKey));
         section.appendChild(grid);
@@ -4571,7 +4589,17 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     }
     board.appendChild(addSection);
   }
+  // a pencilled function: quoted, not booked (no crew, does not block anyone)
+  function pencilCardEl(x) {
+    const el = document.createElement('div'); el.className = 'sb-pencil-card'; el.dataset.doc = x.doc;
+    const till = x.till ? ' · valid till ' + formatDay(x.till) : '';
+    el.innerHTML = '<div class="sb-pencil-head">✎ Quoted · not booked</div><div class="sb-pencil-title">' + escapeHtml((x.client || '') + (x.event ? ' · ' + x.event : '')) + '</div>' +
+      '<div>' + escapeHtml([x.slot, x.place].filter(Boolean).join(' · ') || 'Time and place not fixed') + '</div><div style="color:#8a7550">' + escapeHtml('Quotation ' + (x.number || '') + till) + '</div>' +
+      (window.__mutosPencilRole && window.__mutosPencilRole !== 'supervisor' ? '<a class="sb-pencil-go" href="/sales.html?doc=' + encodeURIComponent(x.doc) + '">Open the quotation ›</a>' : '');
+    return el;
+  }
   // the travelling card on a far shoot's travel day: who and what is away, with a way to the shoot itself
+  window.addEventListener('mutos-pencils', () => { try { renderBoard(); } catch (e) { /* not drawn yet */ } });
   function travelCardEl(ev, side, dateKey) {
     const el = document.createElement('div'); el.className = 'sb-travel-card'; el.dataset.ev = ev.id; el.dataset.side = side;
     const who = [];

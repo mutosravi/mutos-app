@@ -39,6 +39,7 @@ head = '''<!doctype html>
 <script src="/team-photos.js"></script>
 <script src="/home.js"></script>
 <script src="/tabs.js"></script>
+<script src="/pencils.js"></script>
 </head>
 <body>
 '''

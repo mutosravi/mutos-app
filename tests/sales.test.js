@@ -11,6 +11,7 @@ const sb = { window: {} }; vm.runInNewContext(fs.readFileSync('public/sales-core
 
 // ── data ──
 const T = { members: new Map(), docs: new Map(), sales_settings: new Map(), sales_series: new Map(), sale_items: new Map(), parties: new Map(), sales_docs: new Map(), bank_accounts: new Map(), money_txns: new Map(), sales_log: new Map() };
+const bookCalls = [];
 const OWNER = 'o@x.com', MGR = 'm@x.com', SUP = 's@x.com';
 [[OWNER, 'owner'], [MGR, 'manager'], [SUP, 'supervisor']].forEach(([email, role]) => T.members.set(email, { email, role }));
 T.sales_settings.set(1, { id: 1, data: { name: "Muto's Films", state: 'Uttar Pradesh', address: 'Gomti Nagar, Lucknow', pay_terms: '30% Booking Amount; 60% Before Event; 10% During Final Delivery', quote_days: 15, terms: '4- Short Event … maximum 5 hours' } });
@@ -59,6 +60,28 @@ function handle(e, d) {
       return { data: Object.assign({}, x, { party: { name: p.name, gstin: p.gstin, address: p.address, state: p.state }, company: Object.assign({}, s, { gstin: x.kind === 'gst_invoice' ? s.gstin : null }),
         banks: [...T.bank_accounts.values()].filter(b => b.on_bills && b.active && b.kind === 'bank').map(b => ({ name: b.name, bank: b.bank, acc_no: b.acc_no, ifsc: b.ifsc, upi: b.upi })) }), error: null };
     }
+    if (d.fn === 'sales_book') {   // 049 (simplified; the SQL itself is tested in rls_booking.sql)
+      const a = d.args, q = T.sales_docs.get(a.p_doc);
+      if (!staff(e)) return { data: { error: 'Only the admin or the manager can book.' }, error: null };
+      if (!q || q.kind !== 'quotation' || q.status === 'cancelled') return { data: { error: 'Book from a quotation.' }, error: null };
+      const ttl = String(a.p_title || q.title || '').trim(), wk = a.p_key || q.wedding_key || 'w:' + ttl.toLowerCase(); const made = [], linked = [], tbc = [];
+      bookCalls.push(JSON.parse(JSON.stringify(a)));
+      q.lines = q.lines.map((l, i) => {
+        if (a.p_only && !a.p_only.includes(i)) return l;
+        if (l.ev && T.docs.has('events/' + l.ev)) { linked.push({ i, id: l.ev }); return l; }
+        if (!String(l.event || '').trim()) return l;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(l.date || '') || l.tbc) { tbc.push({ i, event: l.event }); return l; }
+        const nm = ttl + ' ' + l.event.trim();
+        const ex = [...T.docs.values()].find(x => x.collection === 'events' && x.data.date === l.date && String(x.data.wedding || '').toLowerCase() === ttl.toLowerCase() && x.data.name.toLowerCase().includes(l.event.toLowerCase()));
+        if (ex) { linked.push({ i, id: ex.id }); return Object.assign({}, l, { ev: ex.id }); }
+        const id = 'b' + uid().slice(0, 8);
+        T.docs.set('events/' + id, { collection: 'events', id, data: { id, name: nm, wedding: ttl, date: l.date, slot: l.slot || 'Evening', eventType: l.type || (/wedding/i.test(nm) ? 'full' : 'short'), coverage: l.coverage || '', location: l.place || '', contactName: a.p_contact_name || '', contactPhone: a.p_contact_phone || '', status: 'confirmed', assignments: [], equipmentIds: [], assistantIds: [], bookedFrom: q.id, ...(a.p_occasion && a.p_occasion !== 'wedding' ? { occasion: a.p_occasion } : {}) } });
+        made.push({ i, id, name: nm, date: l.date }); return Object.assign({}, l, { ev: id });
+      });
+      Object.assign(q, { wedding_key: wk, title: q.title || ttl, booked_at: q.booked_at || now(), booked_by: q.booked_by || e });
+      log(e, 'Booked quotation ' + q.number);
+      return { data: { ok: true, key: wk, title: ttl, made, linked, tbc, login: !!(a.p_emails && a.p_emails.length) }, error: null };
+    }
     return { data: null, error: { message: 'no rpc ' + d.fn } };
   }
   const t = T[d.table]; if (!t) return { data: d.single ? null : [], error: null };
@@ -84,7 +107,8 @@ function handle(e, d) {
       else if (d.table === 'bank_accounts') Object.assign(r, { id, kind: r.kind || 'bank', opening: Number(r.opening) || 0, opening_on: r.opening_on || istDay(), active: true, sort: 0, created_at: now() });
       else if (d.table === 'sale_items') Object.assign(r, { id, active: true, sort: 99 });
       else if (d.table === 'sales_docs') {
-        Object.assign(r, { id, number: r.number || next(r.kind), token: uid().replace(/-/g, ''), status: 'open', paid: 0, created_by: e, created_at: now(), doc_date: r.doc_date || istDay() });
+        Object.assign(r, { id, number: r.number || next(r.kind), token: uid().replace(/-/g, ''), status: 'open', paid: 0, created_by: e, created_at: now(), doc_date: r.doc_date || istDay(), booked_at: null });
+        if (r.kind === 'quotation') r.lines = (r.lines || []).map(l => { const x = Object.assign({}, l); delete x.ev; return x; });   // 049: a new quotation never carries shoot links
         const m = docRules(r, null, e); if (m) { T.sales_series.get(r.kind).next--; return { data: null, error: { message: m } }; }
         if (r.from_doc && T.sales_docs.get(r.from_doc) && T.sales_docs.get(r.from_doc).kind === 'quotation') T.sales_docs.get(r.from_doc).status = 'converted';
         log(e, 'Made ' + r.kind + ' ' + r.number + ' · ₹' + r.total);
@@ -102,7 +126,7 @@ function handle(e, d) {
     const rows = [...t.values()].filter(match); const out = [];
     for (const r of rows) {
       const n = Object.assign(JSON.parse(JSON.stringify(r)), d.rows[0]);
-      if (d.table === 'sales_docs') { n.kind = r.kind; n.token = r.token; const m = docRules(n, r, e); if (m) return { data: null, error: { message: m } }; log(e, (n.status === 'cancelled' ? 'Cancelled ' : 'Changed ') + n.kind + ' ' + n.number); }
+      if (d.table === 'sales_docs') { n.kind = r.kind; n.token = r.token; n.booked_at = r.booked_at; n.booked_by = r.booked_by; const m = docRules(n, r, e); if (m) return { data: null, error: { message: m } }; log(e, (n.status === 'cancelled' ? 'Cancelled ' : 'Changed ') + n.kind + ' ' + n.number); }
       if (d.table === 'money_txns') { n.kind = r.kind; const m = moneyRules(n, r); if (m) return { data: null, error: { message: m } }; const keep = JSON.parse(JSON.stringify(r)); Object.assign(r, n); const m2 = recount(); if (m2) { Object.assign(r, keep); recount(); return { data: null, error: { message: m2 } }; } log(e, (n.status === 'cancelled' ? 'Cancelled ' : 'Changed ') + n.kind + ' ' + n.number + (n.cancel_why ? ': ' + n.cancel_why : '')); out.push(r); continue; }
       if (d.table === 'sales_series' && role(e) !== 'owner') return { data: null, error: { message: 'permission denied' } };
       Object.assign(r, n); out.push(r);
@@ -271,6 +295,63 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
     ok(T.parties.get(th.id).wedding_key === 'w:sharma', 'one tap links it');
     sp.wedding_key = 'w:sharma';
   }
+
+  // ── Booked → the shoots on the board (29 Nov 2026, Ravi; 049) ──
+  await o.goto(B + '/sales.html'); await o.waitForSelector('#h-collect');
+  await o.click('#tab-home [data-new="quotation"]'); await o.waitForSelector('#de-party');
+  await o.fill('#de-party', 'Mrs Verma'); await o.dispatchEvent('#de-party', 'input'); await o.fill('#de-phone', '9811100000');
+  const setLine = async (i, item, ev, date) => {
+    const L = '#de-lines [data-i="' + i + '"] ';
+    await o.fill(L + '[data-k="name"]', item); await o.dispatchEvent(L + '[data-k="name"]', 'change'); await sleep(80);
+    await o.fill(L + '[data-k="event"]', ev); if (date) await o.fill(L + '[data-k="date"]', date);
+  };
+  await setLine(0, 'Short Event (Standard)', 'Haldi', istDay(40));
+  await o.click('#de-lines [data-i="0"] details.bd summary');
+  ok(await o.inputValue('#de-lines [data-i="0"] [data-k="coverage"]') === '1+1' && await o.inputValue('#de-lines [data-i="0"] [data-k="type"]') === 'short', 'quotation line "For the shoot board": coverage from the package\'s team (1+1) and Short event, filled by themselves');
+  await o.selectOption('#de-lines [data-i="0"] [data-k="slot"]', 'Morning');
+  await o.click('#de-add'); await setLine(1, 'Wedding (Standard)', 'Wedding', istDay(41)); await o.fill('#de-lines [data-i="1"] [data-k="place"]', 'Taj Lucknow');
+  await o.click('#de-add'); await setLine(2, 'Short Event (Standard)', 'Sangeet', '');
+  await o.click('#de-lines [data-i="2"] details.bd summary').catch(() => {}); await o.check('#de-lines [data-i="2"] [data-k="tbc"]');
+  await o.click('#de-save'); await toastHas(o, /Made quotation/);
+  const vq = [...T.sales_docs.values()].find(x => x.kind === 'quotation' && T.parties.get(x.party).name === 'Mrs Verma');
+  ok(vq.lines[1].type === 'full' && vq.lines[0].slot === 'Morning' && vq.lines[2].tbc === true, 'saved with slot, full / short and "date not fixed yet"');
+  await o.waitForSelector('#dv-book');
+  ok(await o.$('#dv-lost') && /Make bill/.test(await o.textContent('#dv-bill')), 'an open quotation: "✓ Booked: put on the board", "Make bill", "Lost…"');
+  await o.click('#dv-book'); await o.waitForSelector('#bk-client');
+  ok(await o.inputValue('#bk-client') === 'Verma' && /New client on the board/.test(await o.textContent('#bk-match')) && /date to confirm/.test(await o.textContent('.sheet')), 'Book: client "Verma" (from Mrs Verma), new on the board; the Sangeet shows "date to confirm"');
+  await o.fill('#bk-client', 'Sharma'); await o.dispatchEvent('#bk-client', 'input');
+  ok(/Already on the board with 2 shoots/.test(await o.textContent('#bk-match')), 'typing an existing client says it will be added to that client (same-day functions linked)');
+  await o.fill('#bk-client', 'Verma'); await o.dispatchEvent('#bk-client', 'input');
+  await o.fill('#bk-mail', 'fam.verma@gmail.com'); await o.click('#bk-go'); await o.waitForSelector('#bk-done');
+  ok(/2 shoots put on the board · 1 date to confirm/.test(await o.textContent('#bk-done')) && /fam\.verma@gmail\.com/.test(await o.textContent('#bk-done')), 'Booked ✓: "2 shoots put on the board · 1 date to confirm", the family can sign in');
+  const vev = [...T.docs.values()].filter(x => x.collection === 'events' && x.data.wedding === 'Verma');
+  ok(vev.length === 2 && vev.some(x => x.data.name === 'Verma Haldi' && x.data.slot === 'Morning' && x.data.coverage === '1+1') && vev.some(x => x.data.name === 'Verma Wedding' && x.data.location === 'Taj Lucknow' && x.data.eventType === 'full') && bookCalls[0].p_emails[0] === 'fam.verma@gmail.com' && bookCalls[0].p_contact_phone === '9811100000',
+    'on the board: Verma Haldi (Morning, 1+1) and Verma Wedding (Taj Lucknow, full day); contact and family Gmail sent along');
+  ok(await o.$('#bk-adv'), '… with "Record the advance" next');
+  await o.click('#bk-close'); await o.waitForSelector('.bd-tbc');
+  ok(/On the board/.test(await o.textContent('.sheet')) && /✓ Verma Haldi/.test(await o.textContent('.sheet')) && /date to confirm/.test(await o.textContent('.bd-tbc')), 'the quotation shows what is on the board and the Sangeet waiting for a date');
+  await o.click('.mutos-pageback, #dv-x, .sheet-bg .x').catch(() => {});
+  await o.goto(B + '/sales.html'); await o.waitForSelector('#h-collect');
+  ok(/Dates to confirm/.test(await o.textContent('#tab-home')) && /Verma · Sangeet/.test(await o.textContent('#tab-home')), 'Home: "Dates to confirm · Verma · Sangeet"');
+  await o.click('[data-tbcrow]'); await o.waitForSelector('[data-tbcdate="2"]');
+  await o.fill('[data-tbcdate="2"]', istDay(39)); await o.click('[data-tbcgo="2"]'); await toastHas(o, /1 shoot put on the board/);
+  ok([...T.docs.values()].some(x => x.collection === 'events' && x.data.name === 'Verma Sangeet' && x.data.date === istDay(39)) && bookCalls[1].p_only.join() === '2', 'date fixed → the Sangeet goes on the board (only that line)');
+  // the board moves the Haldi: the quotation says it differs
+  [...T.docs.values()].find(x => x.collection === 'events' && x.data.name === 'Verma Haldi').data.date = istDay(43);
+  await o.goto(B + '/sales.html?tab=bills'); await o.waitForSelector('#bq'); await o.click('[data-k="quotation"]'); await o.click('[data-v="booked"]');
+  await o.click('[data-doc="' + vq.id + '"]'); await o.waitForSelector('.bd-diff');
+  ok(/date on the board/.test(await o.textContent('.bd-diff')), 'the board moved the Haldi: the quotation says "Differs: date on the board …"');
+  // lost
+  await o.goto(B + '/sales.html'); await o.waitForSelector('#h-collect');
+  await o.click('#tab-home [data-new="quotation"]'); await o.waitForSelector('#de-party');
+  await o.fill('#de-party', 'Mr Rao'); await o.dispatchEvent('#de-party', 'input'); await setLine(0, 'Wedding (Standard)', 'Wedding', istDay(60));
+  await o.click('#de-save'); await toastHas(o, /Made quotation/); await o.waitForSelector('#dv-lost');
+  await o.click('#dv-lost'); await o.waitForSelector('#ls-go'); await o.click('#ls-go'); await toastHas(o, /Pick why/);
+  await o.click('[data-r="price"]'); await o.fill('#ls-note', 'cheaper studio'); await o.click('#ls-go'); await toastHas(o, /Marked lost/);
+  const rq = [...T.sales_docs.values()].find(x => x.kind === 'quotation' && T.parties.get(x.party).name === 'Mr Rao');
+  ok(rq.status === 'cancelled' && rq.lost_reason === 'price' && rq.cancel_why === 'Lost: price · cheaper studio', 'Lost…: reason (price) and note kept');
+  await o.goto(B + '/sales.html?tab=bills'); await o.waitForSelector('#bq'); await o.click('[data-k="quotation"]'); await o.click('[data-v="lost"]');
+  ok(/Lost · price/.test(await o.textContent('#blist')) && !/Verma/.test(await o.textContent('#blist')), 'Quotations → Lost lists it ("Lost · price")');
 
   const ph = await as(OWNER, { width: 390, height: 844 }); await ph.goto(B + '/sales.html'); await ph.waitForSelector('#h-collect');
   ok(await ph.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'phone: the Sales desk is not wider than the screen');
