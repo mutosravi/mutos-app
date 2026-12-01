@@ -185,8 +185,11 @@
   const loadExtras = async () => { try { const { data, error } = await c.rpc('client_bills', { p_token: token }); extras = !error && data && !data.error ? data : null; } catch (e) { extras = null; } };
   await loadExtras();
   // the team for each function, from the day before (038 client_team; 23 Nov 2026, Ravi)
-  let team = [];
+  let team = [], laterTeams = [];
   try { const { data, error } = await c.rpc('client_team', { p_token: token }); team = !error && data && Array.isArray(data.functions) ? data.functions.filter(f => (f.team || []).length) : []; } catch (e) { team = []; }
+  { // only today's and tomorrow's teams, for the studio too (the family's own rule, 038); later ones are named in one line
+    const tmr0 = new Date(Date.parse(today + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+    laterTeams = team.filter(f => f.date > tmr0); team = team.filter(f => f.date <= tmr0); }
   if (!ans.couple || typeof ans.couple !== 'object') ans.couple = {};   // { bride, groom } (12 Nov 2026, Ravi)
   // a photo from the phone, shrunk to a small JPEG (about 20–40 KB) so it saves quickly
   const shrink = file => new Promise((res, rej) => {
@@ -301,8 +304,14 @@
     const cp = ans.couple, cpOk = !!(cp.bride && cp.groom);
     let h = !couple || over ? '' : fcard('couple', ' sec' + (cpOk ? ' done' : ''), '<span class="txt"><h2>The couple</h2><span class="meta">' + esc(cpOk ? cp.bride + ' & ' + cp.groom : CPL.hint) + '</span></span><span class="go' + (cpOk ? ' ok' : '') + '">' + (cpOk ? 'Edit' : 'Add') + '</span>',
       '<div class="grid">' + field('couple', cp, ['bride', CPL.b, 'text', 'e.g. Divya Bansal', 'wide']) + field('couple', cp, ['groom', CPL.g, 'text', 'e.g. Swastik Gupta', 'wide']) + '</div>' + doneBtn);
+    // the studio's view shows exactly what the family sees: only today's and tomorrow's teams (2 Dec 2026, Ravi: "showing team
+    // details a day prior only"); the later ones are named in one line
+    if (laterTeams.length) h = '<p class="meta" id="team-later" style="margin:12px 2px 0">Studio note: the family sees each function\'s team from the day before. Next: ' + esc(laterTeams[0].name) + ' (' + esc(dayName(laterTeams[0].date).split(',').slice(0, 2).join(',')) + '), from ' + esc(dayName(new Date(Date.parse(laterTeams[0].date + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10)).split(',').slice(0, 2).join(',')) + '.</p>' + h;
     if (team.length) {   // shown open, above the functions: this is what the family needs on the day
-      const dayWord = d => d === today ? 'Today' : 'Tomorrow';
+      // today / tomorrow by name, else the real date (the studio's preview lists every coming function; 2 Dec 2026, Ravi:
+      // "it shows team details for tomorrow whereas client's first event is a week later")
+      const tmr = new Date(Date.parse(today + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+      const dayWord = d => d === today ? 'Today' : d === tmr ? 'Tomorrow' : dayName(d).split(',').slice(0, 2).join(',');
       const digits = x => String(x || '').replace(/\D/g, ''), waNo = x => { const d = digits(x); return d.length === 10 ? '91' + d : d; };
       h = '<div class="sechead2" style="margin-top:12px">Your team</div><section class="teamcard" id="team">' + team.map(f => '<div class="tfn"><div class="tfh"><b>' + esc(f.name) + '</b> <span class="meta">' + esc(dayWord(f.date) + ' · ' + f.slot) + '</span></div>' +
         f.team.map(t => '<div class="tp">' + (t.photo ? '<span class="tface" data-pid="' + esc(t.photo) + '" aria-hidden="true"></span>' : '<span class="tface none" aria-hidden="true">' + esc(String(t.name || '?').charAt(0).toUpperCase()) + '</span>') + '<div class="tpn"><b>' + esc(t.name) + '</b><span class="meta">' + esc(t.role || '') + (t.phone ? ' · ' + esc(t.phone) : '') + '</span></div>' +

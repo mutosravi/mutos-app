@@ -1195,6 +1195,12 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
       ok(/Shrey/.test(tt) && /Photo · 98765 43210/.test(tt) && /Raju/.test(tt) && !/Hidden Guy|9000099999/.test(tt), 'family: today\'s team with names, roles and numbers; the team of a function weeks away stays hidden');
       ok(await fam.getAttribute('#team a[href^="tel:"]', 'href') === 'tel:+919876543210' && await fam.getAttribute('#team a[href^="https://wa.me/"]', 'href') === 'https://wa.me/919876543210' && (await fam.$$('#team a.tbtn')).length === 2, 'Call and WhatsApp for Shrey; no buttons for a person without a number');
       if (process.env.SHOTS) await fam.screenshot({ path: path.join(SHOTS, 'client-team.png') });
+      // the studio's view of the family page shows the same teams as the family (2 Dec 2026, Ravi: "team details a day prior only")
+      const sp = await owner.context().newPage(); await sp.goto(B + '/client.html?k=' + link.token); await sp.waitForSelector('#team');
+      const st = await sp.textContent('#team'), note = await sp.textContent('#team-later').catch(() => '');
+      ok(/Shrey/.test(st) && !/Hidden Guy/.test(st) && !(await sp.$$eval('#team .tfh', hs => hs.some(h => /Tilak|weeks/.test(h.textContent) && !/Today|Tomorrow/.test(h.textContent)))) && new RegExp('the family sees each function.s team from the day before\\. Next: ' + far[0].name).test(note),
+        'studio view: only today\'s / tomorrow\'s teams, like the family; one line names the next function and when its team shows (' + note.slice(0, 140) + ')');
+      await sp.close();
     }
   }
   // ── after the shoot (035): services to deliver, "We paid", approval, links open at 90 % ──
