@@ -610,6 +610,22 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
       g('#dl-fold').innerHTML = [...set].sort().map(x => '<option value="' + esc(x) + '/">').join('');
     };
     g('#cp-drive').addEventListener('change', fillFolders); g('#cp-drive').addEventListener('input', fillFolders);
+    // a path pasted from the Mac names its disk (config.js MUTOS_PATH): pick that drive, or warn when another one is picked
+    let vol = '';
+    const pathNote = () => {
+      let n = g('#cp-pathnote'); if (!n) { n = document.createElement('span'); n.id = 'cp-pathnote'; n.className = 'hint'; g('#cp-folder').insertAdjacentElement('afterend', n); }
+      const name = g('#cp-drive').value.trim(), M = window.MUTOS_PATH;
+      if (!vol || !M) { n.textContent = ''; n.style.color = ''; return; }
+      if (!name) { n.textContent = 'This path is from the disk "' + vol + '", which is not in the drives list: pick the drive.'; n.style.color = 'var(--c-red)'; return; }
+      if (!M.same(vol, name)) { n.textContent = '⚠ This path is from "' + vol + '", but the drive picked is ' + name + '. Check the drive.'; n.style.color = 'var(--c-red)'; return; }
+      n.textContent = '✓ Path from ' + vol + ' = ' + name; n.style.color = '';
+    };
+    g('#cp-folder').addEventListener('mutos-path', e => {
+      vol = e.detail.volume;
+      if (!g('#cp-drive').value.trim()) { const d = window.MUTOS_PATH.matchDrive(vol, others); if (d) { g('#cp-drive').value = d.name; fillFolders(); } }
+      pathNote();
+    });
+    g('#cp-drive').addEventListener('input', pathNote); g('#cp-drive').addEventListener('change', pathNote);
     // photos + videos: the total files and size as you type
     const splitNow = () => { const ph = parseInt(g('#cp-ph').value, 10), vd = parseInt(g('#cp-vd').value, 10), phs = g('#cp-phs').value.trim(), vds = g('#cp-vds').value.trim();
       const a = gbIn(phs), b = gbIn(vds), size = a != null && b != null ? gbOut(a + b) : (phs && vds ? (phs + ' + ' + vds).slice(0, 20) : phs || vds || '');

@@ -304,7 +304,14 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   await shot(o, 'cards-to-copy.png');
   await o.click('#tab-copy [data-c="' + K('C01').id + '"]'); await o.click('#k-copy');
   ok(/Sharma · Haldi \(Photo candid\)/.test(await o.textContent('.sheet')), 'the drive line is made from Shrey\'s notes');
-  await o.fill('#cp-drive', 'M 5'); await o.fill('#cp-folder', 'Sharma/Haldi/Candid'); await o.click('#cp-go');
+  // a path pasted from Finder (1 Dec 2026): quotes and /Volumes/<disk>/ go, the disk picks the drive, a different drive is flagged
+  await o.fill('#cp-folder', "'/Volumes/Mutos- M5/Sharma/Haldi/Candid'");
+  ok(await o.inputValue('#cp-folder') === 'Sharma/Haldi/Candid' && await o.inputValue('#cp-drive') === 'M 5' && /✓ Path from Mutos- M5 = M 5/.test(await o.textContent('#cp-pathnote')), 'pasted \'/Volumes/Mutos- M5/Sharma/Haldi/Candid\': the box keeps Sharma/Haldi/Candid and M 5 is picked by itself');
+  await o.fill('#cp-drive', 'Dibba 2'); await o.dispatchEvent('#cp-drive', 'input');
+  ok(/This path is from "Mutos- M5", but the drive picked is Dibba 2/.test(await o.textContent('#cp-pathnote')), 'another drive picked: "⚠ This path is from Mutos- M5, but the drive picked is Dibba 2"');
+  await o.fill('#cp-folder', '/Volumes/Mutos-M5/Sharma/Haldi/Candid'); await o.fill('#cp-drive', 'M 5'); await o.dispatchEvent('#cp-drive', 'input');
+  ok(await o.inputValue('#cp-folder') === 'Sharma/Haldi/Candid', 'again with the drive already typed: still only the folders');
+  await o.click('#cp-go');
   ok(/how many files/.test(await o.textContent('#toast')), 'copied needs the number of files');
   await o.fill('#cp-files', '812'); await o.fill('#cp-size', '120 GB'); await o.click('#cp-go'); await o.waitForFunction(() => !document.querySelector('.sheet-bg'));
   const m5 = [...T.drives.values()].find(d => d.name === 'M 5'), d2 = [...T.drives.values()].find(d => d.name === 'Dibba 2');

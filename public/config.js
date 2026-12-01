@@ -153,3 +153,38 @@ if (/\.workers\.dev$/i.test(location.hostname)) location.replace(window.MUTOS_CO
   const st = document.createElement('style'); st.id = 'mutos-phone-fit'; st.textContent = css;
   (document.head || document.documentElement).appendChild(st);
 })();
+
+// A folder path pasted from the Mac (1 Dec 2026, Ravi: "'/Volumes/Mutos- M2/Vishesh Haldi & Sangeet/Videos Cine (X2)' … that apostrophe,
+// drive name need to be deleted everytime manually"): in the folder boxes the quote marks, "/Volumes/<disk>/" and Terminal's "\ " go
+// by themselves, the folders and subfolders stay ("Vishesh Haldi & Sangeet/Videos Cine (X2)"). Only the box changes, before Save;
+// nothing already saved is touched. The disk's name is handed to the page (event "mutos-path") to pick or check the drive.
+(function () {
+  const BOXES = ['cp-folder', 'it-p', 'fo-p', 'mv-to', 'xd-path'];
+  function clean(text) {
+    let t = String(text == null ? '' : text).trim(), volume = '';
+    const raw = t;
+    t = t.replace(/^file:\/\//i, '');
+    t = t.replace(/^['"‘’“”`]+|['"‘’“”`]+$/g, '').trim();
+    t = t.replace(/\\(.)/g, '$1');                      // Terminal: "Vishesh\ Haldi" → "Vishesh Haldi"
+    const m = t.match(/^\/Volumes\/([^/]+)\/?(.*)$/i);
+    if (m) { volume = m[1].trim(); t = m[2]; }
+    if (m || t !== raw) t = t.replace(/^\/+|\/+$/g, '');
+    return { path: t, volume, changed: t !== raw };
+  }
+  // "Mutos- M2" = "M 2" = "M2": only letters and digits count, and the studio's own name is left out
+  const norm = s => String(s || '').toLowerCase().replace(/muto'?s/g, '').replace(/[^a-z0-9]/g, '');
+  function matchDrive(volume, list, nameOf) {
+    const v = norm(volume); if (!v) return null;
+    const hits = (list || []).filter(d => norm(nameOf ? nameOf(d) : d.name) === v);
+    return hits.length === 1 ? hits[0] : null;
+  }
+  const same = (volume, name) => !!norm(volume) && norm(volume) === norm(name);
+  window.MUTOS_PATH = { clean, matchDrive, same, norm };
+  document.addEventListener('input', e => {
+    const box = e.target; if (!box || !BOXES.includes(box.id)) return;
+    const r = clean(box.value); if (!r.changed) return;
+    box.value = r.path;
+    try { box.setSelectionRange(r.path.length, r.path.length); } catch (x) {}
+    if (r.volume) box.dispatchEvent(new CustomEvent('mutos-path', { bubbles: true, detail: { volume: r.volume, path: r.path } }));
+  }, true);
+})();

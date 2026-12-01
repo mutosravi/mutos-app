@@ -174,6 +174,17 @@
     // ---------- the drive like a Finder window (029): folders → subfolders → what is inside ----------
     // a line sits in its folder (path, e.g. "Sharma/Haldi/Candid"); older lines without one sit under the client's name
     const pathOf = it => it.path || clientOf(it) || 'Not in a folder';
+    // a path pasted from the Mac names its disk (config.js MUTOS_PATH, 1 Dec 2026): say when it is not this drive
+    function watchPath(root, boxId, driveName) {
+      const box = root.querySelector('#' + boxId); if (!box || box.dataset.pathWatch) return; box.dataset.pathWatch = '1';
+      box.addEventListener('mutos-path', e => {
+        const want = typeof driveName === 'function' ? driveName(e.detail.volume) : driveName;
+        let n = box.parentNode.querySelector('.path-note'); if (!n) { n = document.createElement('span'); n.className = 'hint path-note'; box.insertAdjacentElement('afterend', n); }
+        const ok = want && window.MUTOS_PATH.same(e.detail.volume, want);
+        n.textContent = ok ? '✓ Path from ' + e.detail.volume + ' = ' + want : '⚠ This path is from "' + e.detail.volume + '"' + (want ? ', not ' + want + '. Check the drive.' : ': pick the drive.');
+        n.style.color = ok ? '' : 'var(--c-red)';
+      });
+    }
     const under = (it, P) => !P || pathOf(it) === P || pathOf(it).startsWith(P + '/');
     const sumGb = list => list.reduce((n, it) => n + gbOf(it.size_label), 0), sumFiles = list => list.reduce((n, it) => n + (filesOf(it) || 0), 0);
     // 27 Nov 2026 (Ravi): a folder is "backed up" only when EVERY raw line and every backup copy in it (subfolders too) has a copy on another drive;
@@ -264,6 +275,7 @@
       }
       box.querySelectorAll('[data-cd]').forEach(b => b.addEventListener('click', () => drawTree(bg, d, its, b.dataset.cd)));
       box.querySelectorAll('[data-fo]').forEach(b => b.addEventListener('click', () => openFolder(items.find(it => it.id === b.dataset.fo), d, bg)));
+      watchPath(bg, 'it-p', d.name); watchPath(box, 'mv-to', d.name);
       const ip = bg.querySelector('#it-p'); if (ip && !ip.dataset.touched) { ip.value = P; ip.addEventListener('input', () => { ip.dataset.touched = '1'; }, { once: true }); }
       const go = box.querySelector('#tb-go'); if (go) go.addEventListener('click', async () => {
         const to = box.querySelector('#tb-to').value; if (!to) { toast('Pick the drive it was backed up to.', true); return; }
@@ -300,6 +312,7 @@
         drawTree(parent, d, items.filter(x => x.drive === d.id), b.dataset.go); const t = parent.querySelector('#dtree'); if (t) t.scrollIntoView({ block: 'start' });
       }));
       const g = s2 => bg.querySelector(s2), on = (s2, fn) => { const x = g(s2); if (x) x.addEventListener('click', fn); };
+      watchPath(bg, 'fo-p', d.name);
       const back = async P2 => { bg.remove(); if (parent) parent.remove(); await refresh(); openDrive(drives.find(x => x.id === d.id), P2 != null ? P2 : (it.path || '')); };
       on('#fo-x', () => bg.remove());
       on('#fo-save', async () => {
@@ -376,6 +389,9 @@
         const first = pk[0].slice(2), name = pk[0][0] === 'f' ? first.split('/').pop() : ((its.find(x => x.id === first) || {}).title || '');
         g('#xd-hint').textContent = to ? 'Goes to ' + to.name + ' › ' + (D ? D.split('/').join(' › ') + ' › ' : '') + (pk[0][0] === 'f' ? name : '') + (pk.length > 1 ? ' (and the others)' : '') : ''; };
       g('#xd-to').addEventListener('change', hint); g('#xd-path').addEventListener('input', hint);
+      // a pasted path names its disk: pick that drive when none is picked, else warn when it is another one
+      g('#xd-path').addEventListener('mutos-path', e => { if (!g('#xd-to').value) { const m = window.MUTOS_PATH.matchDrive(e.detail.volume, others); if (m) { g('#xd-to').value = m.id; hint(); } } }, true);
+      watchPath(bg, 'xd-path', () => { const x = drives.find(y => y.id === g('#xd-to').value); return x ? x.name : ''; });
       g('#xd-cx').addEventListener('click', () => bg.remove());
       g('#xd-ok').addEventListener('click', async () => {
         const to = g('#xd-to').value; if (!to) { toast('Pick the drive.', true); return; }
