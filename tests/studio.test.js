@@ -453,6 +453,7 @@ function photoApi(q, s) {
     // 047: editors' files (worker/deliver.js), faked; "Google" is /fake-google/<id> on this server
     if (u.pathname === '/api/deliver/begin') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'), id = crypto.randomUUID(); deliverUploads.set(id, { id, job: b.job, name: b.name, size: b.size, got: 0 }); return send({ id, upload_url: '/fake-google/' + id }); }
     if (u.pathname === '/api/deliver/done') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'), r = deliverUploads.get(b.id); if (!r || b.file !== 'DF-' + b.id) return send({ error: 'The file did not reach Google Drive.' }, 400); r.ok = true; return send({ ok: true }); }
+    if (u.pathname === '/api/deliver/open') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'); return send({ url: 'https://drive.google.com/file/d/DRIVE-' + b.id + '/view' }); }
     if (u.pathname === '/api/deliver/peek') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'); return send({ url: '/api/deliver/stream/' + b.id + '?e=1&s=x' }); }
     if (u.pathname === '/api/deliver/share') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'); deliverShared.push(b.job); return send({ link: 'https://drive.google.com/file/d/DF-shared-' + b.job + '/view' }); }
     if (u.pathname.startsWith('/fake-google/')) { const id = u.pathname.slice(13), r = deliverUploads.get(id), rg = /bytes (\d+)-(\d+)\/(\d+)/.exec(q.headers['content-range'] || '');
@@ -1286,8 +1287,10 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     await owner.click('[data-need="review"]'); await owner.waitForSelector('#rv-list .rv-row[data-rv="' + rid + '"]');
     const rvt = await owner.textContent('#rv-list .rv-row[data-rv="' + rid + '"]');
     ok(/Wedding Reel/.test(rvt) && /From Hamza/.test(rvt) && /uploaded file/.test(rvt) && /Music as discussed/.test(rvt) && await owner.inputValue('#rv-list .rv-row[data-rv="' + rid + '"] .rv-del') === rd, 'the check list: client, job, who, the note, and the family\'s line picked');
-    const [pop] = await Promise.all([owner.waitForEvent('popup'), owner.click('[data-rvp="' + rid + '"]')]); await pop.waitForURL(/\/api\/deliver\/stream\//, { timeout: 5000 }).catch(() => {});
-    ok(/\/api\/deliver\/stream\//.test(pop.url()), '▶ Watch opens the file through a preview link'); await pop.close();
+    await owner.context().route('https://drive.google.com/**', r => r.fulfill({ contentType: 'text/html', body: '<p>Google Drive</p>' }));
+    ok(/Watch on Google Drive/.test(await owner.textContent('[data-rvp="' + rid + '"]')), 'admin: "▶ Watch on Google Drive"');
+    const [pop] = await Promise.all([owner.waitForEvent('popup'), owner.click('[data-rvp="' + rid + '"]')]); await pop.waitForURL(/drive\.google\.com\/file\/d\//, { timeout: 5000 }).catch(() => {});
+    ok(/^https:\/\/drive\.google\.com\/file\/d\/DRIVE-.+\/view$/.test(pop.url()), '▶ Watch opens the file straight on Google Drive (not through the app\'s slow preview)'); await pop.close();
     await owner.click('[data-rvno="' + rid + '"]'); await owner.waitForFunction(() => /Write what needs/.test((document.getElementById('sb-toast') || {}).textContent || ''));
     await owner.fill('#rv-list .rv-row[data-rv="' + rid + '"] .rv-note', 'Shorter intro please'); await owner.click('[data-rvno="' + rid + '"]');
     await owner.waitForFunction(() => /Sent back to Hamza/.test((document.getElementById('sb-toast') || {}).textContent || ''));

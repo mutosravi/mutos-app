@@ -15,6 +15,7 @@ const who = h => users[(h.get('Authorization') || '').slice(7)] || [];
 async function fakeFetch(u, init = {}) {
   u = String(u); const h = new Headers(init.headers || {}), m = init.method || 'GET';
   if (u === SB + '/auth/v1/user') return users[(h.get('Authorization') || '').slice(7)] ? J({ email: who(h)[0] }) : J({}, 401);
+  if (u.startsWith(SB + '/rest/v1/members') && u.includes('role=in.')) return J([{ email: 'o@x.com' }, { email: 'M@x.com' }]);
   if (u.startsWith(SB + '/rest/v1/members')) { const e = decodeURIComponent(u.split('email=eq.')[1]); const r = Object.values(users).find(x => x[0] === e); return J(r ? [{ role: r[1] }] : []); }
   if (u === SB + '/rest/v1/rpc/job_upload_begin') { const a = JSON.parse(init.body);
     if (who(h)[0] === 'ed2@x.com') return J({ error: 'Only the editor this job is assigned to can hand it over.' });
@@ -35,7 +36,8 @@ async function fakeFetch(u, init = {}) {
     return new Response(null, { status: 200, headers: { Location: 'https://up.test/' + id } }); }
   const fm = u.match(/^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/([^/?]+)(\/permissions(\/anyoneWithLink)?)?(\?.*)?$/);
   if (fm) { const f = drive.get(fm[1]);
-    if (fm[2] && m === 'POST') { perms.push({ file: fm[1], body: JSON.parse(init.body) }); return J({ id: 'anyoneWithLink' }); }
+    if (fm[2] && !fm[3] && m === 'GET') return J({ permissions: perms.filter(p => p.file === fm[1] && p.body && p.body.type === 'user').map(p => ({ type: 'user', emailAddress: p.body.emailAddress })) });
+    if (fm[2] && m === 'POST') { if (/sendNotificationEmail=false/.test(u)) perms.push({ file: fm[1], body: JSON.parse(init.body), quiet: true }); else perms.push({ file: fm[1], body: JSON.parse(init.body) }); return J({ id: 'anyoneWithLink' }); }
     if (fm[3] && m === 'DELETE') { perms.push({ file: fm[1], removed: true }); return new Response(null, { status: 204 }); }
     if (!f) return J({}, 404);
     if ((fm[4] || '').includes('alt=media')) { const rg = h.get('Range'); return new Response(new Uint8Array([1, 2, 3]), { status: rg ? 206 : 200, headers: Object.assign({ 'Content-Type': 'video/mp4', 'Content-Length': '3' }, rg ? { 'Content-Range': 'bytes 0-2/100' } : {}) }); }
@@ -75,6 +77,18 @@ r = await call(link.slice(0, -1) + (link.endsWith('A') ? 'B' : 'A'));
 ok(r.status === 403, 'a changed link is refused');
 r = await call(link.replace(/e=\d+/, 'e=1'));
 ok(r.status === 403, 'an old link is refused');
+
+// admin / manager review straight in Google Drive (1 Dec 2026): shared with their own Gmails, no e-mail, never "anyone"
+r = await call('/api/deliver/open', { tok: 'tok-ed', body: { id: up.id } });
+ok(r.status === 403, 'an editor does not get the Drive link (only the admin or the manager)');
+r = await call('/api/deliver/open', { tok: 'tok-sup', body: { id: up.id } });
+ok(r.status === 403, 'nor the supervisor');
+r = await call('/api/deliver/open', { tok: 'tok-owner', body: { id: up.id } });
+const users2 = perms.filter(p => p.file === df && p.body && p.body.type === 'user');
+ok(r.status === 200 && r.data.url === 'https://drive.google.com/file/d/' + df + '/view' && users2.map(p => p.body.emailAddress).sort().join() === 'm@x.com,o@x.com' && users2.every(p => p.quiet && p.body.role === 'reader') && !perms.some(p => p.file === df && p.body && p.body.type === 'anyone'),
+  'admin opens it: the Google Drive address of the file, shared (view only, no e-mail) with the admin and the manager only');
+r = await call('/api/deliver/open', { tok: 'tok-owner', body: { id: up.id } });
+ok(r.status === 200 && perms.filter(p => p.file === df && p.body && p.body.type === 'user').length === 2, 'opening again does not share twice');
 
 // approve: share
 r = await call('/api/deliver/share', { tok: 'tok-ed', body: { job: 'J1' } });

@@ -7,6 +7,7 @@
 //   POST /api/deliver/done    { id, file }               → { ok }               (after the last piece; checks the file on Drive)
 //   POST /api/deliver/peek    { id }                     → { url }              (a 2-hour link to watch the file, for review)
 //   GET  /api/deliver/stream/<id>?e=&s=                                         (that link: streams from Drive, seeking works)
+//   POST /api/deliver/open    { id }                     → { url }              (admin / manager: the file on Google Drive, shared with their Gmails)
 //   POST /api/deliver/share   { job }                    → { link }             (admin / manager on Approve: "anyone with the link")
 // Nightly (after the backup): unshareExpired() turns sharing off for delivery files past their "Download till" day.
 import { whoIs, rpcAs, rowPatch, rowGet, serverHeaders, gdrive, folderFor, driveToken, hmac } from './photos.js';
@@ -78,6 +79,23 @@ export async function deliverApi(request, env, fetchFn = fetch) {
     if (chk.error || !chk.drive_id) return json({ error: chk.error || 'Not found.' }, 404);
     const e = String(Date.now() + 2 * 3600e3);
     return json({ url: '/api/deliver/stream/' + body.id + '?e=' + e + '&s=' + await hmac(signKey(env), 'peek.' + body.id + '.' + e), mime: chk.mime, name: chk.name });
+  }
+
+  // admin / manager review straight in Google Drive (1 Dec 2026, Ravi: "Drive links to preview videos … are very slow. Navigate them
+  // directly to google drive only for the owner and manager"): the file is shared with the admin's and the managers' own Gmails
+  // (reader, no e-mail sent, never "anyone with the link"), so Drive plays it from Google's servers instead of through the Worker
+  if (p === '/api/deliver/open' && request.method === 'POST') {
+    if (!['owner', 'manager'].includes(me.role)) return json({ error: 'Only the admin or the manager can open the work on Google Drive.' }, 403);
+    if (!/^[0-9a-f-]{36}$/i.test(String(body.id || ''))) return json({ error: 'Bad request.' }, 400);
+    const row = await rowGet(env, fetchFn, body.id);
+    if (!row || row.kind !== 'job' || !row.drive_id) return json({ error: 'The file is not on Google Drive yet.' }, 404);
+    try { await driveToken(env, fetchFn); } catch (e) { return json({ error: e.message }, 503); }
+    const office = (await sbGet(env, fetchFn, 'members?select=email&role=in.(owner,manager)')).map(m => String(m.email || '').toLowerCase()).filter(Boolean);
+    const lr = await gdrive(env, fetchFn, fileUrl(row.drive_id) + '/permissions?fields=permissions(emailAddress,type)');
+    const have = new Set(((await lr.json().catch(() => ({}))).permissions || []).map(x => String(x.emailAddress || '').toLowerCase()));
+    await Promise.all(office.filter(m => !have.has(m)).map(m => gdrive(env, fetchFn, fileUrl(row.drive_id) + '/permissions?sendNotificationEmail=false',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'user', emailAddress: m }) }).catch(() => null)));
+    return json({ url: 'https://drive.google.com/file/d/' + row.drive_id + '/view', account: me.email });
   }
 
   if (p === '/api/deliver/share' && request.method === 'POST') {

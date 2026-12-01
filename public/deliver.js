@@ -1,6 +1,6 @@
 // Editors hand over finished work (27 Nov 2026, Ravi): the file goes from this browser straight to the studio's Google Drive,
 // in pieces (a dropped connection resumes from the last piece). worker/deliver.js opens the upload; supabase/047_job_handover.sql
-// keeps the rules. window.MutosDeliver = { upload, handover, peek, share, CHUNK }
+// keeps the rules. window.MutosDeliver = { upload, handover, peek, open, share, CHUNK }
 (function () {
   const CHUNK = 16 * 1024 * 1024;   // a multiple of 256 KB, as Google asks
   async function token(c) { const s = await c.auth.getSession(); const t = s && s.data && s.data.session && s.data.session.access_token; if (!t) throw new Error('Sign in again.'); return t; }
@@ -56,6 +56,7 @@
     return data;
   }
   async function peek(c, id) { return (await api(c, '/api/deliver/peek', { id })).url; }
+  async function open(c, id) { return (await api(c, '/api/deliver/open', { id })).url; }   // admin / manager: straight to Google Drive
   async function share(c, job) { return (await api(c, '/api/deliver/share', { job })).link; }
   // the Hand over sheet: the editor on My work, and (28 Nov 2026, Ravi: "Give me access to upload files at job too, when client asked
   // for changes and it is done but editor is not available to upload") the admin / manager on the Work desk, who can also send it
@@ -100,5 +101,5 @@
     });
     return bg;
   }
-  window.MutosDeliver = { upload, handover, peek, share, sheet, CHUNK };
+  window.MutosDeliver = { upload, handover, peek, open, share, sheet, CHUNK };
 })();

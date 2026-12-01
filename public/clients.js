@@ -362,7 +362,7 @@
       '<div class="sb-modal-list" id="rv-list">' + (reviewJobs.length ? reviewJobs.map(j => '<div class="sb-manage-row rv-row" data-rv="' + j.id + '" style="display:block;padding:10px">' +
         '<b>' + esc(nameOf(j.wedding_key)) + '</b> · ' + esc(jobLabel(j)) + (j.round > 1 ? ' · round ' + j.round : '') +
         '<div class="sb-manage-sub">From ' + esc(who(j)) + ' · ' + esc(when(j.hand_at)) + ' · ' + (j.hand_upload ? 'uploaded file' : 'link') + (j.hand_note ? ' · "' + esc(j.hand_note) + '"' : '') + '</div>' +
-        '<div class="sb-btn-row" style="margin-top:6px;flex-wrap:wrap"><button type="button" class="sb-btn-sm secondary" data-rvp="' + j.id + '">▶ Watch</button>' +
+        '<div class="sb-btn-row" style="margin-top:6px;flex-wrap:wrap"><button type="button" class="sb-btn-sm secondary" data-rvp="' + j.id + '">▶ ' + (canApprove() && j.hand_upload ? 'Watch on Google Drive' : 'Watch') + '</button>' +
           (canApprove() ? '<label class="sb-manage-sub" style="display:flex;gap:6px;align-items:center">Family\'s line<select class="sb-field rv-del" style="width:auto;max-width:220px">' + opts(j) + '</select></label>' : '') + '</div>' +
         (canApprove() ? '<div class="sb-btn-row" style="margin-top:6px;flex-wrap:wrap"><button type="button" class="sb-btn-sm" data-rvok="' + j.id + '">Approve → send to family</button>' +
           '<input class="sb-field rv-note" placeholder="What needs to change?" maxlength="300" style="flex:1 1 180px" data-nosuggest><button type="button" class="sb-btn-sm secondary" data-rvno="' + j.id + '">Changes needed</button></div>' : '') + '</div>').join('')
@@ -371,7 +371,7 @@
     const c = await app.client(), D = window.MutosDeliver;
     modal.querySelectorAll('[data-rvp]').forEach(b => b.addEventListener('click', async () => {
       const j = reviewJobs.find(x => x.id === b.dataset.rvp); const w = window.open('', '_blank');
-      try { const u = j.hand_upload ? await D.peek(c, j.hand_upload) : j.link; if (w) w.location = u; else location.assign(u); }
+      try { const u = j.hand_upload ? await (canApprove() ? D.open(c, j.hand_upload) : D.peek(c, j.hand_upload)) : j.link; if (w) w.location = u; else location.assign(u); }
       catch (e) { if (w) w.close(); api.toast(e.message || String(e)); }
     }));
     const row = id => modal.querySelector('.rv-row[data-rv="' + id + '"]');
