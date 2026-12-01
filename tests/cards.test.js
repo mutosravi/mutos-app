@@ -102,14 +102,16 @@ function rpc(fn, a, e) {
     if (!staff(e)) return err('Only the admin or the manager can mark a card copied.');
     const k = T.cards.get(a.p_card), d = T.drives.get(a.p_drive);
     if (!['hold', 'single'].includes(k.data)) return err('nothing to copy');
-    let sp = null;
+    let sp = null, parts = null;
+    if (a.p_parts) { if (a.p_parts.length < 2) return err('Write 2 to 20 camera folders.'); if (a.p_parts.some(p => !(+p.files >= 1))) return err('Each camera folder needs its number of files.');
+      parts = a.p_parts.map(p => ({ name: String(p.name).trim(), files: +p.files, size: p.size || null })); const n = parts.reduce((x, p) => x + p.files, 0); if (a.p_split) a.p_split.photos = n; else a.p_files = n; }
     if (a.p_split) { const ph = +a.p_split.photos || 0, vd = +a.p_split.videos || 0; if (ph < 1 || vd < 1) return err('Write how many photos AND how many videos were copied (count them on the drive).'); a.p_files = ph + vd; sp = { photos: ph, videos: vd, photo_size: a.p_split.photo_size || null, video_size: a.p_split.video_size || null }; }
     if (!(a.p_files >= 1)) return err('Write how many files were copied (count them on the drive).');
     if (!String(a.p_folder || '').trim()) return err('Write the folder on the drive.');
     const backup = k.data === 'single';
     if (backup) { const f = [...T.card_copies.values()].find(x => x.card === k.id && x.cycle === k.cycle && !x.backup); if (f && f.drive === d.id) return err('The backup must be on a different drive from the first copy.'); }
     const items = (a.p_items && a.p_items.length ? a.p_items : [{ title: 'Card ' + k.code }]).map(it => { const id = uid(); T.drive_items.set(id, { id, drive: d.id, wedding_key: it.wedding_key || null, title: it.title, what: backup ? 'backup' : 'raw', note: 'from card ' + k.code + ' · ' + a.p_folder + ' · ' + a.p_files + ' files' }); return id; });
-    const id = uid(); T.card_copies.set(id, { id, card: k.id, cycle: k.cycle, backup, drive: d.id, drive_name: d.name, folder: a.p_folder, files: a.p_files, size_label: a.p_size, items, by_email: e, at: now(), photos: sp ? sp.photos : null, videos: sp ? sp.videos : null, photo_size: sp ? sp.photo_size : null, video_size: sp ? sp.video_size : null });
+    const id = uid(); T.card_copies.set(id, { parts, id, card: k.id, cycle: k.cycle, backup, drive: d.id, drive_name: d.name, folder: a.p_folder, files: a.p_files, size_label: a.p_size, items, by_email: e, at: now(), photos: sp ? sp.photos : null, videos: sp ? sp.videos : null, photo_size: sp ? sp.photo_size : null, video_size: sp ? sp.video_size : null });
     Object.assign(k, { data: backup ? 'copied' : 'single', data_since: null }); log(k.id, e, (backup ? 'Backup copied to ' : 'Copied to ') + d.name); return { ok: true, backup };
   }
   if (fn === 'card_no_backup') { if (!staff(e)) return err('Only the admin or the manager can decide that no backup is needed.'); const k = T.cards.get(a.p_card); if (k.data !== 'single') return err('not single');
@@ -369,13 +371,24 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   [...T.card_uses.values()].filter(u => u.card === K('C02').id && u.cycle === K('C02').cycle).forEach(u => { u.media = 'both'; });
   await open(o, 'copy'); await o.click('[data-c="' + K('C02').id + '"]'); await o.click('#k-copy');
   ok(await o.$('#cp-ph') && await o.$('#cp-vd') && await o.$('#cp-phs') && await o.$('#cp-vds') && !(await o.$('#cp-files')), 'a "Both" card: the copy form asks photos (files + size) and videos (files + size) instead of one number');
-  await o.fill('#cp-drive', 'M 5'); await o.fill('#cp-folder', 'Sharma/Haldi/Cine'); await o.fill('#cp-ph', '1240'); await o.fill('#cp-phs', '64 GB'); await o.click('#cp-go');
+  await o.fill('#cp-drive', 'M 5'); await o.fill('#cp-folder', 'Sharma/Haldi/Cine');
+  // the photos are in two camera folders (1 Dec 2026, Ravi): tick it, write each folder, the photos box adds them up
+  await o.check('#cp-multi'); await o.waitForSelector('#cp-parts .cp-part');
+  ok((await o.$$('#cp-parts .cp-part')).length === 2 && await o.$eval('#cp-ph', x => x.readOnly), 'ticked "2 or more camera folders": two folder rows, the photos box is filled by them');
+  await o.fill('#cp-parts [data-pi="0"] .cpp-n', '100CANON'); await o.fill('#cp-parts [data-pi="0"] .cpp-f', '1000'); await o.fill('#cp-parts [data-pi="0"] .cpp-s', '40 GB');
+  await o.click('#cp-go'); ok(/each camera folder/.test(await o.textContent('#toast')), 'a folder without its number of files: it asks for it');
+  await o.fill('#cp-parts [data-pi="1"] .cpp-n', '101CANON'); await o.fill('#cp-parts [data-pi="1"] .cpp-f', '240'); await o.fill('#cp-parts [data-pi="1"] .cpp-s', '24 GB');
+  ok(await o.inputValue('#cp-ph') === '1240' && await o.inputValue('#cp-phs') === '64 GB' && /Total 1240 photos · 64 GB in 2 folders/.test(await o.textContent('#cp-ptot')), 'photos = 1000 + 240 = 1240, size 40 + 24 = 64 GB');
+  await o.click('#cp-addpart'); ok((await o.$$('#cp-parts .cp-part')).length === 3, '＋ Another folder adds a row');
+  await o.click('#cp-parts [data-pi="2"] .cpp-x'); ok((await o.$$('#cp-parts .cp-part')).length === 2, 'and Remove takes it away');
+  await o.click('#cp-go');
   ok(/photos AND how many videos/.test(await o.textContent('#toast')), 'videos left empty: it asks for both');
   await o.fill('#cp-vd', '86'); await o.fill('#cp-vds', '210 GB');
   ok(/Total 1326 files · 274 GB/.test(await o.textContent('#cp-tot')), 'the total adds up as you type: 1326 files · 274 GB');
   await o.click('#cp-go'); await sleep(300);
   { const cp = [...T.card_copies.values()].find(x => x.card === K('C02').id && x.cycle === K('C02').cycle);
-    ok(cp && cp.photos === 1240 && cp.videos === 86 && cp.photo_size === '64 GB' && cp.video_size === '210 GB' && cp.files === 1326 && cp.size_label === '274 GB', 'saved: 1240 photos (64 GB) + 86 videos (210 GB), 1326 files, 274 GB'); }
+    ok(cp && cp.photos === 1240 && cp.videos === 86 && cp.photo_size === '64 GB' && cp.video_size === '210 GB' && cp.files === 1326 && cp.size_label === '274 GB', 'saved: 1240 photos (64 GB) + 86 videos (210 GB), 1326 files, 274 GB');
+    ok(cp && cp.parts && cp.parts.map(p => p.name + ':' + p.files).join() === '100CANON:1000,101CANON:240', 'the two camera folders are saved with their files'); }
   await o.click('[data-c="' + K('C02').id + '"]');
   ok(/1240 photos \(64 GB\) \+ 86 videos \(210 GB\)/.test(await o.textContent('.sheet')), 'the card sheet shows photos and videos separately');
   await o.click('#k-close');
