@@ -1117,11 +1117,15 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   ok(/Client 59/.test(await owner.textContent('#dtree .dcrumbs')), 'tapping the folder opens that drive at that folder');
   await owner.click('.mutos-pageback, #dclose').catch(() => {}); await owner.evaluate(() => document.querySelectorAll('.sheet-bg').forEach(x => x.remove()));
   const found = await owner.textContent('#tab-drives');
-  ok(found.includes('Client 59 · Haldi') && /on M 5/.test(found) && /→ Saif, waiting/.test(found), 'search "client 59": the Haldi raw is on M 5 (being handed to Saif)');
+  ok(found.includes('Client 59 · Haldi') && /on M 5/.test(found) && /💽 M 5→ Saif/.test(found), 'search "client 59": the Haldi raw is on M 5 (being handed to Saif)');
   await owner.fill('#dq', 'm 5'); await owner.waitForFunction(() => [...document.querySelectorAll('#tab-drives .sechead h2')].some(h => h.textContent === 'Drives'));
   const top = await owner.evaluate(() => { const box = document.querySelector('#dq').closest('.tools'); const after = n => box.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING;
     const h = [...document.querySelectorAll('#tab-drives .sechead h2')].filter(after).map(x => x.textContent), d = [...document.querySelectorAll('#tab-drives [data-d]')].filter(after)[0]; return { h, d: d && d.textContent }; });
-  ok(top.h[0] === 'Drives' && /^M 5/.test(top.d || ''), 'search a drive name: the drive itself is on top, data after it (' + JSON.stringify(top) + ')');
+  ok(top.h[0] === 'Drives' && /^💽 M 5/.test(top.d || ''), 'search a drive name: the drive itself is on top, data after it (' + JSON.stringify(top) + ')');
+  const bad = await owner.$$eval('#dq-drives .dq-badge', bs => bs.map(b => b.className + '|' + b.textContent));
+  ok(bad.length >= 1 && /dq-badge (wait|ok|out)\|💽 M 5/.test(bad[0]) && (await owner.$$('#tab-drives .dq-badge')).length === (await owner.$$('#tab-drives .dq-badges [data-d]')).length, 'drives found show as coloured badges ("💽 M 5" + where it is); folders and lines stay as rows (' + bad[0] + ')');
+  await owner.click('#dq-drives .dq-badge'); await owner.waitForSelector('#dtree'); ok(true, 'tapping a badge opens the drive');
+  await owner.evaluate(() => document.querySelectorAll('.sheet-bg').forEach(x => x.remove()));
   // cleaning
   await owner.reload(); await owner.waitForSelector('.chip-b[data-dv="all"]'); await owner.click('.chip-b[data-dv="all"]'); await owner.click('[data-d="' + DRV('Red').id + '"]'); await owner.waitForSelector('#dclean');
   await owner.fill('#it-t', 'Old project'); await owner.selectOption('#it-w', 'project'); await owner.click('#it-add'); await owner.waitForSelector('#dclean');

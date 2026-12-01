@@ -6,6 +6,13 @@
   const WHAT = [['raw', 'Raw'], ['project', 'Project'], ['render', 'Render'], ['final', 'Final output'], ['backup', 'Backup copy'], ['other', 'Other']];
   const whatLabel = k => (WHAT.find(x => x[0] === k) || [k, k])[1];
   const STATUS = { in_use: 'In use', delivered: 'Delivered to client', faulty: 'Faulty', retired: 'Retired' };
+  if (!document.getElementById('dq-badge-css')) { const st = document.createElement('style'); st.id = 'dq-badge-css';
+    st.textContent = '.dq-badges{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}' +
+      '.dq-badge{display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;border:0;border-radius:14px;padding:8px 14px;font:inherit;cursor:pointer;box-shadow:0 1px 3px rgba(42,30,34,.12);text-align:left}' +
+      '.dq-badge b{font-size:15px}.dq-badge span{font-size:12px;opacity:.85}' +
+      '.dq-badge.ok{background:#e2efe9;color:#2f6156}.dq-badge.out{background:#e3ebf5;color:#2f5480}.dq-badge.wait{background:#f8ecd2;color:#7a5a18}' +
+      '.dq-badge.no{background:#f6e0dc;color:#8f2e1f}.dq-badge.grey{background:#eee9e4;color:#6b625c}';
+    document.head.appendChild(st); }
   // sizes typed as "600 GB", "1.2 TB", "800MB" → GB (for the storage bar); folder view (028, 18 Nov 2026)
   const gbOf = t => { const m = String(t || '').replace(',', '.').match(/([\d.]+)\s*(tb|gb|mb|t|g|m)?/i); if (!m) return 0; const v = parseFloat(m[1]) || 0, u = (m[2] || 'gb').toLowerCase()[0]; return u === 't' ? v * 1000 : u === 'm' ? v / 1000 : v; };
   const gbText = g => g >= 1000 ? (Math.round(g / 100) / 10) + ' TB' : Math.round(g) + ' GB';
@@ -74,13 +81,20 @@
         (inbox.length ? '<div class="sechead" style="margin-top:10px"><h2>Waiting for you to accept</h2></div>' + inbox.map(m => { const d = drives.find(x => x.id === m.drive) || { name: '?' }; return '<div class="card"><div class="row2"><div><b>' + esc(d.name) + '</b><div class="meta">From ' + esc(nameOf(m.from_person)) + (m.given_by_person && m.given_by_person !== m.from_person ? ', given by ' + esc(nameOf(m.given_by_person)) : '') + (m.to_person ? '' : ' → back to the office') + ' · ' + esc(when(m.given_at)) + (m.note ? ' · ' + esc(m.note) : '') + '</div></div></div><div class="pillrow" style="margin-top:8px"><button type="button" class="pillbtn light" data-no="' + m.id + '">Not received</button><button type="button" class="pillbtn" data-yes="' + m.id + '">I have it ✓</button></div></div>'; }).join('') : '') +
         '<div class="tools"><input class="in" type="search" id="dq" placeholder="Find a drive or a wedding (e.g. Jyoti)" value="' + esc(q) + '" style="flex:1 1 220px">' + (opts.staff ? '<button type="button" class="pillbtn" id="dadd" style="min-height:40px">＋ Add drive</button>' : '') + '</div>' +
         (s ? '' : '<div class="chips" style="margin:6px 0">' + VIEWS.map(([k, l]) => '<button type="button" class="chip-b' + (view === k ? ' on' : '') + '" data-dv="' + k + '">' + esc(l) + '</button>').join('') + '</div>') +
-        (s && list.length ? '<div class="sechead"><h2>Drives</h2></div>' : '') +
-        (list.length ? list.map(driveRow).join('') : s ? '' : '<div class="empty">' + (drives.length ? 'No drives here.' : 'No drives yet.' + (opts.staff ? ' Run the drive import or tap ＋ Add drive.' : '')) + '</div>') +
+        (s && list.length ? '<div class="sechead"><h2>Drives</h2></div><div class="dq-badges" id="dq-drives">' + list.map(driveBadge).join('') + '</div>' : '') +
+        (!s && list.length ? list.map(driveRow).join('') : s ? '' : '<div class="empty">' + (drives.length ? 'No drives here.' : 'No drives yet.' + (opts.staff ? ' Run the drive import or tap ＋ Add drive.' : '')) + '</div>') +
         (folders.length ? '<div class="sechead"><h2>Folders</h2></div><div id="dq-folders">' + folders.slice(0, 40).map(f => '<button type="button" class="card jrow dq-fold" data-fd="' + esc(f.drive) + '" data-fp="' + esc(f.path) + '" style="border-top:0;padding:10px 14px"><span class="nm">📁 ' + esc(f.path.split('/').pop()) + '</span><span class="meta" style="grid-column:auto">on <b>' + esc(f.d.name || '?') + '</b></span>' +
           '<span class="meta">💽 ' + esc([f.d.name || '?'].concat(f.path.split('/')).join(' › ')) + ' · ' + f.n + ' item' + (f.n === 1 ? '' : 's') + (f.subs.length ? ' · ' + esc(f.subs.slice(0, 4).join(', ')) + (f.subs.length > 4 ? ' +' + (f.subs.length - 4) : '') : '') + ' · ' + esc(holderText(f.d)) + '</span></button>').join('') + '</div>' : '') +
         (s && hitItems.length ? '<details class="dq-lines"' + (folders.length ? '' : ' open') + '><summary class="meta" style="cursor:pointer;margin:12px 0 4px">' + hitItems.length + ' matching line' + (hitItems.length === 1 ? '' : 's') + '</summary>' + (loose.concat(hitItems.filter(it => !loose.includes(it)))).slice(0, 60).map(it => { const d = drives.find(x => x.id === it.drive) || {}; return '<button type="button" class="card jrow" data-d="' + esc(d.id) + '" data-it="' + esc(it.id) + '" style="border-top:0;padding:10px 14px"><span class="nm">' + esc(it.title) + ' · ' + esc(whatLabel(it.what)) + '</span><span class="meta" style="grid-column:auto">on <b>' + esc(d.name || '?') + '</b></span><span class="meta">' + esc([d.name || '?'].concat(pathOf(it).split('/')).join(' › ')) + ' · ' + esc(holderText(d)) + (it.size_label ? ' · ' + esc(it.size_label) : '') + '</span></button>'; }).join('') + '</details>' : '') +
-        (byData.length ? '<div class="sechead"><h2>Drives with this data</h2></div>' + byData.map(driveRow).join('') : '') +
+        (byData.length ? '<div class="sechead"><h2>Drives with this data</h2></div><div class="dq-badges">' + byData.map(driveBadge).join('') + '</div>' : '') +
         (s && !list.length && !hitItems.length ? '<div class="empty">Nothing found for "' + esc(q.trim()) + '".</div>' : '');
+      // a search shows drives as coloured badges (1 Dec 2026, Ravi): green = in the office, blue = with someone, amber = being handed
+      // over, red = not in use (full / faulty), grey = delivered or retired; folders and lines stay as rows
+      function driveBadge(d) {
+        const pm = pendingOf(d), k = pm ? 'wait' : d.status === 'delivered' || d.status === 'retired' ? 'grey' : d.status !== 'in_use' ? 'no' : d.holder ? 'out' : 'ok';
+        const where = pm ? '→ ' + nameOf(pm.to_person) : d.status !== 'in_use' ? STATUS[d.status] : d.holder ? nameOf(d.holder) : 'Office';
+        return '<button type="button" class="dq-badge ' + k + '" data-d="' + d.id + '" title="' + esc(holderText(d)) + '"><b>💽 ' + esc(d.name) + '</b><span>' + esc(where) + '</span></button>';
+      }
       function driveRow(d) {
           const n = items.filter(it => it.drive === d.id).length, pm = pendingOf(d);
           return '<button type="button" class="card jrow" data-d="' + d.id + '" style="border-top:0;padding:11px 14px"><span class="nm">' + esc(d.name) + (d.owner_type === 'client' ? ' <span class="pill mute">client</span>' : '') + '</span>' +
