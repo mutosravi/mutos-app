@@ -324,6 +324,17 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   await o.focus('#cq'); await o.keyboard.type('C0', { delay: 60 }); await o.waitForTimeout(400); await o.keyboard.type('1'); await o.waitForTimeout(400);
   ok(await o.evaluate(() => document.getElementById('cq') === window.__cq && document.activeElement === window.__cq && window.__cq.value === 'C01') && (await o.$$('#all-body .crow')).length === 1, 'card search: the box is never redrawn while typing (C01 found, still typing in the same box)');
   await o.fill('#cq', ''); await o.waitForTimeout(400);
+  // best match first (1 Dec 2026, Ravi): "X" finds the card named X, then X2, X10, then codes that only contain it
+  ['X10', 'AX', 'X', 'X2', 'BOX 3'].forEach(code => { const id = uid(); T.cards.set(id, { id, code, holder: null, data: 'empty', condition: 'ok', errors: 0, cycle: 1 }); });
+  await o.reload(); await open(o, 'all'); await o.fill('#cq', 'x'); await o.waitForTimeout(500);
+  const order = await o.$$eval('#all-body .crow', rs => rs.map(r => r.querySelector('.nm').firstChild.textContent.trim().split(/\s/)[0]));
+  ok(order.slice(0, 5).join() === 'X,X2,X10,AX,BOX', 'card search "x": X first, then X2, X10, then AX and BOX 3 (got ' + order.slice(0, 5).join() + ')');
+  await o.fill('#cq', 'sharma'); await o.waitForSelector('#cq-client');
+  const cl = await o.$$eval('#all-body .crow', rs => rs.filter(r => r.querySelector('.cmark')).map(r => r.querySelector('.nm').firstChild.textContent.trim() + ' ' + r.querySelector('.cmark').textContent));
+  ok(/Used in shoots of "sharma" \(2 cards\)/.test(await o.textContent('#cq-client')) && cl.length === 2 && cl.some(x => /^C01 📌 Sharma Haldi · photo candid/.test(x)) && cl.some(x => /^C02 📌 Sharma Haldi/.test(x)),
+    'card search "sharma": every card used in his shoots, each marked "📌 Sharma Haldi · photo candid …" (' + cl.join(' | ') + ')');
+  await o.fill('#cq', ''); await o.waitForTimeout(300);
+  await o.fill('#cq', ''); await o.waitForTimeout(400);
   await o.click('[data-c="' + K('C01').id + '"]'); await o.waitForSelector('#k-hist .rep');
   const links = await o.$$eval('.sheet-bg a.k-open', as => as.map(a => a.getAttribute('href')));
   ok(links.length >= 4 && links.every(h => /^desk\.html\?tab=drives&drive=[^&]+&item=/.test(h)) && links.some(h => h.includes(m5.id)) && links.some(h => h.includes(d2.id)), 'card sheet: Copied to and the copy lines of its History have "Open in drive ›" (' + links.length + ')');

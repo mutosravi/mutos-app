@@ -35,6 +35,8 @@
 .crow .nm small { font-weight: 400; color: var(--muted); font-size: 12.5px; margin-left: 6px; }
 .crow .meta { grid-column: 2 / -1; margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
 .crow.nosel .meta { grid-column: 1 / -1; }
+.crow .cmark { grid-column: 2 / -1; font-size: 12.5px; font-weight: 600; color: #7a3a4a; background: #fbeef1; border-radius: 8px; padding: 3px 8px; justify-self: start; }
+.crow.nosel .cmark { grid-column: 1 / -1; } .crow .cmark.old { color: var(--muted); background: #f4f0ec; font-weight: 400; }
 .st { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
 .st.red { background: #fbe2dc; color: #7a2d1e; } .st.amber { background: var(--honey); color: var(--warn-ink); } .st.green { background: var(--ok-bg); color: var(--ok-ink); }
 .st.blue { background: #dde7f2; color: #1f3f63; } .st.grey { background: var(--sand); color: var(--ink); }
@@ -309,6 +311,23 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
       office: k => !k.holder && k.condition === 'ok', out: k => !!k.holder, hold: k => k.data === 'hold', single: k => k.data === 'single', problem: k => k.condition !== 'ok' || k.errors > 0 };
     const inF = k => (RULE[filt] || RULE.all)(k);
     const list = cards.filter(k => s ? (k.code + ' ' + (k.serial || '') + ' ' + (k.brand || '') + ' ' + nameOf(k.holder)).toLowerCase().includes(s) : inF(k));
+    // a client's name finds every card used in his shoots, each marked with the shoot (1 Dec 2026, Ravi): the team leaders' notes
+    // (card_uses: shoot, client) of this round and earlier rounds
+    const useHit = u => u.used !== false && s.length > 1 && [u.shoot, u.wedding, u.event_id && evWed.get(u.event_id) ? evWed.get(u.event_id).title : ''].join(' ').toLowerCase().includes(s);
+    const hitUses = s.length > 1 ? uses.filter(useHit) : [];
+    const byClient = cards.filter(k => hitUses.some(u => u.card === k.id)).sort((x, y) => {
+      const lx = hitUses.filter(u => u.card === x.id)[0], ly = hitUses.filter(u => u.card === y.id)[0];   // uses are newest first
+      return String(ly.at).localeCompare(String(lx.at)) || String(x.code).localeCompare(String(y.code), 'en', { numeric: true }); });
+    const markOf = k => { const us = hitUses.filter(u => u.card === k.id); return us.map(u => { const now = u.cycle === k.cycle;
+      return '<span class="cmark' + (now ? '' : ' old') + '">📌 ' + esc(u.shoot || (evWed.get(u.event_id) || {}).title || 'shoot') + (u.media ? ' · ' + esc(u.media) : '') + (u.style ? ' ' + esc(u.style) : '') + (now ? ' · footage of this round' : ' · earlier round (' + esc(W.dayShort(String(u.at).slice(0, 10))) + ')') + '</span>'; }).join(''); };
+    const marked = (k, html) => html.replace('<span class="meta">', markOf(k) + '<span class="meta">');
+    // best match first (1 Dec 2026, Ravi: "searching a single letter never shows the single-letter card first"): the card named exactly
+    // that, then codes starting with it (shorter first: A, A1, A2 … A10), then codes containing it, then serial / brand / person
+    if (s) {
+      const rank = k => { const c = String(k.code || '').toLowerCase(); return c === s ? 0 : c.startsWith(s) ? 1 : c.split(/[^a-z0-9]+/).some(w => w.startsWith(s)) ? 2 : c.includes(s) ? 3 : 4; };
+      const nat = (x, y) => String(x.code || '').localeCompare(String(y.code || ''), undefined, { numeric: true, sensitivity: 'base' });
+      list.sort((x, y) => rank(x) - rank(y) || String(x.code || '').length - String(y.code || '').length || nat(x, y));
+    }
     const n = f => cards.filter(RULE[f]).length;
     // the search box is drawn once and never redrawn while typing, so the phone keeps its keyboard (numbers stay numbers)
     // (23 Nov 2026, Ravi: "the first number finds card and the keyboard automatically comes to alphabets")
@@ -319,7 +338,8 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     }
     $('all-body').innerHTML =
       (s ? '' : '<div class="chips">' + F.map(([k, l]) => '<button type="button" class="chip-b' + (filt === k ? ' on' : '') + '" data-f="' + k + '">' + esc(l) + ' ' + n(k) + '</button>').join('') + '</div>') +
-      (list.length ? list.map(k => row(k, canGive(k))).join('') + legend : '<div class="empty">' + (cards.length ? 'No cards here.' : 'No cards yet.' + (staff ? ' Tap ＋ Add cards and paste your list.' : '')) + '</div>') + selBar('all');
+      (byClient.length ? '<div class="sechead" id="cq-client"><h2>Used in shoots of "' + esc(q.trim()) + '" (' + byClient.length + ' card' + (byClient.length === 1 ? '' : 's') + ')</h2></div>' + byClient.map(k => marked(k, row(k, canGive(k)))).join('') + (list.length ? '<div class="sechead"><h2>Cards named "' + esc(q.trim()) + '"</h2></div>' : '') : '') +
+      (list.length ? list.map(k => row(k, canGive(k))).join('') + legend : byClient.length ? legend : '<div class="empty">' + (cards.length ? (s ? 'No card or shoot matches "' + esc(q.trim()) + '".' : 'No cards here.') : 'No cards yet.' + (staff ? ' Tap ＋ Add cards and paste your list.' : '')) + '</div>') + selBar('all');
     $('all-body').querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { filt = b.dataset.f; render(); }));
     wire($('all-body'));
   }

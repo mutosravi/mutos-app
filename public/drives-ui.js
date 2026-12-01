@@ -51,24 +51,47 @@
       const inView = d => ({ all: d.status !== 'delivered' && d.status !== 'retired', mine: d.holder && d.holder === opts.me, studio: d.owner_type === 'studio' && d.status !== 'retired', client: d.owner_type === 'client' && d.status !== 'delivered',
         out: !!d.holder, waiting: !!pendingOf(d), delivered: d.status === 'delivered' })[view];
       const s = q.trim().toLowerCase();
-      const hitItems = s.length > 1 ? items.filter(it => (it.title + ' ' + (it.note || '')).toLowerCase().includes(s)) : [];
-      const list = drives.filter(d => (s ? (d.name + ' ' + (d.client_name || '') + ' ' + (d.model || '') + ' ' + (d.notes || '')).toLowerCase().includes(s) || hitItems.some(it => it.drive === d.id) : inView(d)));
+      const hitItems = s.length > 1 ? items.filter(it => (it.title + ' ' + (it.note || '') + ' ' + (it.path || '')).toLowerCase().includes(s)) : [];
+      // a search lists, in this order (1 Dec 2026, Ravi): drives by their own name (best match first), then the MAIN folders with that
+      // name (one row per drive + folder, not every subfolder), then single lines, then drives that only hold matching data
+      const nat = (x, y) => String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' });
+      const dRank = d => { const n = String(d.name || '').toLowerCase(); return n === s ? 0 : n.startsWith(s) ? 1 : n.split(/[^a-z0-9]+/).some(w => w.startsWith(s)) ? 2 : n.includes(s) ? 3 : 4; };
+      const byName = s ? drives.filter(d => (d.name + ' ' + (d.client_name || '') + ' ' + (d.model || '') + ' ' + (d.notes || '')).toLowerCase().includes(s)).sort((x, y) => dRank(x) - dRank(y) || nat(x.name, y.name)) : [];
+      const list = s ? byName : drives.filter(inView);
+      const byData = s ? drives.filter(d => !byName.includes(d) && hitItems.some(it => it.drive === d.id)).sort((x, y) => nat(x.name, y.name)) : [];
+      const folders = [], seen = {}, loose = [];
+      hitItems.forEach(it => {
+        const segs = pathOf(it).split('/'), i = segs.findIndex(g => g.toLowerCase().includes(s));
+        if (i < 0) { loose.push(it); return; }
+        const path = segs.slice(0, i + 1).join('/'), k = it.drive + '|' + path;
+        if (!seen[k]) { seen[k] = { drive: it.drive, path, depth: i, exact: segs[i].toLowerCase() === s }; folders.push(seen[k]); }
+      });
+      folders.forEach(f => { const inside = items.filter(it => it.drive === f.drive && (pathOf(it) === f.path || pathOf(it).startsWith(f.path + '/')));
+        f.n = inside.length; f.subs = [...new Set(inside.map(it => pathOf(it).slice(f.path.length + 1).split('/')[0]).filter(Boolean))]; f.d = drives.find(x => x.id === f.drive) || {}; });
+      folders.sort((x, y) => x.depth - y.depth || (y.exact - x.exact) || nat(x.path.split('/').pop(), y.path.split('/').pop()) || nat(x.d.name || '', y.d.name || ''));
       const inbox = moves.filter(forMe);
       el.innerHTML =
         (inbox.length ? '<div class="sechead" style="margin-top:10px"><h2>Waiting for you to accept</h2></div>' + inbox.map(m => { const d = drives.find(x => x.id === m.drive) || { name: '?' }; return '<div class="card"><div class="row2"><div><b>' + esc(d.name) + '</b><div class="meta">From ' + esc(nameOf(m.from_person)) + (m.given_by_person && m.given_by_person !== m.from_person ? ', given by ' + esc(nameOf(m.given_by_person)) : '') + (m.to_person ? '' : ' → back to the office') + ' · ' + esc(when(m.given_at)) + (m.note ? ' · ' + esc(m.note) : '') + '</div></div></div><div class="pillrow" style="margin-top:8px"><button type="button" class="pillbtn light" data-no="' + m.id + '">Not received</button><button type="button" class="pillbtn" data-yes="' + m.id + '">I have it ✓</button></div></div>'; }).join('') : '') +
         '<div class="tools"><input class="in" type="search" id="dq" placeholder="Find a drive or a wedding (e.g. Jyoti)" value="' + esc(q) + '" style="flex:1 1 220px">' + (opts.staff ? '<button type="button" class="pillbtn" id="dadd" style="min-height:40px">＋ Add drive</button>' : '') + '</div>' +
         (s ? '' : '<div class="chips" style="margin:6px 0">' + VIEWS.map(([k, l]) => '<button type="button" class="chip-b' + (view === k ? ' on' : '') + '" data-dv="' + k + '">' + esc(l) + '</button>').join('') + '</div>') +
-        (hitItems.length ? '<div class="sechead"><h2>Data found</h2></div>' + hitItems.slice(0, 30).map(it => { const d = drives.find(x => x.id === it.drive) || {}; return '<button type="button" class="card jrow" data-d="' + esc(d.id) + '" style="border-top:0;padding:10px 14px"><span class="nm">' + esc(it.title) + ' · ' + esc(whatLabel(it.what)) + '</span><span class="meta" style="grid-column:auto">on <b>' + esc(d.name || '?') + '</b></span><span class="meta">' + esc(holderText(d)) + (it.size_label ? ' · ' + esc(it.size_label) : '') + '</span></button>'; }).join('') + '<div class="sechead"><h2>Drives</h2></div>' : '') +
-        (list.length ? list.map(d => {
+        (s && list.length ? '<div class="sechead"><h2>Drives</h2></div>' : '') +
+        (list.length ? list.map(driveRow).join('') : s ? '' : '<div class="empty">' + (drives.length ? 'No drives here.' : 'No drives yet.' + (opts.staff ? ' Run the drive import or tap ＋ Add drive.' : '')) + '</div>') +
+        (folders.length ? '<div class="sechead"><h2>Folders</h2></div><div id="dq-folders">' + folders.slice(0, 40).map(f => '<button type="button" class="card jrow dq-fold" data-fd="' + esc(f.drive) + '" data-fp="' + esc(f.path) + '" style="border-top:0;padding:10px 14px"><span class="nm">📁 ' + esc(f.path.split('/').pop()) + '</span><span class="meta" style="grid-column:auto">on <b>' + esc(f.d.name || '?') + '</b></span>' +
+          '<span class="meta">💽 ' + esc([f.d.name || '?'].concat(f.path.split('/')).join(' › ')) + ' · ' + f.n + ' item' + (f.n === 1 ? '' : 's') + (f.subs.length ? ' · ' + esc(f.subs.slice(0, 4).join(', ')) + (f.subs.length > 4 ? ' +' + (f.subs.length - 4) : '') : '') + ' · ' + esc(holderText(f.d)) + '</span></button>').join('') + '</div>' : '') +
+        (s && hitItems.length ? '<details class="dq-lines"' + (folders.length ? '' : ' open') + '><summary class="meta" style="cursor:pointer;margin:12px 0 4px">' + hitItems.length + ' matching line' + (hitItems.length === 1 ? '' : 's') + '</summary>' + (loose.concat(hitItems.filter(it => !loose.includes(it)))).slice(0, 60).map(it => { const d = drives.find(x => x.id === it.drive) || {}; return '<button type="button" class="card jrow" data-d="' + esc(d.id) + '" data-it="' + esc(it.id) + '" style="border-top:0;padding:10px 14px"><span class="nm">' + esc(it.title) + ' · ' + esc(whatLabel(it.what)) + '</span><span class="meta" style="grid-column:auto">on <b>' + esc(d.name || '?') + '</b></span><span class="meta">' + esc([d.name || '?'].concat(pathOf(it).split('/')).join(' › ')) + ' · ' + esc(holderText(d)) + (it.size_label ? ' · ' + esc(it.size_label) : '') + '</span></button>'; }).join('') + '</details>' : '') +
+        (byData.length ? '<div class="sechead"><h2>Drives with this data</h2></div>' + byData.map(driveRow).join('') : '') +
+        (s && !list.length && !hitItems.length ? '<div class="empty">Nothing found for "' + esc(q.trim()) + '".</div>' : '');
+      function driveRow(d) {
           const n = items.filter(it => it.drive === d.id).length, pm = pendingOf(d);
           return '<button type="button" class="card jrow" data-d="' + d.id + '" style="border-top:0;padding:11px 14px"><span class="nm">' + esc(d.name) + (d.owner_type === 'client' ? ' <span class="pill mute">client</span>' : '') + '</span>' +
             '<span>' + (pm ? '<span class="pill wait">→ ' + esc(nameOf(pm.to_person)) + ', waiting</span>' : d.status !== 'in_use' ? '<span class="pill no">' + esc(STATUS[d.status]) + '</span>' : d.holder ? '<span class="pill ok">' + esc(nameOf(d.holder)) + '</span>' : '<span class="pill mute">Office</span>') + '</span>' +
             '<span class="meta">' + esc([[d.size_label, d.kind].filter(Boolean).join(' '), d.model, d.free_label ? d.free_label + ' free' : '', d.cleaned_on ? 'cleaned ' + W.dayShort(d.cleaned_on) : '', n ? n + ' item' + (n > 1 ? 's' : '') : 'nothing listed yet', d.client_name && d.client_name !== d.name ? d.client_name : ''].filter(Boolean).join(' · ')) + '</span></button>';
-        }).join('') : '<div class="empty">' + (drives.length ? 'No drives here.' : 'No drives yet.' + (opts.staff ? ' Run the drive import or tap ＋ Add drive.' : '')) + '</div>');
+      }
       el.querySelectorAll('[data-dv]').forEach(b => b.addEventListener('click', () => { view = b.dataset.dv; render(); }));
       const dq = el.querySelector('#dq'); dq.addEventListener('input', () => { q = dq.value; clearTimeout(render.t); render.t = setTimeout(() => { render(); const x = el.querySelector('#dq'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 300); });
       const add = el.querySelector('#dadd'); if (add) add.addEventListener('click', () => editDrive(null));
-      el.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => openDrive(drives.find(d => d.id === b.dataset.d))));
+      el.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => { if (b.dataset.it) openAt({ drive: b.dataset.d, item: b.dataset.it }); else openDrive(drives.find(d => d.id === b.dataset.d)); }));
+      el.querySelectorAll('[data-fd]').forEach(b => b.addEventListener('click', () => openDrive(drives.find(d => d.id === b.dataset.fd), b.dataset.fp)));
       el.querySelectorAll('[data-yes]').forEach(b => b.addEventListener('click', () => answer(b.dataset.yes, true)));
       el.querySelectorAll('[data-no]').forEach(b => b.addEventListener('click', () => answer(b.dataset.no, false)));
     }

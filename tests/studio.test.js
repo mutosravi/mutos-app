@@ -1110,9 +1110,18 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   await kul.reload(); await kul.waitForSelector('[data-yes]'); await kul.click('[data-yes]'); await kul.waitForFunction(() => /now your responsibility/.test(document.getElementById('toast').textContent));
   ok(!DRV('M 1').holder, 'Hamza returns M 1; the drive keeper accepts it back into the office');
   // find the wedding from the desk
-  await owner.reload(); await owner.waitForSelector('#dq'); await owner.fill('#dq', 'client 59'); await owner.waitForFunction(() => /Data found/.test(document.getElementById('tab-drives').textContent));
+  await owner.reload(); await owner.waitForSelector('#dq'); await owner.fill('#dq', 'client 59'); await owner.waitForFunction(() => /Folders/.test(document.getElementById('tab-drives').textContent));
+  ok(await owner.evaluate(() => { const hs = [...document.querySelectorAll('#tab-drives .sechead h2')].map(h => h.textContent); return hs[0] === 'Folders'; }) && /^📁 Client 59/.test(await owner.textContent('#dq-folders .dq-fold')) && /M 5 › Client 59/.test(await owner.textContent('#dq-folders')),
+    'search a client: its MAIN folder first ("📁 Client 59 · M 5 › Client 59"), single lines folded below');
+  await owner.click('#dq-folders .dq-fold'); await owner.waitForSelector('#dtree .dcrumbs');
+  ok(/Client 59/.test(await owner.textContent('#dtree .dcrumbs')), 'tapping the folder opens that drive at that folder');
+  await owner.click('.mutos-pageback, #dclose').catch(() => {}); await owner.evaluate(() => document.querySelectorAll('.sheet-bg').forEach(x => x.remove()));
   const found = await owner.textContent('#tab-drives');
   ok(found.includes('Client 59 · Haldi') && /on M 5/.test(found) && /→ Saif, waiting/.test(found), 'search "client 59": the Haldi raw is on M 5 (being handed to Saif)');
+  await owner.fill('#dq', 'm 5'); await owner.waitForFunction(() => [...document.querySelectorAll('#tab-drives .sechead h2')].some(h => h.textContent === 'Drives'));
+  const top = await owner.evaluate(() => { const box = document.querySelector('#dq').closest('.tools'); const after = n => box.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING;
+    const h = [...document.querySelectorAll('#tab-drives .sechead h2')].filter(after).map(x => x.textContent), d = [...document.querySelectorAll('#tab-drives [data-d]')].filter(after)[0]; return { h, d: d && d.textContent }; });
+  ok(top.h[0] === 'Drives' && /^M 5/.test(top.d || ''), 'search a drive name: the drive itself is on top, data after it (' + JSON.stringify(top) + ')');
   // cleaning
   await owner.reload(); await owner.waitForSelector('.chip-b[data-dv="all"]'); await owner.click('.chip-b[data-dv="all"]'); await owner.click('[data-d="' + DRV('Red').id + '"]'); await owner.waitForSelector('#dclean');
   await owner.fill('#it-t', 'Old project'); await owner.selectOption('#it-w', 'project'); await owner.click('#it-add'); await owner.waitForSelector('#dclean');
