@@ -190,6 +190,30 @@ export async function notifyPayApi(request, env, fetchFn = fetch) {
   const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
   return Response.json({ sent: subs.length ? await deliver(env, store, subs, msg, fetchFn) : 0 });
 }
+// enquiries (050): at 7 pm each person who follows up enquiries gets one push with tomorrow's follow-ups and any overdue ones
+export async function runLeadReminders(env, fetchFn = fetch, now = new Date()) {
+  const store = db(env, fetchFn), ist = d => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
+  const today = ist(now), tomorrow = ist(new Date(now.getTime() + 864e5));
+  let rows;
+  try { rows = await store.get('leads?select=id,name,status,next_follow,next_note,assigned_to&status=' + inListQ(['new', 'contacted', 'quoted']) + '&next_follow=lte.' + tomorrow); }
+  catch (e) { return { people: 0, note: 'no leads table' }; }
+  if (!rows.length) return { people: 0, leads: 0 };
+  const office = (await store.get('members?select=email,role&role=' + inListQ(['owner', 'manager'])));
+  const ownerMail = (office.find(m => m.role === 'owner') || office[0] || {}).email;
+  const by = {};
+  rows.forEach(l => { const who = String(l.assigned_to || ownerMail || '').toLowerCase(); if (who) (by[who] = by[who] || []).push(l); });
+  let people = 0, sent = 0; const told = [];
+  for (const [mail, ls] of Object.entries(by)) {
+    const tmr = ls.filter(l => l.next_follow === tomorrow), late = ls.filter(l => l.next_follow < tomorrow);
+    const names = arr => arr.slice(0, 4).map(l => l.name + (l.next_note ? ' (' + String(l.next_note).slice(0, 40) + ')' : '')).join(', ') + (arr.length > 4 ? ' +' + (arr.length - 4) : '');
+    const msg = { title: tmr.length ? tmr.length + ' enquir' + (tmr.length > 1 ? 'ies' : 'y') + ' to follow up tomorrow' : late.length + ' follow-up' + (late.length > 1 ? 's' : '') + ' overdue',
+      body: [tmr.length ? 'Tomorrow: ' + names(tmr) : '', late.length ? (tmr.length ? 'Overdue: ' : '') + names(late) : ''].filter(Boolean).join(' · '), tag: 'leads-' + today, url: '/sales.html?tab=leads' };
+    const keys = await phoneKeys(store, [mail], []);
+    const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
+    if (subs.length) { people++; sent += await deliver(env, store, subs, msg, fetchFn); told.push({ to: mail, title: msg.title, body: msg.body }); }
+  }
+  return { people, sent, leads: rows.length, told };
+}
 // a family asked for a service on their page (044): tell the admin and the managers
 export async function notifyRequestApi(request, env, fetchFn = fetch) {
   if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return Response.json({ sent: 0, note: 'Phone notifications are not set up.' });
@@ -405,6 +429,7 @@ export default {
     }
     if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) { console.log('reminders skipped: secrets not set'); return; }
     ctx.waitUntil(runReminders(env).then(r => console.log('reminders', JSON.stringify(r))));
+    ctx.waitUntil(runLeadReminders(env).then(r => console.log('lead follow-ups', JSON.stringify(r))).catch(e => console.log('lead follow-ups failed', e)));
     ctx.waitUntil(flushShootNotices(env).then(r => console.log('new-shoot notices', JSON.stringify(r))).catch(e => console.log('new-shoot notices failed', e)));
   }
 };

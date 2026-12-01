@@ -36,7 +36,7 @@ export const STUDIO_TABLES = [
   ['team_photos', 'id'],   // profile photos and who approved them (040)
   // Sales desk (041): settings, number series, price list, parties, quotations / bills / GST invoices / purchases, accounts, money, log
   ['sales_settings', 'id'], ['sales_series', 'kind'], ['sale_items', 'id'], ['parties', 'id'], ['sales_docs', 'id'],
-  ['bank_accounts', 'id'], ['money_txns', 'id'], ['sales_log', 'id']
+  ['bank_accounts', 'id'], ['money_txns', 'id'], ['sales_log', 'id'], ['leads', 'id'], ['lead_log', 'id']
 ];
 
 export async function makeBackup(env, fetchFn = fetch) {

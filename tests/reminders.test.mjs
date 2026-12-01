@@ -1,6 +1,6 @@
 // Evening reminder job: picks tomorrow's shoots, sends one encrypted notification per phone, cleans up dead sign-ups.
 // Run: node tests/reminders.test.mjs   (the encryption itself is checked against an independent decoder separately)
-import { runReminders, reminderFor, notifyDecisionApi, notifyDriveApi, notifyCardApi, notifyShootsApi, flushShootNotices, shootNoticeText } from '../worker/index.js';
+import { runReminders, reminderFor, notifyDecisionApi, notifyDriveApi, notifyCardApi, notifyShootsApi, flushShootNotices, shootNoticeText, runLeadReminders } from '../worker/index.js';
 import { b64u } from '../worker/push.js';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const pad = n => String(n).padStart(2, '0');
@@ -176,5 +176,29 @@ ok(b.title === '2 shoots tomorrow' && b.body.includes('Please confirm'), 'two sh
   ok(m.title === 'Changed: Sharma Haldi' && /^Date: .+ → .+ · Venue: Clarks Awadh\. Open the app/.test(m.body), 'date and venue change: "Changed: Sharma Haldi · Date: … → … · Venue: Clarks Awadh"');
   m = shootNoticeText({ kind: 'changed', shoot: 'Sharma Haldi', date: t1, old_date: t1, slot: 'Morning', report: '8:00 am', old_report: '9:00 am', venue: 'Taj', old_venue: 'Taj' }, t0);
   ok(m.title === 'Changed: Sharma Haldi (tomorrow)' && /Report: 9:00 am → 8:00 am/.test(m.body), 'report time moved for tomorrow: says "(tomorrow)"');
+}
+// enquiry follow-ups (050): one 7 pm push per person with tomorrow's follow-ups and overdue ones
+{
+  const t0 = ist(0), t1 = ist(1);
+  const rows = [{ id: 'l1', name: 'Kapoor', status: 'contacted', next_follow: t1, next_note: 'send the booklet', assigned_to: 'm@x.com' },
+    { id: 'l2', name: 'Bansal', status: 'new', next_follow: ist(-2), assigned_to: 'm@x.com' },
+    { id: 'l3', name: 'Rao', status: 'quoted', next_follow: t1, assigned_to: null }];
+  const lsubs = [Object.assign({ endpoint: 'https://push.test/m1', person_key: 'email:m@x.com', fails: 0 }, await phone()), Object.assign({ endpoint: 'https://push.test/o1', person_key: 'email:o@x.com', fails: 0 }, await phone())];
+  const seen = [];
+  const f2 = async (url, opt = {}) => {
+    const u = decodeURIComponent(url); seen.push(u);
+    if (u.startsWith('https://push.test/')) return { status: 201 };
+    if (opt.method) return { ok: true };
+    const json = async () => u.includes('/leads?') ? rows : u.includes('/members?') && u.includes('role=') ? [{ email: 'o@x.com', role: 'owner' }, { email: 'm@x.com', role: 'manager' }]
+      : u.includes('push_subs') ? lsubs.filter(s => u.includes('"' + s.person_key + '"')) : [];
+    return { ok: true, json };
+  };
+  const r = await runLeadReminders(env, f2);
+  ok(seen.some(u => u.includes('/leads?') && u.includes('next_follow=lte.' + t1) && /status=in\.\("new","contacted","quoted"\)/.test(u)), 'reads open enquiries with a follow-up by tomorrow');
+  ok(r.people === 2 && r.sent === 2, 'one push to each person who follows up (' + r.people + ', ' + r.sent + ')');
+  const m = r.told.find(x => x.to === 'm@x.com'), o = r.told.find(x => x.to === 'o@x.com');
+  ok(m && m.title === '1 enquiry to follow up tomorrow' && m.body === 'Tomorrow: Kapoor (send the booklet) · Overdue: Bansal', 'manager: "1 enquiry to follow up tomorrow · Tomorrow: Kapoor (send the booklet) · Overdue: Bansal"');
+  ok(o && /Rao/.test(o.body), 'an enquiry nobody was given goes to the admin');
+  ok(t0 < t1, 'dates in India time');
 }
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED'); process.exit(fails ? 1 : 0);

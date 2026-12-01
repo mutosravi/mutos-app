@@ -10,7 +10,7 @@ const istDay = (n = 0) => new Date(Date.now() + 330 * 60000 + n * 864e5).toISOSt
 const sb = { window: {} }; vm.runInNewContext(fs.readFileSync('public/sales-core.js', 'utf8'), sb); const SC = sb.window.MutosSales;
 
 // ── data ──
-const T = { members: new Map(), docs: new Map(), sales_settings: new Map(), sales_series: new Map(), sale_items: new Map(), parties: new Map(), sales_docs: new Map(), bank_accounts: new Map(), money_txns: new Map(), sales_log: new Map() };
+const T = { members: new Map(), docs: new Map(), sales_settings: new Map(), sales_series: new Map(), sale_items: new Map(), parties: new Map(), sales_docs: new Map(), bank_accounts: new Map(), money_txns: new Map(), sales_log: new Map(), leads: new Map(), lead_log: new Map() };
 const bookCalls = [];
 const OWNER = 'o@x.com', MGR = 'm@x.com', SUP = 's@x.com';
 [[OWNER, 'owner'], [MGR, 'manager'], [SUP, 'supervisor']].forEach(([email, role]) => T.members.set(email, { email, role }));
@@ -49,6 +49,10 @@ function moneyRules(n, old) {
   return null;
 }
 function recount() { for (const d of T.sales_docs.values()) { d.paid = paidOf(d.id); if (d.paid > d.total + 0.5) return 'More than the bill ' + d.number + ' would be paid.'; } return null; }
+// leads (050): same rules as the SQL triggers
+const llog = (lead, kind, what, e) => { const id = T.lead_log.size + 1; T.lead_log.set(id, { id, lead, kind, what, by_email: e, at: now() }); };
+const LW = { new: 'Back to New', contacted: 'Contacted', quoted: 'Quoted', booked: 'Booked' };
+function leadStatus(l, st, e, extra) { const was = l.status; Object.assign(l, extra || {}, { status: st, updated_at: now() }); if (st !== was) llog(l.id, st === 'lost' ? 'lost' : 'status', (st === 'lost' ? 'Lost: ' + l.lost_reason : LW[st]) + (was === 'lost' ? ' (opened again)' : ''), e); }
 function handle(e, d) {
   if (d.op === 'session') return e ? { id: 'u-' + e, email: e, user_metadata: { full_name: e } } : null;
   if (d.op === 'signout' || d.op === 'signin') return { data: null, error: null };
@@ -79,6 +83,7 @@ function handle(e, d) {
         made.push({ i, id, name: nm, date: l.date }); return Object.assign({}, l, { ev: id });
       });
       Object.assign(q, { wedding_key: wk, title: q.title || ttl, booked_at: q.booked_at || now(), booked_by: q.booked_by || e });
+      if (q.lead && T.leads.get(q.lead)) { leadStatus(T.leads.get(q.lead), 'booked', e, { wedding_key: wk, next_follow: null, next_note: null }); llog(q.lead, 'booked', 'Booked from quotation ' + q.number, e); }
       log(e, 'Booked quotation ' + q.number);
       return { data: { ok: true, key: wk, title: ttl, made, linked, tbc, login: !!(a.p_emails && a.p_emails.length) }, error: null };
     }
@@ -93,7 +98,7 @@ function handle(e, d) {
     let rows = [...t.values()].filter(match);
     if (d.table === 'members') rows = rows.filter(r => r.email === e);
     if (d.table === 'docs') rows = rows.map(r => ({ collection: r.collection, id: r.id, data: r.data }));
-    if (d.table === 'sales_log') rows.sort((a, b) => b.id - a.id);
+    if (d.table === 'sales_log' || d.table === 'lead_log') rows.sort((a, b) => b.id - a.id);
     if (d.range) rows = rows.slice(d.range[0], d.range[1] + 1); if (d.limit) rows = rows.slice(0, d.limit);
     rows = JSON.parse(JSON.stringify(rows.slice(0, 1000)));
     return { data: d.single ? rows[0] || null : rows, error: null };
@@ -112,11 +117,20 @@ function handle(e, d) {
         const m = docRules(r, null, e); if (m) { T.sales_series.get(r.kind).next--; return { data: null, error: { message: m } }; }
         if (r.from_doc && T.sales_docs.get(r.from_doc) && T.sales_docs.get(r.from_doc).kind === 'quotation') T.sales_docs.get(r.from_doc).status = 'converted';
         log(e, 'Made ' + r.kind + ' ' + r.number + ' · ₹' + r.total);
+        if (r.lead && r.kind === 'quotation' && T.leads.get(r.lead)) { const l = T.leads.get(r.lead); l.quote_doc = id; l.party = l.party || r.party; if (['new', 'contacted'].includes(l.status)) leadStatus(l, 'quoted', e); llog(l.id, 'quote', 'Quotation ' + r.number + ' · ₹' + r.total, e); }
       } else if (d.table === 'money_txns') {
         Object.assign(r, { id, number: r.number || next(r.kind), status: 'ok', created_by: e, created_at: now(), alloc: r.alloc || [], txn_date: r.txn_date || istDay() });
         const m = moneyRules(r, null); if (m) return { data: null, error: { message: m } };
         t.set(id, r); const m2 = recount(); if (m2) { t.delete(id); recount(); return { data: null, error: { message: m2 } }; }
         log(e, 'Recorded ' + r.kind + ' ' + r.number + ' · ₹' + r.amount);
+      } else if (d.table === 'leads') {
+        Object.assign(r, { id, status: r.status || 'new', source: r.source || 'other', occasion: r.occasion || 'wedding', functions: r.functions || [], created_by: e, created_at: now(), updated_at: now() });
+        llog(id, 'status', 'Enquiry added (' + r.source + (r.source_note ? ': ' + r.source_note : '') + ')', e);
+      } else if (d.table === 'lead_log') {
+        if (!['note', 'call', 'whatsapp', 'meeting', 'follow'].includes(r.kind)) return { data: null, error: { message: 'new row violates row-level security policy' } };
+        Object.assign(r, { id: T.lead_log.size + 1, by_email: e, at: now() }); t.set(r.id, r); out.push(r);
+        const l = T.leads.get(r.lead); if (l && ['call', 'whatsapp', 'meeting'].includes(r.kind)) { l.last_contact_at = now(); if (l.status === 'new') leadStatus(l, 'contacted', e); }
+        continue;
       } else return { data: null, error: { message: 'not allowed in this test: insert ' + d.table } };
       t.set(id, r); out.push(r);
     }
@@ -128,6 +142,8 @@ function handle(e, d) {
       const n = Object.assign(JSON.parse(JSON.stringify(r)), d.rows[0]);
       if (d.table === 'sales_docs') { n.kind = r.kind; n.token = r.token; n.booked_at = r.booked_at; n.booked_by = r.booked_by; const m = docRules(n, r, e); if (m) return { data: null, error: { message: m } }; log(e, (n.status === 'cancelled' ? 'Cancelled ' : 'Changed ') + n.kind + ' ' + n.number); }
       if (d.table === 'money_txns') { n.kind = r.kind; const m = moneyRules(n, r); if (m) return { data: null, error: { message: m } }; const keep = JSON.parse(JSON.stringify(r)); Object.assign(r, n); const m2 = recount(); if (m2) { Object.assign(r, keep); recount(); return { data: null, error: { message: m2 } }; } log(e, (n.status === 'cancelled' ? 'Cancelled ' : 'Changed ') + n.kind + ' ' + n.number + (n.cancel_why ? ': ' + n.cancel_why : '')); out.push(r); continue; }
+      if (d.table === 'leads') { if (n.status === 'lost' && !n.lost_reason) return { data: null, error: { message: 'Say why it was lost' } }; if (n.status !== 'lost') { n.lost_reason = null; n.lost_note = null; } const st = n.status; n.status = r.status; Object.assign(r, n); leadStatus(r, st, e); out.push(r); continue; }
+      if (d.table === 'sales_docs' && n.status === 'cancelled' && r.status !== 'cancelled' && !r.booked_at && n.lost_reason && n.lead && T.leads.get(n.lead) && !['booked', 'lost'].includes(T.leads.get(n.lead).status)) leadStatus(T.leads.get(n.lead), 'lost', e, { lost_reason: n.lost_reason, lost_note: 'Quotation ' + n.number + ': ' + n.cancel_why, next_follow: null });
       if (d.table === 'sales_series' && role(e) !== 'owner') return { data: null, error: { message: 'permission denied' } };
       Object.assign(r, n); out.push(r);
     }
@@ -359,6 +375,58 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   await ph.click('#tab-home [data-new="quotation"]'); await ph.waitForSelector('#de-party');
   ok(await ph.evaluate(() => document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth + 1), 'phone: the quotation editor fits the screen');
   await sleep(600); await shot(ph, 'sales-editor-phone.png');
+
+  // ── Leads (050): an enquiry → follow-ups → quotation → booked; another lost; numbers ──
+  const L = await as(MGR); await L.goto(B + '/sales.html?tab=leads'); await L.waitForSelector('#ld-new');
+  ok(/Nothing to follow up today/.test(await L.textContent('#tab-leads')), 'Leads tab opens on "Needs you" (nothing yet)');
+  await L.click('#ld-new'); await L.waitForSelector('#le-name');
+  await L.fill('#le-name', 'Kapoor (Rohan & Priya)'); await L.fill('#le-phone', '9811100000'); await L.dispatchEvent('#le-phone', 'input');
+  ok(/Already known/.test(await L.textContent('#le-dupe')) && /party Mrs Verma/.test(await L.textContent('#le-dupe')) && /client on the board: Verma/.test(await L.textContent('#le-dupe')), 'same phone as Mrs Verma: "Already known: party Mrs Verma · client on the board: Verma"');
+  await L.fill('#le-phone', '9811122222'); await L.dispatchEvent('#le-phone', 'input');
+  ok(!(await L.textContent('#le-dupe')).trim(), 'a new number: no warning');
+  await L.selectOption('#le-src', 'referral'); await L.fill('#le-srcn', 'Sharma family');
+  await L.fill('#le-fns [data-fi="0"] [data-f="event"]', 'Haldi'); await L.fill('#le-fns [data-fi="0"] [data-f="date"]', istDay(30));
+  ok(/1 shoot/.test(await L.textContent('#le-fns [data-fi="0"] .fn-day')) && /Sharma Haldi/.test(await L.textContent('#le-fns [data-fi="0"] .fn-day')), 'a date already busy on the board: "1 shoot (Sharma Haldi)"');
+  await L.click('#le-addf'); await L.fill('#le-fns [data-fi="1"] [data-f="event"]', 'Wedding'); await L.fill('#le-fns [data-fi="1"] [data-f="date"]', istDay(70)); await L.selectOption('#le-fns [data-fi="1"] [data-f="slot"]', 'Evening'); await L.fill('#le-fns [data-fi="1"] [data-f="place"]', 'Clarks');
+  ok(/free on the board/.test(await L.textContent('#le-fns [data-fi="1"] .fn-day')), 'a free date: "✓ free on the board"');
+  await L.fill('#le-budget', '3,50,000'); await L.click('#le-save'); await toastHas(L, /Enquiry added/);
+  const kl = [...T.leads.values()].find(x => /Kapoor/.test(x.name));
+  ok(kl && kl.status === 'new' && kl.budget === 350000 && kl.functions.length === 2 && kl.functions[1].slot === 'Evening' && kl.next_follow === istDay() && kl.assigned_to === MGR, 'saved: new, budget 3,50,000, 2 functions, follow up today, followed up by the manager');
+  await L.waitForSelector('#lv-wa');
+  ok(/Referral: Sharma family/.test(await L.textContent('.sheet')) && /follow up today/.test(await L.textContent('#lv-fnow')), 'the enquiry: source, "follow up today"');
+  await L.click('[data-lk="call"]'); await L.fill('#lv-note', 'Wants candid + drone; will meet Saturday'); await L.click('#lv-addn'); await toastHas(L, /Added/);
+  await L.waitForSelector('#lv-log [data-ll]');
+  ok(kl.status === 'contacted' && /📞 Wants candid \+ drone/.test(await L.textContent('#lv-log')) && /Contacted/.test(await L.textContent('#lv-log')), 'a call written down: contacted by itself; both in the timeline');
+  await L.click('[data-fd="3"]'); await toastHas(L, /Follow-up on/);
+  ok(kl.next_follow === istDay(3), '"In 3 days" sets the next follow-up');
+  await L.waitForSelector('#lv-quote'); await L.click('#lv-quote'); await L.waitForSelector('#de-party');
+  ok(await L.inputValue('#de-party') === 'Kapoor (Rohan & Priya)' && /For the enquiry from Kapoor/.test(await L.textContent('.sheet')), 'Make quotation: a party is made for them, the editor says it is for the enquiry');
+  ok(await L.inputValue('#de-lines [data-i="0"] [data-k="name"]') === 'Short Event (Standard)' && await L.inputValue('#de-lines [data-i="1"] [data-k="name"]') === 'Wedding (Standard)' && await L.inputValue('#de-lines [data-i="1"] [data-k="event"]') === 'Wedding', 'lines from the enquiry\'s functions: Haldi → Short Event, Wedding → Wedding (Standard)');
+  await L.click('#de-save'); await toastHas(L, /Made quotation/);
+  const kq = [...T.sales_docs.values()].find(x => x.lead === kl.id);
+  ok(kq && kl.status === 'quoted' && kl.quote_doc === kq.id && T.parties.get(kl.party).phone === '9811122222', 'saved: the quotation knows its enquiry; the enquiry is quoted');
+  await L.waitForSelector('#dv-book');
+  ok(/Enquiry/.test(await L.textContent('.sheet')) && /quoted/.test(await L.textContent('.sheet')), 'the quotation links back to the enquiry');
+  await L.click('#dv-book'); await L.waitForSelector('#bk-go'); await L.click('#bk-go'); await L.waitForSelector('#bk-done');
+  ok(kl.status === 'booked' && kl.wedding_key && !kl.next_follow, 'booked: the enquiry is booked, no more follow-ups');
+  // another lost by hand
+  await L.goto(B + '/sales.html?tab=leads'); await L.waitForSelector('#ld-new');
+  await L.click('#ld-new'); await L.waitForSelector('#le-name'); await L.fill('#le-name', 'Bansal'); await L.selectOption('#le-src', 'instagram'); await L.click('#le-save'); await toastHas(L, /Enquiry added/);
+  await L.waitForSelector('#lv-lost'); await L.click('#lv-lost'); await L.waitForSelector('#ll-go');
+  await L.click('[data-r="price"]'); await L.fill('#ll-note', 'budget 1.5 L'); await L.click('#ll-go'); await toastHas(L, /Marked lost/);
+  const bl = [...T.leads.values()].find(x => x.name === 'Bansal');
+  ok(bl.status === 'lost' && bl.lost_reason === 'price' && bl.lost_note === 'budget 1.5 L', 'Lost…: reason and note');
+  await L.goto(B + '/sales.html?tab=leads'); await L.waitForSelector('#ld-views');
+  await L.click('[data-lv="all"]');
+  ok(/Kapoor/.test(await L.textContent('#ld-list')) && /Bansal/.test(await L.textContent('#ld-list')) && /Booked/.test(await L.textContent('#ld-list')), 'All: both, with their state');
+  await L.click('#ld-nums'); await L.waitForSelector('#ln-src');
+  const nt = await L.textContent('.sheet');
+  ok(/Referral/.test(nt) && /Instagram/.test(nt) && /50%/.test(nt) && /Price/.test(await L.textContent('#ln-lost')), 'Numbers: by source (Referral booked, Instagram lost), 50% of decided booked, lost reasons');
+  await L.goto(B + '/sales.html'); await L.waitForSelector('#h-collect');
+  ok(await L.$('#h-newlead'), 'Sales Home: "＋ Enquiry"');
+  const ldp = await as(MGR, { width: 390, height: 844 }); await ldp.goto(B + '/sales.html?lead=' + kl.id); await ldp.waitForSelector('#lv-edit');
+  ok(await ldp.evaluate(() => document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth + 1), 'phone: ?lead= opens the enquiry, and it fits the screen');
+  await shot(ldp, 'sales-lead-phone.png');
 
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await b.close(); server.close();

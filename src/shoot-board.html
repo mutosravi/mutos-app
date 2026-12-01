@@ -192,6 +192,7 @@ button.sb-pill:hover { border-color: var(--gold); color: var(--gold); }
 .sb-list .sb-travel-card { margin: 6px 0; }
 .sb-pencil-card { background: repeating-linear-gradient(135deg, #fbf7ef, #fbf7ef 10px, #f6efe1 10px, #f6efe1 20px); color: #5a4a2a; border: 2px dashed #d8c08a; border-radius: 6px; padding: 10px 14px; font-size: 13px; line-height: 1.45; align-self: start; opacity: .92; }
 .sb-list .sb-pencil-card { margin: 6px 0; }
+.sb-pencil-card.lead { border-color: #d7a9b4; background: repeating-linear-gradient(135deg, #fcf6f7, #fcf6f7 10px, #f7ebee 10px, #f7ebee 20px); color: #6a3a46; }
 .sb-pencil-head { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #8a6d2c; }
 .sb-pencil-title { font-size: 15px; font-weight: 700; margin-top: 2px; }
 .sb-pencil-go { display: inline-block; margin-top: 6px; color: #6b5222; font-weight: 600; }
@@ -4525,7 +4526,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       });
       const list = (arr, empty) => arr.length ? arr.map(x => escapeHtml(x.name)).join(', ') : empty;
       const bodies = freeGear.filter(eq => gearBucket(eq) === 'bodies'), lenses = freeGear.filter(eq => gearBucket(eq) === 'lenses'), other = freeGear.filter(eq => gearBucket(eq) === 'other');
-      let hh = '<div class="sb-date-head"><span class="sb-date-title">' + escapeHtml(formatDateLong(dateKey === 'No date set' ? null : dateKey)) + '</span><span class="sb-date-count">' + evs.length + (evs.length === 1 ? ' shoot' : ' shoots') + ((travelOn[dateKey] || []).length ? ' · 🛫 ' + travelOn[dateKey].length + ' travelling' : '') + ((pencilOn[dateKey] || []).length ? ' · ✎ ' + pencilOn[dateKey].length + ' quoted' : '') + (matchIds ? ' · ' + evs.filter(e => matchIds.has(e.id)).length + ' ' + ({ short: 'short on crew', gear: 'short on gear', drone: 'short on drone', assist: 'short on assistant', clash: 'double-booked', premium: 'premium', mine: 'yours', week: 'this week', wedding: evs.filter(e => matchIds.has(e.id)).length === 1 ? 'wedding' : 'weddings' })[prefs.filter] : '') + '</span>';
+      let hh = '<div class="sb-date-head"><span class="sb-date-title">' + escapeHtml(formatDateLong(dateKey === 'No date set' ? null : dateKey)) + '</span><span class="sb-date-count">' + evs.length + (evs.length === 1 ? ' shoot' : ' shoots') + ((travelOn[dateKey] || []).length ? ' · 🛫 ' + travelOn[dateKey].length + ' travelling' : '') + ((pencilOn[dateKey] || []).filter(x => x.kind !== 'lead').length ? ' · ✎ ' + pencilOn[dateKey].filter(x => x.kind !== 'lead').length + ' quoted' : '') + ((pencilOn[dateKey] || []).filter(x => x.kind === 'lead').length ? ' · ✎ ' + pencilOn[dateKey].filter(x => x.kind === 'lead').length + ' enquir' + (pencilOn[dateKey].filter(x => x.kind === 'lead').length > 1 ? 'ies' : 'y') : '') + (matchIds ? ' · ' + evs.filter(e => matchIds.has(e.id)).length + ' ' + ({ short: 'short on crew', gear: 'short on gear', drone: 'short on drone', assist: 'short on assistant', clash: 'double-booked', premium: 'premium', mine: 'yours', week: 'this week', wedding: evs.filter(e => matchIds.has(e.id)).length === 1 ? 'wedding' : 'weddings' })[prefs.filter] : '') + '</span>';
       if (dateKey !== 'No date set') {
         dayInfo[dateKey] = { free: freeShooters.map(p => p.name), freeIn: freeShooters.filter(p => !isFreelancer(p)).map(p => p.name), freeFl: freeShooters.filter(isFreelancer).map(p => p.name + (availOf(p, dateKey) === 'yes' ? ' (✓ free)' : availOf(p, dateKey) === 'asked' ? ' (asked)' : '')), freeAsst: freeAssistants.map(p => p.name), away: awayNames, travelling: [...travelling.entries()].map(([k, pl]) => displayName(k) + ' (' + pl + ')'), bodies: bodies.map(e => e.name) };
         hh += '<button type="button" class="sb-date-add" data-action="dayaway" title="Tick everyone who is not available on this date">✋ who is away</button><button type="button" class="sb-date-add" style="margin-left:6px" data-action="daystatus" title="A summary of this day to send to a team member: shoots, crew filled, who is free">➤ send day status</button><button type="button" class="sb-date-add" style="margin-left:6px" data-action="addhere">+ add shoot on this date</button>';
@@ -4591,7 +4592,16 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
   }
   // a pencilled function: quoted, not booked (no crew, does not block anyone)
   function pencilCardEl(x) {
-    const el = document.createElement('div'); el.className = 'sb-pencil-card'; el.dataset.doc = x.doc;
+    const el = document.createElement('div'); el.className = 'sb-pencil-card';
+    const desk = window.__mutosPencilRole && window.__mutosPencilRole !== 'supervisor';
+    if (x.kind === 'lead') {   // an enquiry with this date and no quotation yet (050)
+      el.classList.add('lead'); el.dataset.lead = x.lead;
+      el.innerHTML = '<div class="sb-pencil-head">✎ Enquiry · not quoted yet</div><div class="sb-pencil-title">' + escapeHtml((x.client || '') + (x.event ? ' · ' + x.event : '')) + '</div>' +
+        '<div>' + escapeHtml([x.slot, x.place].filter(Boolean).join(' · ') || 'Time and place not fixed') + '</div>' +
+        (desk ? '<a class="sb-pencil-go" href="/sales.html?lead=' + encodeURIComponent(x.lead) + '">Open the enquiry ›</a>' : '');
+      return el;
+    }
+    el.dataset.doc = x.doc;
     const till = x.till ? ' · valid till ' + formatDay(x.till) : '';
     el.innerHTML = '<div class="sb-pencil-head">✎ Quoted · not booked</div><div class="sb-pencil-title">' + escapeHtml((x.client || '') + (x.event ? ' · ' + x.event : '')) + '</div>' +
       '<div>' + escapeHtml([x.slot, x.place].filter(Boolean).join(' · ') || 'Time and place not fixed') + '</div><div style="color:#8a7550">' + escapeHtml('Quotation ' + (x.number || '') + till) + '</div>' +

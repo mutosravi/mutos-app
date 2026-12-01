@@ -84,6 +84,7 @@
   </header>
   <nav class="bnav" role="tablist" aria-label="Sales">
     <button type="button" role="tab" class="tab on" data-tab="home"><span data-ic="home"></span>Home</button>
+    <button type="button" role="tab" class="tab" data-tab="leads"><span data-ic="crew"></span>Leads</button>
     <button type="button" role="tab" class="tab" data-tab="bills"><span data-ic="list"></span>Bills</button>
     <button type="button" role="tab" class="tab" data-tab="parties"><span data-ic="crew"></span>Parties</button>
     <button type="button" role="tab" class="tab" data-tab="money"><span data-ic="money"></span>Money</button>
@@ -91,11 +92,12 @@
   </nav>
   <p class="sub" id="who" style="margin-top:6px"></p>
   <section id="tab-home"></section>
+  <section id="tab-leads" hidden></section>
   <section id="tab-bills" hidden></section>
   <section id="tab-parties" hidden></section>
   <section id="tab-money" hidden></section>
   <section id="tab-gst" hidden></section>
-  <datalist id="dl-items"></datalist><datalist id="dl-parties"></datalist><datalist id="dl-cats"></datalist><datalist id="dl-clients"></datalist><datalist id="dl-states"></datalist>
+  <datalist id="dl-items"></datalist><datalist id="dl-parties"></datalist><datalist id="dl-cats"></datalist><datalist id="dl-clients"></datalist><datalist id="dl-states"></datalist><datalist id="dl-fns"><option value="Haldi"><option value="Mehndi"><option value="Sangeet"><option value="Engagement"><option value="Roka"><option value="Cocktail"><option value="Wedding"><option value="Reception"><option value="Pre-wedding shoot"><option value="Birthday"><option value="Anniversary"></datalist>
   <div class="toast" id="toast" hidden></div>
 </main>
 <script>
@@ -116,7 +118,7 @@
   const st = document.createElement('style'); st.textContent = S.CSS; document.head.appendChild(st);
 
   // ---------- data ----------
-  let settings = {}, series = [], items = [], parties = [], docs = [], txns = [], banks = [], weddings = [], boardEvents = [];
+  let settings = {}, series = [], items = [], parties = [], docs = [], txns = [], banks = [], weddings = [], boardEvents = [], leads = [], leadsOk = false, staffList = [];
   const today = W.todayIST();
   async function pageAll(table) {
     const out = [];
@@ -130,6 +132,7 @@
     const [s, sr, it, pa, dc, tx, bk] = await Promise.all([c.from('sales_settings').select('*').maybeSingle(), c.from('sales_series').select('*'), pageAll('sale_items'), pageAll('parties'), pageAll('sales_docs'), pageAll('money_txns'), pageAll('bank_accounts')]);
     if (s.error) throw s.error;
     settings = (s.data && s.data.data) || {}; series = sr.data || []; items = it; parties = pa; docs = dc; txns = tx; banks = bk;
+    try { leads = await pageAll('leads'); leadsOk = true; } catch (e) { leads = []; leadsOk = false; }   // 050 not run yet: the rest still works
     items.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
     parties.sort((a, b) => a.name.localeCompare(b.name));
     docs.sort((a, b) => (b.doc_date || '').localeCompare(a.doc_date || '') || (b.created_at || '').localeCompare(a.created_at || ''));
@@ -195,7 +198,7 @@
   }
   const close = bg => { if (bg && bg.parentNode) bg.remove(); };
   // redraw only when something really changed: a redraw under the finger loses the tap (24 Nov 2026, Ravi: "a single click does not work")
-  const dataSig = () => JSON.stringify([settings, series, items, parties, docs, txns, banks]);
+  const dataSig = () => JSON.stringify([settings, series, items, parties, docs, txns, banks, leads]);
   async function refresh(always) { const before = dataSig(); try { await load(); } catch (e) { toast('Could not reload: ' + (e.message || e), true); } if (always !== false || dataSig() !== before) render(); }
   const errMsg = e => (e && (e.message || e.details)) || String(e);
   const phone10 = p => { const d = String(p || '').replace(/\D/g, ''); return d.length === 10 ? '91' + d : d; };
@@ -210,6 +213,7 @@
     root.querySelectorAll('[data-doc]').forEach(b => b.addEventListener('click', () => openDoc(docs.find(d => d.id === b.dataset.doc))));
     root.querySelectorAll('[data-txn]').forEach(b => b.addEventListener('click', () => openTxn(txns.find(t => t.id === b.dataset.txn))));
     root.querySelectorAll('[data-party]').forEach(b => b.addEventListener('click', () => openParty(parties.find(p => p.id === b.dataset.party))));
+    root.querySelectorAll('[data-lead]').forEach(b => b.addEventListener('click', () => openLead(leadOf(b.dataset.lead))));
     root.querySelectorAll('[data-bank]').forEach(b => b.addEventListener('click', () => openBank(banks.find(x => x.id === b.dataset.bank))));
     root.querySelectorAll('[data-new]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.new; if (['quotation', 'invoice', 'gst_invoice', 'purchase'].includes(k)) editDoc(k); else if (k === 'party') editParty(); else if (k === 'account') editBank(); else payForm(k); }));
   }
@@ -230,11 +234,12 @@
       '<button type="button" class="stat big peach" id="h-pay"><b>' + inr(pay) + '</b><span>to pay</span></button>' +
       '<button type="button" class="stat big honey" id="h-cash"><b>' + inr(cash) + '</b><span>cash + bank</span></button></div>' +
       '<div class="qbtns"><button type="button" class="pillbtn" data-new="quotation">＋ Quotation</button><button type="button" class="pillbtn" data-new="invoice">＋ Bill</button>' +
-      '<button type="button" class="pillbtn light" data-new="in">＋ Payment in</button><button type="button" class="pillbtn light" data-new="expense">＋ Expense</button></div>' +
+      '<button type="button" class="pillbtn light" id="h-newlead">＋ Enquiry</button><button type="button" class="pillbtn light" data-new="in">＋ Payment in</button><button type="button" class="pillbtn light" data-new="expense">＋ Expense</button></div>' +
       '<div class="sechead"><h2>Accounts</h2><button type="button" class="x" data-new="account">＋ Add account</button></div>' +
       (banks.filter(b => b.active).length ? '<div class="bank">' + banks.filter(b => b.active).map(b => '<button type="button" data-bank="' + b.id + '"><span>' + esc(b.name) + '</span><b>' + inr(bankBal(b), true) + '</b></button>').join('') + '</div>'
         : '<div class="empty" style="margin-top:8px">Add your bank accounts and cash with today\'s balance. Every payment recorded here then moves them.</div>') +
       '<p class="meta" style="margin-top:10px">This month: bills ' + inr(mSales) + ' · received ' + inr(mIn) + ' · paid out ' + inr(mOut) + '</p>' +
+      (leadsOk && leads.some(needsYou) ? '<div class="sechead"><h2>Enquiries to follow up</h2><button type="button" class="x" id="h-leads">All leads</button></div><div class="lst" id="h-leadlist">' + leads.filter(needsYou).sort((x, y) => (x.next_follow || '').localeCompare(y.next_follow || '')).slice(0, 5).map(leadRow).join('') + '</div>' : '') +
       '<div class="sechead"><h2>Bills to collect</h2><button type="button" class="x" id="h-allbills">All bills</button></div>' +
       (unpaid.length ? '<div class="lst">' + unpaid.slice(0, 6).map(docRow).join('') + '</div>' : '<p class="meta">Nothing due.</p>') +
       (toFix.length ? '<div class="sechead"><h2>Dates to confirm</h2></div><p class="meta">Booked functions with no date yet: not on the board until the date is fixed.</p><div class="lst">' + toFix.slice(0, 8).map(x => '<button type="button" class="lrow" data-doc="' + x.d.id + '" data-tbcrow><span class="nm">' + esc(x.d.title || partyOf(x.d.party).name) + ' · ' + esc(x.l.event) + '</span><span class="amt"><span class="pill wait">date?</span></span><span class="meta">' + esc(S.KIND.quotation) + ' ' + esc(x.d.number) + '</span><span></span></button>').join('') + '</div>' : '') +
@@ -247,6 +252,8 @@
     $('h-collect').addEventListener('click', () => { pf.view = 'collect'; showTab('parties'); });
     $('h-pay').addEventListener('click', () => { pf.view = 'pay'; showTab('parties'); });
     $('h-cash').addEventListener('click', () => showTab('money'));
+    if ($('h-newlead')) $('h-newlead').addEventListener('click', () => { if (leadsOk) editLead(); else showTab('leads'); });
+    if ($('h-leads')) $('h-leads').addEventListener('click', () => { lf.view = 'today'; showTab('leads'); });
     $('h-allbills').addEventListener('click', () => { bf.kind = 'bills'; bf.view = 'due'; showTab('bills'); });
     $('h-allq').addEventListener('click', () => { bf.kind = 'quotation'; bf.view = 'open'; showTab('bills'); });
     $('h-allm').addEventListener('click', () => showTab('money'));
@@ -285,6 +292,7 @@
     const from = d.from_doc && docs.find(x => x.id === d.from_doc), made = docs.filter(x => x.from_doc === d.id);
     const bg = sheet('<h3>' + esc(S.KIND[d.kind]) + ' ' + esc(d.number) + ' ' + pill(d) + '</h3>' +
       '<p class="sub">' + esc(p.name) + ' · ' + inr(d.total) + (isBill(d) || d.kind === 'purchase' ? ' · paid ' + inr(d.paid) + ' · due ' + inr(bal(d)) : '') + '</p>' +
+      (d.lead && leadOf(d.lead) ? '<p class="meta">Enquiry <button type="button" class="x" data-lead="' + d.lead + '">' + esc(leadOf(d.lead).name) + '</button> (' + LSTAT[leadOf(d.lead).status][0].toLowerCase() + ')</p>' : '') +
       (from ? '<p class="meta">Made from ' + esc(S.KIND[from.kind]) + ' <button type="button" class="x" data-doc="' + from.id + '">' + esc(from.number) + '</button></p>' : '') +
       (made.length ? '<p class="meta">Made into ' + made.map(m => esc(S.KIND[m.kind]) + ' <button type="button" class="x" data-doc="' + m.id + '">' + esc(m.number) + '</button>').join(', ') + '</p>' : '') +
       (d.status === 'cancelled' ? '<p class="warnbox">Cancelled: ' + esc(d.cancel_why) + '</p>' : '') +
@@ -444,6 +452,7 @@
     };
     const wTitle = k => { const w = weddings.find(x => x.key === k); return w ? w.title : ''; };
     const bg = sheet('<h3>' + (d ? 'Edit ' : 'New ') + esc(S.KIND[kind].toLowerCase()) + (d ? ' ' + esc(d.number) : '') + '</h3>' +
+      (opt.lead ? '<p class="sub">For the enquiry from ' + esc(opt.lead.name) + '. Check the package of each line, then save.</p>' : '') +
       (opt.from ? '<p class="sub">From quotation ' + esc(opt.from.number) + '. Check the lines, then save.</p>' : '') +
       (gst ? '<p class="warnbox">GST invoice: GST is added on every line (CGST + SGST in ' + esc(home()) + ', IGST for another state).</p>' : '') +
       '<div class="form-grid"><label class="wide">' + (pur ? 'Vendor' : 'Party') + '<input class="in" id="de-party" list="dl-parties" autocomplete="off" value="' + esc(p0 ? p0.name : '') + '" placeholder="Name (new names are added)"></label>' +
@@ -544,6 +553,7 @@
           wedding_key: pur ? null : (clientKey() || (p.wedding_key || null)), supply_state: gst ? ($b('de-state').value.trim() || null) : null };
         if (owner && $b('de-no').value.trim()) row.number = $b('de-no').value.trim();
         if (opt.from) row.from_doc = opt.from.id;
+        if (!d && opt.lead && q) row.lead = opt.lead.id;   // made from an enquiry (050): the lead becomes quoted
         const r = d ? await c.from('sales_docs').update(row).eq('id', d.id).select().single() : await c.from('sales_docs').insert(row).select().single();
         if (r.error) throw r.error;
         close(bg); toast((d ? 'Saved ' : 'Made ') + S.KIND[kind].toLowerCase() + ' ' + r.data.number);
@@ -970,8 +980,250 @@
   }
   $('set').addEventListener('click', settingsSheet);
 
+  // ---------- Leads (enquiries; 050) ----------
+  const LSTAT = { new: ['New', 'no'], contacted: ['Contacted', 'wait'], quoted: ['Quoted', 'wait'], booked: ['Booked', 'ok'], lost: ['Lost', 'mute'] };
+  const LSRC = [['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['call', 'Phone call'], ['website', 'Website'], ['referral', 'Referral'], ['walk-in', 'Walk-in'], ['vendor', 'Planner / vendor'], ['wedding site', 'Wedding site'], ['repeat', 'Past client'], ['other', 'Other']];
+  const LOCC = [['wedding', '💍 Wedding'], ['engagement', '💐 Engagement'], ['anniversary', '💞 Anniversary'], ['birthday', '🎂 Birthday'], ['event', '🎉 Event'], ['other', '📷 Other']];
+  const LOST_R = [['price', 'Price'], ['date taken', 'Date taken'], ['went elsewhere', 'Went elsewhere'], ['no reply', 'No reply'], ['other', 'Other']];
+  const srcName = k => (LSRC.find(x => x[0] === k) || [k, k])[1];
+  const lf = { view: 'today', q: '' };
+  const leadOf = id => leads.find(l => l.id === id);
+  const lPill = l => '<span class="pill ' + LSTAT[l.status][1] + '">' + LSTAT[l.status][0] + '</span>';
+  const isOpenLead = l => ['new', 'contacted', 'quoted'].includes(l.status);
+  const firstDate = l => ((l.functions || []).map(f => f.date).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d || '')).sort()[0]) || '';
+  const followDue = l => isOpenLead(l) && l.next_follow && l.next_follow <= today;
+  const needsYou = l => followDue(l) || (l.status === 'new' && !l.next_follow);
+  function followTxt(l) {
+    if (!isOpenLead(l) || !l.next_follow) return '';
+    if (l.next_follow < today) return '<span class="err" style="font-weight:700">follow-up overdue (' + esc(S.day(l.next_follow)) + ')</span>';
+    if (l.next_follow === today) return '<b style="color:var(--rose,#9E4F62)">follow up today</b>';
+    return 'next: ' + esc(S.day(l.next_follow));
+  }
+  const whoName = em => { const m = staffList.find(x => x.email === em); return m ? (m.display_name || m.email.split('@')[0]) : (em || '').split('@')[0]; };
+  const leadRow = l => '<button type="button" class="lrow" data-lead="' + l.id + '"><span class="nm">' + esc(l.name) + '</span><span class="amt">' + lPill(l) + '</span>' +
+    '<span class="meta">' + esc((LOCC.find(x => x[0] === l.occasion) || ['', ''])[1]) + (firstDate(l) ? ' · ' + esc(S.day(firstDate(l))) : ' · date not fixed') + ' · ' + esc(srcName(l.source)) + (l.budget ? ' · budget ' + inr(l.budget) : '') + '</span>' +
+    '<span class="meta">' + [followTxt(l), l.assigned_to && l.assigned_to !== me.email ? esc(whoName(l.assigned_to)) : ''].filter(Boolean).join(' · ') + '</span></button>';
+  // what else is on that day: shoots on the board, other enquiries and open quotations
+  const ownKey = e => 'w:' + String(e.wedding || '').trim().toLowerCase();
+  function dayLoad(date, selfId, key) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return '';
+    const sh = boardEvents.filter(e => e.date === date && e.status !== 'cancelled' && !(key && e.wedding && ownKey(e) === key));
+    const ld = leads.filter(l => l.id !== selfId && isOpenLead(l) && (l.functions || []).some(f => f.date === date));
+    const qd = docs.filter(d => d.kind === 'quotation' && d.status === 'open' && !d.booked_at && (!selfId || d.lead !== selfId) && (d.lines || []).some(x => x.date === date));
+    if (!sh.length && !ld.length && !qd.length) return '<span class="meta" style="color:#3c7a4f">✓ free on the board</span>';
+    return '<span class="meta">' + [sh.length ? '<b>' + sh.length + ' shoot' + (sh.length > 1 ? 's' : '') + '</b> (' + esc(sh.slice(0, 3).map(e => e.name).join(', ')) + (sh.length > 3 ? '…' : '') + ')' : '',
+      qd.length ? qd.length + ' quoted' : '', ld.length ? ld.length + ' other enquir' + (ld.length > 1 ? 'ies' : 'y') : ''].filter(Boolean).join(' · ') + '</span>';
+  }
+  // the same person already known: an enquiry, a party or a client on the board with this phone
+  function dupesFor(phone, selfId) {
+    const p = last10(phone); if (p.length < 10) return '';
+    const me0 = selfId && leadOf(selfId) || {};   // its own party and board client are not "already known"
+    const ls = leads.filter(l => l.id !== selfId && last10(l.phone) === p), ps = parties.filter(x => last10(x.phone) === p && x.id !== me0.party);
+    const ws = [...new Set(boardEvents.filter(e => last10(e.contactPhone) === p && !(me0.wedding_key && e.wedding && ownKey(e) === me0.wedding_key)).map(e => e.wedding || e.name))];
+    if (!ls.length && !ps.length && !ws.length) return '';
+    return '<div class="warnbox" id="ld-dupe">Already known: ' + [ls.map(l => '<button type="button" class="x" data-lead="' + l.id + '">enquiry ' + esc(l.name) + ' (' + LSTAT[l.status][0].toLowerCase() + ')</button>').join(', '),
+      ps.map(x => '<button type="button" class="x" data-party="' + x.id + '">party ' + esc(x.name) + '</button>').join(', '), ws.length ? 'client on the board: ' + esc(ws.slice(0, 3).join(', ')) : ''].filter(Boolean).join(' · ') + '</div>';
+  }
+  function renderLeads() {
+    const el = $('tab-leads');
+    if (!leadsOk) { el.innerHTML = '<div class="empty" style="margin-top:12px">Leads need supabase/050_leads.sql. Run it once in Supabase, then reload.</div>'; return; }
+    const views = [['today', 'Needs you', leads.filter(needsYou).length], ['open', 'Open', leads.filter(isOpenLead).length], ['new', 'New'], ['contacted', 'Contacted'], ['quoted', 'Quoted'], ['booked', 'Booked'], ['lost', 'Lost'], ['all', 'All', leads.length]]
+      .map(v => v[2] == null ? [v[0], v[1], leads.filter(l => l.status === v[0]).length] : v);
+    const inView = l => lf.view === 'today' ? needsYou(l) : lf.view === 'open' ? isOpenLead(l) : lf.view === 'all' ? true : l.status === lf.view;
+    const q = lf.q.trim().toLowerCase();
+    const list = leads.filter(l => inView(l) && (!q || (l.name + ' ' + (l.phone || '') + ' ' + (l.city || '') + ' ' + (l.source_note || '') + ' ' + (l.functions || []).map(f => f.event + ' ' + (f.place || '')).join(' ')).toLowerCase().includes(q)))
+      .sort((a, b) => lf.view === 'today' || lf.view === 'open' ? (a.next_follow || '9').localeCompare(b.next_follow || '9') || (b.created_at || '').localeCompare(a.created_at || '') : (b.created_at || '').localeCompare(a.created_at || ''));
+    const month = today.slice(0, 8) + '01', mNew = leads.filter(l => (l.created_at || '').slice(0, 10) >= month).length, mBooked = leads.filter(l => l.status === 'booked' && (l.updated_at || '').slice(0, 10) >= month).length;
+    el.innerHTML = '<div class="qbtns" style="margin-top:12px"><button type="button" class="pillbtn" id="ld-new">＋ Enquiry</button><button type="button" class="pillbtn light" id="ld-nums">Numbers</button></div>' +
+      '<p class="meta">This month: ' + mNew + ' new enquir' + (mNew === 1 ? 'y' : 'ies') + ' · ' + mBooked + ' booked</p>' +
+      '<div class="tools"><div class="chips" id="ld-views">' + views.map(([k, t, n]) => '<button type="button" class="chip-b' + (lf.view === k ? ' on' : '') + '" data-lv="' + k + '">' + t + '<b>' + n + '</b></button>').join('') + '</div></div>' +
+      '<div class="tools"><input class="in" id="ld-q" type="search" placeholder="Search name, phone, city, venue" value="' + esc(lf.q) + '" style="flex:1;min-width:170px"></div>' +
+      '<div id="ld-list">' + (list.length ? '<div class="lst">' + list.slice(0, 300).map(leadRow).join('') + '</div>' : '<div class="empty" style="margin-top:10px">' + (lf.view === 'today' ? 'Nothing to follow up today.' : 'Nothing here.') + '</div>') + '</div>';
+    el.querySelectorAll('[data-lv]').forEach(b => b.addEventListener('click', () => { lf.view = b.dataset.lv; renderLeads(); }));
+    $('ld-q').addEventListener('input', e => { lf.q = e.target.value; clearTimeout(renderLeads.t); renderLeads.t = setTimeout(() => { renderLeads(); const i = $('ld-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
+    $('ld-new').addEventListener('click', () => editLead());
+    $('ld-nums').addEventListener('click', leadNumbers);
+    wire(el);
+  }
+  const fnRow = (f, i) => '<div class="line" data-fi="' + i + '"><div class="form-grid">' +
+    '<label>Function<input class="in" data-f="event" list="dl-fns" value="' + esc(f.event || '') + '" placeholder="Haldi, Wedding…"></label>' +
+    '<label>Date<input class="in" type="date" data-f="date" value="' + esc(f.date || '') + '"></label>' +
+    '<label>Time<select class="in" data-f="slot">' + ['', 'Morning', 'Afternoon', 'Evening', 'Night'].map(s => '<option' + (s === (f.slot || '') ? ' selected' : '') + ' value="' + s + '">' + (s || '—') + '</option>').join('') + '</select></label>' +
+    '<label>Venue<input class="in" data-f="place" value="' + esc(f.place || '') + '"></label></div>' +
+    '<div class="fn-day">' + dayLoad(f.date, editLead.self) + '</div><button type="button" class="x" data-frm="' + i + '">Remove</button></div>';
+  function editLead(l0) {
+    const l = l0 || { source: 'instagram', occasion: 'wedding', functions: [], assigned_to: me.email, next_follow: today };
+    let fns = JSON.parse(JSON.stringify(l.functions || [])); if (!fns.length) fns.push({});
+    editLead.self = l.id || null;
+    const bg = sheet('<h3>' + (l.id ? 'Edit enquiry' : 'New enquiry') + '</h3>' +
+      '<div class="form-grid"><label class="wide">Name<input class="in" id="le-name" maxlength="120" value="' + esc(l.name || '') + '" placeholder="e.g. Kapoor (Rohan & Priya)"></label>' +
+      '<label>Phone<input class="in" id="le-phone" inputmode="tel" value="' + esc(l.phone || '') + '"></label><label>Email<input class="in" id="le-email" type="email" value="' + esc(l.email || '') + '"></label>' +
+      '<div class="wide" id="le-dupe">' + dupesFor(l.phone, l.id) + '</div>' +
+      '<label>Came from<select class="in" id="le-src">' + LSRC.map(([k, t]) => '<option value="' + k + '"' + (k === l.source ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>' +
+      '<label>Details<input class="in" id="le-srcn" maxlength="200" value="' + esc(l.source_note || '') + '" placeholder="who referred, which post…"></label>' +
+      '<label>Kind<select class="in" id="le-occ">' + LOCC.map(([k, t]) => '<option value="' + k + '"' + (k === l.occasion ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>' +
+      '<label>City<input class="in" id="le-city" maxlength="80" value="' + esc(l.city || '') + '"></label>' +
+      '<label>Budget (₹)<input class="in" id="le-budget" inputmode="numeric" value="' + esc(l.budget == null ? '' : l.budget) + '"></label>' +
+      '<label>Guests<input class="in" id="le-guests" inputmode="numeric" value="' + esc(l.guests == null ? '' : l.guests) + '"></label></div>' +
+      '<h4>Functions asked about</h4><p class="meta">Leave the date empty when they have not fixed it. Each date shows what is already on the board.</p><div id="le-fns"></div><button type="button" class="pillbtn light" id="le-addf" style="min-height:40px">＋ Function</button>' +
+      '<h4>Follow-up</h4><div class="form-grid"><label>Who follows up<select class="in" id="le-who">' + staffList.map(m => '<option value="' + esc(m.email) + '"' + (m.email === (l.assigned_to || me.email) ? ' selected' : '') + '>' + esc(whoName(m.email)) + '</option>').join('') + '</select></label>' +
+      '<label>Next follow-up<input class="in" type="date" id="le-next" value="' + esc(l.next_follow || '') + '"></label><label class="wide">What to do then<input class="in" id="le-nextn" maxlength="200" value="' + esc(l.next_note || '') + '" placeholder="send the booklet, call after their family meets…"></label></div>' +
+      '<h4>Notes</h4><textarea class="in" id="le-notes" rows="3" maxlength="2000">' + esc(l.notes || '') + '</textarea>' +
+      '<div class="acts"><button type="button" class="pillbtn light" id="le-x">Close</button><button type="button" class="pillbtn rose" id="le-save">Save</button></div>', true);
+    const $b = id => bg.querySelector('#' + id);
+    function drawFns() {
+      $b('le-fns').innerHTML = fns.map(fnRow).join('');
+      $b('le-fns').querySelectorAll('[data-f]').forEach(inp => {
+        const i = +inp.closest('[data-fi]').dataset.fi;
+        inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => { fns[i][inp.dataset.f] = inp.value; if (inp.dataset.f === 'date') inp.closest('.line').querySelector('.fn-day').innerHTML = dayLoad(inp.value, l.id); });
+      });
+      $b('le-fns').querySelectorAll('[data-frm]').forEach(b => b.addEventListener('click', () => { fns.splice(+b.dataset.frm, 1); if (!fns.length) fns.push({}); drawFns(); }));
+    }
+    drawFns();
+    $b('le-addf').addEventListener('click', () => { fns.push({}); drawFns(); });
+    $b('le-phone').addEventListener('input', () => { $b('le-dupe').innerHTML = dupesFor($b('le-phone').value, l.id); wireDupe(); });
+    const wireDupe = () => { $b('le-dupe').querySelectorAll('[data-lead]').forEach(b => b.addEventListener('click', () => { close(bg); openLead(leadOf(b.dataset.lead)); })); $b('le-dupe').querySelectorAll('[data-party]').forEach(b => b.addEventListener('click', () => openParty(parties.find(p => p.id === b.dataset.party)))); };
+    wireDupe();
+    $b('le-x').addEventListener('click', () => close(bg));
+    $b('le-save').addEventListener('click', async () => {
+      const btn = $b('le-save'); if (btn.disabled) return;
+      const name = $b('le-name').value.trim(); if (!name) { toast('Whose enquiry is it?', true); return; }
+      const num = id => { const v = $b(id).value.replace(/[^\d.]/g, ''); return v === '' ? null : Number(v); };
+      const row = { name, phone: $b('le-phone').value.trim() || null, email: $b('le-email').value.trim() || null, source: $b('le-src').value, source_note: $b('le-srcn').value.trim() || null,
+        occasion: $b('le-occ').value, city: $b('le-city').value.trim() || null, budget: num('le-budget'), guests: num('le-guests'),
+        functions: fns.map(f => { const o = {}; ['event', 'date', 'slot', 'place'].forEach(k => { if (String(f[k] || '').trim()) o[k] = String(f[k]).trim(); }); return o; }).filter(f => f.event || f.date),
+        assigned_to: $b('le-who').value || me.email, next_follow: $b('le-next').value || null, next_note: $b('le-nextn').value.trim() || null, notes: $b('le-notes').value.trim() || null };
+      btn.disabled = true;
+      const r = l.id ? await c.from('leads').update(row).eq('id', l.id).select().single() : await c.from('leads').insert(row).select().single();
+      if (r.error) { toast(errMsg(r.error), true); btn.disabled = false; return; }
+      close(bg); toast(l.id ? 'Saved' : 'Enquiry added'); await refresh(); openLead(leadOf(r.data.id) || r.data);
+    });
+  }
+  const followChips = '<div class="chips" id="lv-fchips">' + [['0', 'Today'], ['1', 'Tomorrow'], ['3', 'In 3 days'], ['7', 'In a week'], ['14', 'In 2 weeks'], ['', 'No follow-up']].map(([d, t]) => '<button type="button" class="chip-b" data-fd="' + d + '">' + t + '</button>').join('') + '</div>';
+  async function openLead(l) {
+    if (!l) return;
+    const qd = l.quote_doc && docs.find(d => d.id === l.quote_doc), others = docs.filter(d => d.lead === l.id && d.id !== l.quote_doc);
+    const p = l.party && partyOf(l.party);
+    const dated = (l.functions || []);
+    const bg = sheet('<h3>' + esc(l.name) + ' ' + lPill(l) + '</h3>' +
+      '<p class="sub">' + [l.phone ? esc(l.phone) : '', esc(srcName(l.source)) + (l.source_note ? ': ' + esc(l.source_note) : ''), l.city ? esc(l.city) : '', l.budget ? 'budget ' + inr(l.budget) : '', l.guests ? l.guests + ' guests' : ''].filter(Boolean).join(' · ') + '</p>' +
+      dupesFor(l.phone, l.id) +
+      (l.status === 'lost' ? '<p class="warnbox">Lost: ' + esc(l.lost_reason) + (l.lost_note ? ' · ' + esc(l.lost_note) : '') + '</p>' : '') +
+      '<div class="acts">' + (l.phone ? '<a class="pillbtn light" id="lv-call" href="tel:' + esc(l.phone.replace(/[^\d+]/g, '')) + '">📞 Call</a><button type="button" class="pillbtn" id="lv-wa">WhatsApp</button>' : '') +
+      (qd ? '<button type="button" class="pillbtn light" data-doc="' + qd.id + '">Quotation ' + esc(qd.number) + '</button>' : '') +
+      (isOpenLead(l) ? '<button type="button" class="pillbtn rose" id="lv-quote">' + (qd ? '＋ Another quotation' : 'Make quotation') + '</button>' : '') +
+      (l.wedding_key ? '<a class="pillbtn light" href="/board.html#board">On the board ›</a>' : '') +
+      '<button type="button" class="pillbtn light" id="lv-edit">Edit</button>' +
+      (isOpenLead(l) ? '<button type="button" class="pillbtn light" id="lv-lost">Lost…</button>' : l.status === 'lost' ? '<button type="button" class="pillbtn light" id="lv-reopen">Open again</button>' : '') + '</div>' +
+      (others.length ? '<p class="meta">Also: ' + others.map(d => esc(S.KIND[d.kind]) + ' <button type="button" class="x" data-doc="' + d.id + '">' + esc(d.number) + '</button>').join(', ') + '</p>' : '') +
+      (p && p.name ? '<p class="meta">Party: <button type="button" class="x" data-party="' + p.id + '">' + esc(p.name) + '</button></p>' : '') +
+      '<h4>Functions</h4>' + (dated.length ? '<div class="lst">' + dated.map(f => '<div class="lrow" style="cursor:default"><span class="nm">' + esc(f.event || 'Function') + '</span><span class="meta">' + (f.date ? esc(S.day(f.date)) : 'date not fixed') + (f.slot ? ' · ' + esc(f.slot) : '') + '</span><span class="meta">' + esc(f.place || '') + '</span><span>' + (l.status === 'booked' ? '' : dayLoad(f.date, l.id, l.wedding_key)) + '</span></div>').join('') + '</div>' : '<p class="meta">None written yet.</p>') +
+      (l.notes ? '<h4>Notes</h4><p style="white-space:pre-wrap;margin:0">' + esc(l.notes) + '</p>' : '') +
+      (isOpenLead(l) ? '<h4>Next follow-up</h4><p class="meta" id="lv-fnow">' + (l.next_follow ? (followTxt(l) || esc(S.day(l.next_follow))) + (l.next_note ? ' · ' + esc(l.next_note) : '') + ' · ' + esc(whoName(l.assigned_to)) : 'None set') + '</p>' + followChips +
+        '<div class="form-grid" style="margin-top:6px"><label>Or a date<input class="in" type="date" id="lv-fdate" value="' + esc(l.next_follow || '') + '"></label><label>What to do then<input class="in" id="lv-fnote" maxlength="200" value="' + esc(l.next_note || '') + '"></label></div>' +
+        '<button type="button" class="pillbtn light" id="lv-fsave" style="min-height:38px">Save follow-up</button>' : '') +
+      '<h4>Add to the timeline</h4><div class="chips" id="lv-kinds">' + [['note', 'Note'], ['call', '📞 Called'], ['whatsapp', 'WhatsApp'], ['meeting', 'Met']].map(([k, t], i) => '<button type="button" class="chip-b' + (i === 0 ? ' on' : '') + '" data-lk="' + k + '">' + t + '</button>').join('') + '</div>' +
+      '<textarea class="in" id="lv-note" rows="2" maxlength="1000" placeholder="What was said…" style="margin-top:6px"></textarea><button type="button" class="pillbtn light" id="lv-addn" style="min-height:38px;margin-top:6px">Add</button>' +
+      '<h4>Timeline</h4><div id="lv-log"><p class="meta">Loading…</p></div>' +
+      '<div class="acts"><button type="button" class="pillbtn light" id="lv-x">Close</button></div>', true);
+    const $b = id => bg.querySelector('#' + id);
+    wire(bg);
+    const again = async () => { close(bg); await refresh(); openLead(leadOf(l.id)); };
+    c.from('lead_log').select('*').eq('lead', l.id).order('id', { ascending: false }).limit(200).then(({ data, error }) => {
+      if (!bg.isConnected) return;
+      const ic = { note: '📝', call: '📞', whatsapp: '💬', meeting: '🤝', status: '•', quote: '🧾', booked: '✓', lost: '✕', follow: '⏰' };
+      $b('lv-log').innerHTML = error ? '<p class="err">' + esc(errMsg(error)) + '</p>' : '<div class="lst">' + (data || []).map(x => '<div class="lrow" style="cursor:default" data-ll><span>' + (ic[x.kind] || '') + ' ' + esc(x.what) + '</span><span class="meta">' + esc(new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '</span><span class="meta">' + esc(whoName(x.by_email)) + '</span><span></span></div>').join('') + '</div>';
+    });
+    const addLog = async (kind, what) => { const r = await c.from('lead_log').insert({ lead: l.id, kind, what }); if (r.error) { toast(errMsg(r.error), true); return false; } return true; };
+    let kind = 'note';
+    bg.querySelectorAll('[data-lk]').forEach(b => b.addEventListener('click', () => { kind = b.dataset.lk; bg.querySelectorAll('[data-lk]').forEach(x => x.classList.toggle('on', x === b)); }));
+    $b('lv-addn').addEventListener('click', async () => {
+      const t = $b('lv-note').value.trim() || ({ call: 'Called', whatsapp: 'WhatsApp sent', meeting: 'Met' })[kind];
+      if (!t) { toast('Write the note first', true); return; }
+      if (await addLog(kind, t)) { toast('Added'); again(); }
+    });
+    if ($b('lv-wa')) $b('lv-wa').addEventListener('click', async () => {
+      const fdates = (l.functions || []).filter(f => f.date).map(f => (f.event ? f.event + ' ' : '') + S.day(f.date));
+      const msg = 'Hi ' + l.name.split(/[\s(]/)[0] + ',\n\nThank you for reaching out to ' + (settings.name || "Muto's Films") + '!' + (fdates.length ? ' We have noted ' + fdates.join(', ') + '.' : '') + '\n\nWe would love to know a little more about your ' + ((LOCC.find(x => x[0] === l.occasion) || ['', 'event'])[1].replace(/^\S+\s/, '').toLowerCase()) + ' so we can share the right package. When is a good time to talk?\n\n' + (settings.name || "Muto's Films") + (settings.phone ? '\n' + settings.phone : '');
+      window.open('https://wa.me/' + phone10(l.phone) + '?text=' + encodeURIComponent(msg), '_blank');
+      if (await addLog('whatsapp', 'WhatsApp opened from the app')) again();
+    });
+    if ($b('lv-call')) $b('lv-call').addEventListener('click', () => { setTimeout(() => { if (bg.isConnected) { bg.querySelector('[data-lk="call"]').click(); $b('lv-note').focus(); } }, 300); });
+    $b('lv-edit').addEventListener('click', () => { close(bg); editLead(l); });
+    $b('lv-x').addEventListener('click', () => close(bg));
+    if ($b('lv-quote')) $b('lv-quote').addEventListener('click', () => { close(bg); quoteFromLead(l); });
+    if ($b('lv-lost')) $b('lv-lost').addEventListener('click', () => {
+      const b2 = sheet('<h3>Lost: ' + esc(l.name) + '</h3><p class="sub">Why? It counts in Numbers, so you can see what loses you bookings.</p><div class="chips">' + LOST_R.map(([k, t]) => '<button type="button" class="chip-b" data-r="' + k + '">' + t + '</button>').join('') + '</div>' +
+        '<input class="in" id="ll-note" maxlength="300" placeholder="e.g. went with a cheaper studio, their budget was 1.5 L" style="margin-top:8px">' +
+        (qd && qd.status === 'open' && !qd.booked_at ? '<p class="meta">Its open quotation ' + esc(qd.number) + ' is marked lost too.</p>' : '') +
+        '<div class="acts"><button type="button" class="pillbtn light" id="ll-x">Back</button><button type="button" class="pillbtn rose" id="ll-go" disabled>Mark lost</button></div>');
+      let why = ''; const $c = id => b2.querySelector('#' + id);
+      b2.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => { why = b.dataset.r; b2.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === b)); $c('ll-go').disabled = false; }));
+      $c('ll-x').addEventListener('click', () => close(b2));
+      $c('ll-go').addEventListener('click', async () => {
+        $c('ll-go').disabled = true; const note = $c('ll-note').value.trim() || null;
+        const r = await c.from('leads').update({ status: 'lost', lost_reason: why, lost_note: note, next_follow: null, next_note: null }).eq('id', l.id);
+        if (r.error) { toast(errMsg(r.error), true); $c('ll-go').disabled = false; return; }
+        if (qd && qd.status === 'open' && !qd.booked_at) await c.from('sales_docs').update({ status: 'cancelled', lost_reason: why, cancel_why: 'Lost: ' + why + (note ? ' · ' + note : '') }).eq('id', qd.id);
+        close(b2); toast('Marked lost'); again();
+      });
+    });
+    if ($b('lv-reopen')) $b('lv-reopen').addEventListener('click', async () => {
+      const r = await c.from('leads').update({ status: 'contacted', next_follow: today }).eq('id', l.id);
+      if (r.error) toast(errMsg(r.error), true); else again();
+    });
+    const setFollow = async (date, note) => {
+      const r = await c.from('leads').update({ next_follow: date || null, next_note: note || null }).eq('id', l.id);
+      if (r.error) { toast(errMsg(r.error), true); return; }
+      await addLog('follow', date ? 'Follow up on ' + S.day(date) + (note ? ': ' + note : '') : 'No follow-up planned');
+      toast(date ? 'Follow-up on ' + S.day(date) : 'No follow-up'); again();
+    };
+    bg.querySelectorAll('[data-fd]').forEach(b => b.addEventListener('click', () => setFollow(b.dataset.fd === '' ? null : W.addDays(today, +b.dataset.fd), $b('lv-fnote').value.trim())));
+    if ($b('lv-fsave')) $b('lv-fsave').addEventListener('click', () => setFollow($b('lv-fdate').value, $b('lv-fnote').value.trim()));
+  }
+  // an enquiry → a quotation: its party (found by phone, else made), one line per function, linked back to the lead
+  async function quoteFromLead(l) {
+    let p = l.party && parties.find(x => x.id === l.party);
+    if (!p && last10(l.phone).length === 10) p = parties.find(x => last10(x.phone) === last10(l.phone));
+    if (!p) p = parties.find(x => x.name.toLowerCase() === l.name.toLowerCase());
+    if (!p) {
+      const { data, error } = await c.from('parties').insert({ name: l.name, phone: l.phone || null, email: l.email || null, kind: 'customer' }).select().single();
+      if (error) { toast(errMsg(error), true); return; } p = data; parties.push(p);
+    }
+    const tier = 'Standard';
+    const lines = (l.functions || []).filter(f => f.event).map(f => {
+      const short = l.occasion !== 'wedding' && l.occasion !== 'engagement' ? true : !/wedding|shaadi|phera|engagement|sangeet|reception|ring|cocktail/i.test(f.event);
+      const it = itemByName(guessItem({ name: f.event, eventType: short ? 'short' : 'full' }, tier));
+      return { item: it && it.id, name: it ? it.name : guessItem({ name: f.event, eventType: short ? 'short' : 'full' }, tier), tier: it && it.tier || undefined, event: f.event, date: f.date || undefined, tbc: f.date ? undefined : true, slot: f.slot || undefined, place: f.place || '', hours: short ? 5 : (it && it.hours) || '', qty: 1, rate: it ? it.price : 0, unit: it ? it.unit : 'SSN', desc: it ? it.team || '' : '', deliverables: it ? it.deliverables || '' : '', coverage: it ? coverageOf(it.team) || undefined : undefined, type: short ? 'short' : 'full' };
+    });
+    editDoc('quotation', null, { copy: { party: p.id, lines, title: l.name }, lead: l });
+  }
+  function leadNumbers() {
+    let span = 'year';
+    const bg = sheet('<h3>Enquiry numbers</h3><div class="chips" id="ln-span">' + [['90', 'Last 90 days'], ['year', 'Last 12 months'], ['all', 'All']].map(([k, t]) => '<button type="button" class="chip-b' + (k === span ? ' on' : '') + '" data-sp="' + k + '">' + t + '</button>').join('') + '</div><div id="ln-body"></div><div class="acts"><button type="button" class="pillbtn light" id="ln-x">Close</button></div>', true);
+    const $b = id => bg.querySelector('#' + id);
+    function draw() {
+      const from = span === 'all' ? '' : W.addDays(today, span === '90' ? -90 : -365);
+      const ls = leads.filter(l => (l.created_at || '').slice(0, 10) >= from);
+      const val = l => { const d = docs.find(x => x.id === l.quote_doc); return d && live(d) ? Number(d.total) : 0; };
+      const rows = LSRC.map(([k, t]) => { const g = ls.filter(l => l.source === k), bk = g.filter(l => l.status === 'booked'), lo = g.filter(l => l.status === 'lost');
+        return { t, n: g.length, open: g.filter(isOpenLead).length, bk: bk.length, lo: lo.length, pc: bk.length + lo.length ? Math.round(100 * bk.length / (bk.length + lo.length)) : null, v: bk.reduce((a, l) => a + val(l), 0) }; }).filter(r => r.n).sort((a, b) => b.n - a.n);
+      const tot = { n: ls.length, bk: ls.filter(l => l.status === 'booked').length, lo: ls.filter(l => l.status === 'lost').length };
+      const reasons = LOST_R.map(([k, t]) => [t, ls.filter(l => l.status === 'lost' && l.lost_reason === k).length]).filter(x => x[1]);
+      const days = ls.filter(l => l.status === 'booked').map(l => (new Date(l.updated_at) - new Date(l.created_at)) / 864e5).filter(x => x >= 0);
+      $b('ln-body').innerHTML = '<div class="statgrid" style="margin-top:10px"><div class="stat"><b>' + tot.n + '</b><span>enquiries</span></div><div class="stat"><b>' + tot.bk + '</b><span>booked</span></div><div class="stat"><b>' + (tot.bk + tot.lo ? Math.round(100 * tot.bk / (tot.bk + tot.lo)) + '%' : '—') + '</b><span>of decided ones booked</span></div></div>' +
+        (days.length ? '<p class="meta">Enquiry to booking: about ' + Math.round(days.reduce((a, b) => a + b, 0) / days.length) + ' days on average.</p>' : '') +
+        '<h4>Where they came from</h4>' + (rows.length ? '<div class="tbl-wrap"><table class="tbl" id="ln-src"><thead><tr><th>Source</th><th>Enquiries</th><th>Open</th><th>Booked</th><th>Lost</th><th>Booked %</th><th>Booked value</th></tr></thead><tbody>' +
+          rows.map(r => '<tr><td>' + esc(r.t) + '</td><td>' + r.n + '</td><td>' + r.open + '</td><td>' + r.bk + '</td><td>' + r.lo + '</td><td>' + (r.pc == null ? '—' : r.pc + '%') + '</td><td>' + inr(r.v) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="meta">No enquiries in this time.</p>') +
+        '<h4>Why they were lost</h4>' + (reasons.length ? '<div class="lst" id="ln-lost">' + reasons.sort((a, b) => b[1] - a[1]).map(([t, n]) => '<div class="lrow" style="cursor:default"><span class="nm">' + esc(t) + '</span><span class="amt">' + n + '</span></div>').join('') + '</div>' : '<p class="meta">None lost.</p>');
+    }
+    bg.querySelectorAll('[data-sp]').forEach(b => b.addEventListener('click', () => { span = b.dataset.sp; bg.querySelectorAll('[data-sp]').forEach(x => x.classList.toggle('on', x === b)); draw(); }));
+    $b('ln-x').addEventListener('click', () => close(bg));
+    draw();
+  }
+
   // ---------- tabs ----------
-  const TABS = { home: renderHome, bills: renderBills, parties: renderParties, money: renderMoney, gst: renderGst };
+  const TABS = { home: renderHome, leads: renderLeads, bills: renderBills, parties: renderParties, money: renderMoney, gst: renderGst };
   let cur = 'home';
   function render() { TABS[cur](); }
   function showTab(t) {
@@ -982,16 +1234,19 @@
   }
   document.querySelectorAll('.bnav .tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   try { await load(); } catch (e) { $('tab-home').innerHTML = '<div class="empty">Could not load the Sales desk (' + esc(errMsg(e)) + '). Run supabase/041_sales.sql first.</div>'; return; }
+  try { const { data } = await c.from('members').select('email, role, display_name').in('role', ['owner', 'manager']); staffList = (data || []).sort((a, b) => a.role.localeCompare(b.role) || a.email.localeCompare(b.email)); } catch (e) {}
+  if (!staffList.some(m => m.email === me.email)) staffList.unshift({ email: me.email, role: me.role });
   showTab(new URLSearchParams(location.search).get('tab') || 'home');
   loadBoard().then(() => { if (new URLSearchParams(location.search).get('link')) linkClients(); else if (!document.querySelector('.sheet-bg')) render(); });
   // ?new=quotation&client=<wedding_key> (from the Clients window)
   const qs = new URLSearchParams(location.search);
+  if (qs.get('lead')) { await loadBoard(); showTab('leads'); const l0 = leadOf(qs.get('lead')); if (l0) openLead(l0); }   // Home / board → this enquiry
   if (qs.get('doc')) { await loadBoard(); const d0 = docs.find(x => x.id === qs.get('doc')); if (d0) openDoc(d0); }   // a pencilled card on the board → its quotation
   if (qs.get('new') && ['quotation', 'invoice', 'gst_invoice'].includes(qs.get('new'))) { await loadBoard(); const k = qs.get('client'), p = k && parties.find(x => x.wedding_key === k); editDoc(qs.get('new'), null, { copy: { party: p ? p.id : null, lines: [], wedding_key: k || null } }); }
   // live: another person's entries show up without reloading
   try {
     const again = () => { clearTimeout(window.__sd); window.__sd = setTimeout(async () => { if (document.querySelector('.sheet-bg')) return; await refresh(false); }, 900); };
-    let ch = c.channel('sales-desk'); ['sales_docs', 'money_txns', 'parties', 'bank_accounts', 'sale_items'].forEach(t => { ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, again); }); ch.subscribe();
+    let ch = c.channel('sales-desk'); ['sales_docs', 'money_txns', 'parties', 'bank_accounts', 'sale_items', 'leads'].forEach(t => { ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, again); }); ch.subscribe();
   } catch (e) {}
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !document.querySelector('.sheet-bg')) refresh(false); });
 })();

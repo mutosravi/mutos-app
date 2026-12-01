@@ -6,7 +6,7 @@
   const pad = n => String(n).padStart(2, '0');
   const dstr = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return dstr(d); };
-  let who = null, cardSum = null, myDay = null, phoneChanges = [], photoWait = [];
+  let who = null, cardSum = null, myDay = null, phoneChanges = [], photoWait = [], leadDue = { due: 0, fresh: 0, mine: 0 };
   const sup = () => who && who.role === 'supervisor'; // supervisor: Shoots (add, itinerary), Work desk, Clients without money
   const api = () => window.__boardApi || null;
   const click = id => { const el = document.getElementById(id); if (el) el.click(); };
@@ -144,7 +144,7 @@
       ['/desk.html?tab=people', 'idcard', 'People', 'main'], ['teamphotos', 'camera', 'Profile photos'], ['/attendance.html', 'clock', 'Attendance', '', 'owner'], ['/attendance.html?tab=hist', 'list', 'Salary history', '', 'owner']] },
     // Sales desk (23 Nov 2026, Ravi: everything from myBillBook moves here; 041_sales.sql, public/sales.html), admin + manager only
     { k: 'sales', ic: 'rupee', title: 'Sales desk', tools: [
-      ['/sales.html', 'rupee', 'Sales desk', 'main'], ['/sales.html?tab=bills', 'list', 'Quotations & bills'], ['/sales.html?new=quotation', 'plus', 'New quotation'],
+      ['/sales.html', 'rupee', 'Sales desk', 'main'], ['/sales.html?tab=leads', 'crew', 'Leads'], ['/sales.html?tab=bills', 'list', 'Quotations & bills'], ['/sales.html?new=quotation', 'plus', 'New quotation'],
       ['/sales.html?tab=parties', 'crew', 'Parties'], ['/sales.html?tab=money', 'money', 'Money & banks'], ['/sales.html?tab=gst', 'sheet', 'GST invoices']] },
     { k: 'settings', ic: 'settings', title: 'Settings' }
   ];
@@ -249,6 +249,7 @@
     if (sup()) needs.length = 0; // crew, gear and day-off decisions are not his; family itineraries are (below)
     if (csum && csum.toCheck) needs.splice(Math.min(1, needs.length), 0, ['clients', 'lilac', csum.toCheck, 'Client itineraries', 'sent by families · venues already on the board']);
     if (photoWait.length && !sup()) needs.push(['teamphotos', 'sand', photoWait.length, 'Profile photos to approve', 'families see them once you approve']);
+    if ((leadDue.due || leadDue.fresh) && !sup()) needs.splice(0, 0, ['leads', 'blush', leadDue.due + leadDue.fresh, leadDue.due ? 'Follow-ups due' : 'New enquiries', leadDue.due ? (leadDue.mine ? leadDue.mine + ' yours · ' : '') + 'enquiries to call back' + (leadDue.fresh ? ' · ' + leadDue.fresh + ' new' : '') : 'nobody has called them yet']);
     if (phoneChanges.length && !sup()) needs.push(['phones', 'sand', phoneChanges.length, 'Phone numbers changed', 'by the team themselves']);
     if (csum && csum.payToCheck && !sup()) needs.splice(0, 0, ['paycheck', 'lilac', csum.payToCheck, 'Payments to check', 'families said "we paid"']);
     if (csum && csum.requests && !sup()) needs.splice(0, 0, ['requests', 'peach', csum.requests, 'Service requests', 'families asked for something more']);
@@ -291,7 +292,7 @@
     body.querySelectorAll('[data-go-date]').forEach(b => b.addEventListener('click', () => toBoard(() => { if (b.dataset.goDate) a.goToDate(b.dataset.goDate); })));
     body.querySelectorAll('[data-need]').forEach(b => b.addEventListener('click', () => {
       const k = b.dataset.need;
-      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') window.MUTOS_CLIENTS.open(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
+      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') window.MUTOS_CLIENTS.open(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'leads') (window.MUTOS_GO || (u => location.assign(u)))('/sales.html?tab=leads'); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
       else toBoard(() => { const f = document.querySelector('#sb-filter-chips [data-filter="' + (k === 'short' ? 'short' : 'clash') + '"]'); if (f) f.click(); window.scrollTo(0, 0); });
     }));
     const na = document.getElementById('mh-needs-all'); if (na) na.addEventListener('click', () => { body.querySelectorAll('#mh-needs [hidden]').forEach(x => { x.hidden = false; }); na.remove(); });
@@ -317,6 +318,17 @@
     } catch (e) {}
   }
   // phone numbers the team changed themselves (039): Needs you until the admin / manager has seen them
+  // enquiries on the Sales desk (050): follow-ups due today or earlier, and new ones nobody has planned a follow-up for
+  async function loadLeads() {
+    if (!who || !['owner', 'manager'].includes(who.role)) return;
+    try {
+      const c = await app.client(), { data, error } = await c.from('leads').select('id, status, next_follow, assigned_to').in('status', ['new', 'contacted', 'quoted']).limit(1000);
+      if (error) return;
+      const t = dstr(new Date()), d = (data || []).filter(l => l.next_follow && l.next_follow <= t), f = (data || []).filter(l => l.status === 'new' && !l.next_follow);
+      const next = { due: d.length, fresh: f.length, mine: d.filter(l => l.assigned_to === who.email).length };
+      const was = JSON.stringify(leadDue); leadDue = next; if (was !== JSON.stringify(next)) render();
+    } catch (e) {}
+  }
   async function loadPhones() {
     if (!who || !['owner', 'manager'].includes(who.role)) return;
     try {
@@ -405,6 +417,7 @@
     watch();
     document.addEventListener('mutos:updates', render);
     loadTeamPhotos(); setInterval(loadTeamPhotos, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadTeamPhotos(); });
+    loadLeads(); setInterval(loadLeads, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadLeads(); });
     loadPhones(); setInterval(loadPhones, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadPhones(); });
     loadCards(); setInterval(loadCards, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadCards(); loadMyDay(); } });
     loadMyDay(); setInterval(loadMyDay, 2 * 60 * 1000);
