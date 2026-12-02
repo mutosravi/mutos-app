@@ -321,6 +321,12 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
 
 .sb-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--card); color: var(--ink); font-size: 12.5px; padding: 9px 12px 9px 14px; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); z-index: 2000; max-width: calc(100% - 32px); display: flex; gap: 12px; align-items: center; }
 .sb-toast button { background: var(--ink); color: var(--card); border: none; border-radius: 4px; padding: 5px 10px; font-family: var(--font-mono); font-size: 11.5px; cursor: pointer; flex-shrink: 0; }
+.sb-cat-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 4px; }
+.sb-cat-chip { border: 1px solid var(--line, #ddd); background: transparent; color: inherit; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.sb-cat-chip b { font-weight: 700; margin-left: 2px; } .sb-cat-chip.on { background: var(--ink, #222); color: var(--bg, #fff); border-color: transparent; }
+.sb-cat-head { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; opacity: .7; padding: 10px 4px 4px; }
+.sb-cat-tag { border: 0; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.sb-cat-tag.in { background: #e2efe9; color: #2f6156; } .sb-cat-tag.fl { background: #f8ecd2; color: #7a5a18; } .sb-cat-tag.rent { background: #e3ebf5; color: #2f5480; }
 </style>
 
 <div class="sb-root" id="sb-root">
@@ -1661,21 +1667,42 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       (isGear ? '<div class="sb-manage-add" id="sb-own-row" style="padding-top:0;flex-wrap:wrap;align-items:center"><span class="sb-manage-sub">Is it</span><label class="sb-modal-sub"><input type="radio" name="sb-own" value="owned"> owned</label><label class="sb-modal-sub"><input type="radio" name="sb-own" value="rented"> rented</label>' +
         '<span id="sb-rent-box" hidden style="display:contents"><input id="sb-manage-vendor" class="sb-field" list="sb-vendor-list" placeholder="Which vendor" style="flex:1 1 130px"><input id="sb-manage-vphone" class="sb-field" type="tel" placeholder="Vendor WhatsApp" style="flex:1 1 130px"><input id="sb-manage-rate" class="sb-field" type="number" min="0" inputmode="numeric" placeholder="Rent ₹/day" style="flex:0 1 110px"><datalist id="sb-vendor-list">' + [...new Set(state.equipment.filter(eq => eq.vendor).map(eq => eq.vendor))].sort().map(v => '<option value="' + escapeHtml(v) + '">').join('') + '</datalist></span></div>' : '') +
       '<div class="sb-modal-foot"><button id="sb-modal-done" type="button">Done</button></div>', !isGear);
-    let open = null, armedDelete = null;
+    let open = null, armedDelete = null, armedCat = null;
     const season = defaultBillingSeason(); // the season being worked or the next one coming up
+    // categories (2 Dec 2026, Ravi: "categorise freelancers and in house shooters and in house gears and rental ones the same way"):
+    // shooters In-house / Freelancers (/ Teams), gear In-house / Rented; chips filter the list, "All" shows them in groups,
+    // and each row's tag switches it in one tap
+    const catKind = personType === 'shooter' ? 'shooters' : isGear ? 'gear' : '';
+    const CATS = catKind === 'shooters' ? [['in', 'In-house'], ['fl', 'Freelancers'], ['team', 'Teams']] : catKind === 'gear' ? [['in', 'In-house'], ['rent', 'Rented']] : [];
+    const catOf = p => catKind === 'gear' ? (p.vendor ? 'rent' : 'in') : isTeam(p) ? 'team' : isFreelancer(p) ? 'fl' : 'in';
+    let catView = 'all'; try { catView = localStorage.getItem('sb-cat-' + catKind) || 'all'; } catch (e) {}
+    if (catKind) { const bar = document.createElement('div'); bar.className = 'sb-cat-bar'; bar.id = 'sb-cat-bar'; const lst = modal.querySelector('#sb-manage-list'); lst.parentNode.insertBefore(bar, lst); }
+    function drawCats(items) {
+      const bar = modal.querySelector('#sb-cat-bar'); if (!bar) return;
+      const n = k => items.filter(p => catOf(p) === k).length;
+      bar.innerHTML = [['all', 'All', items.length]].concat(CATS.map(([k, t]) => [k, t, n(k)])).filter(([k, , c]) => k === 'all' || c || k !== 'team')
+        .map(([k, t, c]) => '<button type="button" class="sb-cat-chip' + (catView === k ? ' on' : '') + '" data-cat="' + k + '">' + t + ' <b>' + c + '</b></button>').join('');
+      bar.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => { catView = b.dataset.cat; try { localStorage.setItem('sb-cat-' + catKind, catView); } catch (e) {} renderList(); modal.querySelector('#sb-manage-list').scrollTop = 0; }));
+    }
     function renderList() {
       const listEl = modal.querySelector('#sb-manage-list');
       const keepTop = listEl.scrollTop;
       requestAnimationFrame(() => { listEl.scrollTop = keepTop; });
-      const items = list();
-      if (!items.length) { listEl.innerHTML = '<p class="sb-modal-empty">Nothing here yet. Add the first one below.</p>'; return; }
+      let items = list();
+      if (catKind) { drawCats(items);
+        const order = CATS.map(c => c[0]); items = items.filter(p => catView === 'all' || catOf(p) === catView);
+        if (catView === 'all') items = items.map((p, i) => [p, i]).sort((a, b) => order.indexOf(catOf(a[0])) - order.indexOf(catOf(b[0])) || a[1] - b[1]).map(x => x[0]); }
+      if (!items.length) { listEl.innerHTML = '<p class="sb-modal-empty">' + (catKind && catView !== 'all' ? 'None marked ' + escapeHtml((CATS.find(c => c[0] === catView) || ['', ''])[1].toLowerCase()) + ' yet. Tap the tag on a row in All to switch it.' : 'Nothing here yet. Add the first one below.') + '</p>'; return; }
       listEl.innerHTML = '';
+      let lastCat = null;
       if (isGear) { const mg = gearMergeGroups(); if (mg.length) { const b = document.createElement('div'); b.className = 'sb-manage-row'; b.style.background = 'var(--warn-soft)';
         b.innerHTML = '<div class="sb-manage-head"><span class="sb-manage-name">' + mg.length + ' numbered item' + (mg.length > 1 ? 's' : '') + ' can become quantities</span><button type="button" class="sb-zone-add" id="sb-merge-open">Review &amp; merge</button></div><span class="sb-manage-sub">e.g. ' + escapeHtml(mg[0].members.slice(0, 3).map(x => x.name).join(', ')) + ' → ' + escapeHtml(mg[0].base) + (mg[0].members.length > 1 ? ' ×' + mg[0].members.length : '') + '</span>';
         b.querySelector('#sb-merge-open').addEventListener('click', openGearMerge); listEl.appendChild(b); } }
       items.forEach(p => {
+        if (catKind && catView === 'all' && catOf(p) !== lastCat) { lastCat = catOf(p); const hd = document.createElement('div'); hd.className = 'sb-cat-head'; hd.dataset.cat = lastCat;
+          hd.textContent = (CATS.find(c => c[0] === lastCat) || ['', ''])[1] + ' (' + items.filter(x => catOf(x) === lastCat).length + ')'; listEl.appendChild(hd); }
         const row = document.createElement('div');
-        row.className = 'sb-manage-row';
+        row.className = 'sb-manage-row'; row.dataset.id = p.id; if (catKind) row.dataset.cat = catOf(p);
         const used = usage ? usage(p.id) : 0;
         const key = normalizeName(p.name);
         // in the app, people show their approved profile photo instead of the dot (040; MUTOS_APP.face, team-photos.js)
@@ -1688,10 +1715,18 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
         if (!isGear) head += '<button class="sb-mini-btn act-prof" type="button">profile</button><button class="sb-mini-btn act-sched" type="button">schedule</button><button class="sb-mini-btn act-away" type="button">away</button>';
         if (!isGear) head += (p.left ? '<span class="sb-nogear" style="background:#eee;color:#666">left ' + escapeHtml(formatDate(p.left)) + '</span><button class="sb-mini-btn act-back" type="button">bring back</button>' : '') + '<button class="sb-mini-btn act-replace" type="button">replace</button>';
         if (personType === 'shooter' && !isTeam(p)) head += '<button class="sb-mini-btn act-kit" type="button" title="Default gear for this shooter">kit' + (p.defaultGear && p.defaultGear.length ? ' (' + p.defaultGear.length + ')' : '') + '</button>';
+        if (catKind && catOf(p) !== 'team') { const c = catOf(p), armed = armedCat === p.id;
+          head += '<button class="sb-cat-tag ' + c + ' act-cat" type="button" title="' + (catKind === 'gear' ? (c === 'rent' ? 'Tap to make it in-house (our own)' : 'Tap to mark it rented: type the vendor') : 'Tap to switch in-house ⇄ freelancer') + '">' +
+            (armed ? 'make in-house?' : c === 'in' ? 'In-house' : c === 'fl' ? 'Freelancer' : 'Rented') + '</button>'; }
         head += '<button class="sb-mini-btn act-edit" type="button">edit</button><button class="sb-mini-btn x act-del" type="button">' + (armedDelete === p.id ? (used ? 'remove from ' + used + ' shoot' + (used > 1 ? 's' : '') + '?' : 'delete?') : '×') + '</button></div>';
         row.innerHTML = head;
         row.querySelector('.act-del').addEventListener('click', () => { if (armedDelete !== p.id) { armedDelete = p.id; renderList(); return; } armedDelete = null; onDelete(p.id); renderList(); saveData(); });
         row.querySelector('.act-edit').addEventListener('click', () => { open = open && open.id === p.id && open.kind === 'edit' ? null : { id: p.id, kind: 'edit' }; renderList(); });
+        const ct = row.querySelector('.act-cat'); if (ct) ct.addEventListener('click', () => {
+          if (catKind === 'shooters') { p.freelance = !isFreelancer(p); saveData({ quiet: true }); toast(p.name + (p.freelance ? ' is now a freelancer: ask before booking.' : ' is now in-house.'), true); renderList(); renderBoard(); return; }
+          if (!p.vendor) { open = { id: p.id, kind: 'edit' }; renderList(); const v = modal.querySelector('#ed-vendor-' + p.id); if (v) { v.focus(); v.scrollIntoView({ block: 'center' }); } toast('Type the vendor it is rented from, then Save.'); return; }
+          if (armedCat !== p.id) { armedCat = p.id; renderList(); return; }   // second tap: our own now (its booked dates stay in its history)
+          armedCat = null; const was = p.vendor; delete p.vendor; delete p.vendorPhone; delete p.rentRate; saveData({ quiet: true }); toast(p.name + ' is now in-house (was rented from ' + was + ').', true); renderList(); renderBoard(); });
         const rb = row.querySelector('.act-rent'); if (rb) rb.addEventListener('click', () => { open = open && open.id === p.id && open.kind === 'rent' ? null : { id: p.id, kind: 'rent' }; renderList(); });
         if (open && open.id === p.id && open.kind === 'rent') {
           const f = document.createElement('div'); f.className = 'sb-inline-form'; f.style.flexDirection = 'column'; f.style.alignItems = 'stretch';
