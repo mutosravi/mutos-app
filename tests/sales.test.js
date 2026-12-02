@@ -222,6 +222,7 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   await o.fill('#pf-cat', 'Transportation & Travel'); await o.click('#pf-save'); await toastHas(o, /EXP-341/);
   await o.waitForSelector('#h-cash');
   ok(/₹1,47,000/.test(await o.textContent('#h-cash')), 'an expense takes it down to ₹1,47,000');
+  await shot(o, 'sales-dashboard.png');
 
   // GST invoice to a company in Delhi
   await o.click('.bnav .tab[data-tab="gst"]'); await o.waitForSelector('#g-csv');
@@ -262,19 +263,22 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   // parties: who owes what
   await o.click('.bnav .tab[data-tab="parties"]'); await o.click('#tab-parties [data-v="collect"]');
   ok(/Mr Sharma/.test(await o.textContent('#tab-parties')) && /₹1,39,000/.test(await o.textContent('#tab-parties')) === false && /₹1,27,000/.test(await o.textContent('#tab-parties')), 'Parties → To collect: Mr Sharma ₹1,27,000');
+  await o.click('.mb-side [data-go="invoices"]'); await o.waitForSelector('#tab-bills .mt'); await shot(o, 'sales-invoices.png');
+  ok(/Sales Invoices/.test(await o.textContent('#tab-bills h1')) && /MF\/SL\/26-27\/157/.test(await o.textContent('#tab-bills .mt')) && /Due In/.test(await o.textContent('#tab-bills .mt')), 'Sales Invoices: myBillBook-style table (Date · Number · Party Name · Due In · Amount · Status)');
 
   // cancel the payment: reason needed, bill and bank go back
-  await o.click('.bnav .tab[data-tab="money"]'); await o.waitForSelector('#tab-money .lrow');
+  await o.click('.bnav .tab[data-tab="money"]'); await o.waitForSelector('#tab-money [data-txn]');
   const pay = [...T.money_txns.values()].find(x => x.kind === 'in');
   await o.click('#tab-money [data-txn="' + pay.id + '"]'); await o.click('#tx-cancel'); await o.waitForSelector('#aw-go');
   await o.click('#aw-go'); await toastHas(o, /Write why/);
   await o.fill('#aw-why', 'cheque bounced'); await o.click('#aw-go'); await toastHas(o, /Cancelled/);
   ok(T.money_txns.get(pay.id).status === 'cancelled' && T.sales_docs.get(inv.id).paid === 0, 'payment cancelled: the bill is unpaid again');
-  ok(/₹97,000/.test(await o.textContent('#tab-money .bank')), 'and HDFC is back to ₹97,000 (1,00,000 − 3,000)');
+  await o.click('.mb-side [data-go="bank"]'); await o.waitForSelector('#tab-bank .bank');
+  ok(/₹97,000/.test(await o.textContent('#tab-bank .bank')), 'and HDFC is back to ₹97,000 (1,00,000 − 3,000)');
   ok([...T.sales_log.values()].some(l => /Cancelled in IN-231: cheque bounced/.test(l.what)), 'the cancel is in Activity with its reason');
 
   // a payment recorded from the party (not from the bill) is set against the oldest bill by itself
-  await o.click('#tab-money [data-new="in"]'); await o.waitForSelector('#pf-party');
+  await o.click('.mb-side [data-go="payin"]'); await o.click('#tab-money [data-new="in"]'); await o.waitForSelector('#pf-party');
   await o.fill('#pf-party', 'Mr Sharma'); await o.dispatchEvent('#pf-party', 'change');
   await o.fill('#pf-amt', '20000'); await o.waitForSelector('#pf-autonote');
   ok(await o.inputValue('#pf-bills [data-al]') === '20000', 'payment from the party: ₹20,000 filled against the open bill as the amount is typed');
@@ -371,7 +375,12 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
 
   const ph = await as(OWNER, { width: 390, height: 844 }); await ph.goto(B + '/sales.html'); await ph.waitForSelector('#h-collect');
   ok(await ph.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'phone: the Sales desk is not wider than the screen');
-  ok(await ph.evaluate(() => [...document.querySelectorAll('.stat b')].every(b => b.scrollWidth <= b.clientWidth + 1)), 'phone: every amount fits inside its tile');
+  ok(await ph.evaluate(() => [...document.querySelectorAll('.mb-card b')].every(b => b.scrollWidth <= b.clientWidth + 1)), 'phone: every amount fits inside its tile');
+  await shot(ph, 'sales-dashboard-phone.png');
+  await ph.click('#mb-more'); await ph.waitForSelector('.mb-side [data-go="payin"]', { state: 'visible' }); await ph.click('.mb-side [data-go="payin"]');
+  await ph.waitForSelector('#tab-money h1'); ok(/Payment In/.test(await ph.textContent('#tab-money h1')) && !(await ph.evaluate(() => document.body.classList.contains('mb-open'))), 'phone: ☰ Menu opens the full menu; Payment In opens and the menu closes');
+  ok(await ph.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'phone: the list page is not wider than the screen');
+  await ph.click('.mb-bottom [data-go="home"]'); await ph.waitForSelector('#h-collect');
   await ph.click('#tab-home [data-new="quotation"]'); await ph.waitForSelector('#de-party');
   ok(await ph.evaluate(() => document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth + 1), 'phone: the quotation editor fits the screen');
   await sleep(600); await shot(ph, 'sales-editor-phone.png');

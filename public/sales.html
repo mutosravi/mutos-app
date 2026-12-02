@@ -69,6 +69,119 @@
 .warnbox { background: var(--honey); border-radius: 14px; padding: 9px 12px; font-size: 13px; margin: 8px 0; }
 @media (max-width: 520px) { .hdr .badge-w { display: none; } }
 .code { font: 600 11px var(--font-body); background: var(--sand); border-radius: 6px; padding: 2px 6px; margin-right: 6px; }
+/* myBillBook-style layout (2 Dec 2026): left menu, list pages as tables, summary cards */
+body.mbb { background: #f5f1ee; }
+body.mbb .wrap { max-width: none; }
+.mb-shell { display: flex; min-height: 100vh; }
+.mb-side { position: sticky; top: 0; height: 100vh; width: 240px; flex: 0 0 240px; background: #231a1d; color: #eadfe2; display: flex; flex-direction: column; z-index: 36; }
+.mb-brand { display: flex; gap: 10px; align-items: center; padding: max(14px, env(safe-area-inset-top)) 14px 10px; }
+.mb-logo { width: 36px; height: 36px; border-radius: 50%; background: var(--rose); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 15px; flex: 0 0 auto; }
+.mb-brand b { display: block; font-size: 14px; color: #fff; }
+.mb-brand span#who { display: block; font-size: 10.5px; color: #b6a5aa; overflow-wrap: anywhere; }
+.mb-create { margin: 2px 12px 8px; border: 0; border-radius: 8px; background: var(--blush); color: #231a1d; font: 700 13px var(--font-body); min-height: 38px; cursor: pointer; }
+.mb-side .bnav { position: static; display: block; flex: 1; overflow-y: auto; background: none; box-shadow: none; border-radius: 0; padding: 0 8px 10px; margin: 0; }
+.mb-sec { font-size: 10px; font-weight: 700; letter-spacing: .1em; color: #92808a; text-transform: uppercase; padding: 12px 10px 4px; }
+.mb-grp { display: flex; align-items: center; gap: 10px; padding: 8px 10px 2px; font-size: 13px; color: #eadfe2; font-weight: 600; }
+.mb-grp svg, .mb-foot svg, .mb-side .bnav .tab svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.mb-side .bnav .tab { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 8px; color: #eadfe2; font: 500 13px var(--font-body); background: none; box-shadow: none; text-align: left; }
+.mb-side .bnav .tab:hover { background: rgba(255,255,255,.06); }
+.mb-side .bnav .tab.on { background: #4b3439; color: #fff; font-weight: 700; }
+.mb-side .bnav .tab.sub { padding-left: 37px; font-size: 12.5px; min-height: 32px; color: #d7c9cd; }
+.mb-side .bnav .tab.sub.on { color: #fff; }
+.mb-foot { border-top: 1px solid rgba(255,255,255,.08); padding: 8px 8px max(8px, env(safe-area-inset-bottom)); display: grid; gap: 2px; }
+.mb-foot button, .mb-foot a { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: #d7c9cd; font: 500 12.5px var(--font-body); cursor: pointer; text-decoration: none; text-align: left; }
+.mb-foot button:hover, .mb-foot a:hover { background: rgba(255,255,255,.06); }
+.mb-main { flex: 1; min-width: 0; padding: 0 24px 40px; }
+body.mbb header.mb-top { margin: 0 -24px 6px; padding: 8px 24px; background: #fff; border-bottom: 1px solid var(--line); box-shadow: none; }
+.mb-toptitle { font-weight: 700; font-size: 14px; flex: 1; }
+.mb-menu { display: none; border: 0; background: none; font-size: 22px; line-height: 1; padding: 4px 8px; cursor: pointer; color: var(--ink); }
+.mb-scrim, .mb-bottom { display: none; }
+.mb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 14px 0 10px; }
+.mb-head h1 { margin: 0; font-size: 20px; font-weight: 700; }
+.mb-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.mb-btn { border: 0; border-radius: 8px; background: var(--rose); color: #fff; font: 700 13px var(--font-body); min-height: 38px; padding: 0 14px; cursor: pointer; }
+.mb-btn.light { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+.mb-h2 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 14px 0 8px; }
+.mb-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.mb-card { text-align: left; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 12px 14px; font: inherit; color: var(--ink); min-width: 0; container-type: inline-size; }
+button.mb-card { cursor: pointer; } button.mb-card:hover { border-color: rgba(42,30,34,.3); }
+.mb-card span { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.mb-card b { display: block; font-size: clamp(16px, 13cqi, 22px); font-weight: 800; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-card em { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.mb-card.good { background: #eef6f2; border-color: #cfe3d9; } .mb-card.good span { color: #2c6a55; }
+.mb-card.bad { background: #fcf0ed; border-color: #f0d3cb; } .mb-card.bad span { color: #9a3e2a; }
+.mb-card.neutral { background: #f6f1f8; border-color: #e4d8ea; } .mb-card.neutral span { color: #6a4b78; }
+.mb-seg { display: inline-flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; margin-bottom: 10px; }
+.mb-seg button { border: 0; border-right: 1px solid var(--line); background: none; padding: 8px 14px; font: 600 12.5px var(--font-body); color: var(--muted); cursor: pointer; }
+.mb-seg button:last-child { border-right: 0; }
+.mb-seg button.on { background: #231a1d; color: #fff; }
+.mb-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; }
+.mb-filters .in { width: auto; min-height: 38px; padding: 6px 10px; border-radius: 8px; }
+.mb-filters input[type=search] { flex: 1; min-width: 200px; }
+.mt-wrap { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.mt { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mt th { background: #faf6f3; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line); font-weight: 700; white-space: nowrap; }
+.mt td { padding: 10px 12px; border-bottom: 1px solid #f1e9e3; vertical-align: middle; }
+.mt tbody tr:last-child td { border-bottom: 0; }
+.mt tbody tr { cursor: pointer; } .mt tbody tr:hover { background: #fdf8f5; }
+.mt tr.off { opacity: .55; }
+.mt .n { text-align: right; white-space: nowrap; }
+.mt .c-ph { display: none; }
+.mt .c-main b { font-weight: 700; }
+.mt .meta { margin: 2px 0 0; font-size: 11.5px; }
+.mb-empty { margin-top: 4px; }
+.mb-dash { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+.mb-col { display: grid; gap: 14px; min-width: 0; }
+.mb-panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.mb-panel .mt-wrap { border: 0; border-radius: 0; margin: 0 -14px; }
+.mb-ph { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.mb-ph h2 { font-size: 14px; margin: 0; }
+.mb-more { display: block; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; color: var(--rose); font: 600 12.5px var(--font-body); padding: 10px 0 0; cursor: pointer; }
+.mb-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mb-quick button { border: 1px solid var(--line); background: #fdfaf8; border-radius: 8px; min-height: 40px; font: 600 12.5px var(--font-body); color: var(--ink); cursor: pointer; text-align: left; padding: 0 10px; }
+.mb-quick button:hover { border-color: var(--rose); }
+.mb-accs { display: grid; gap: 4px; }
+.mb-accs button { display: flex; justify-content: space-between; gap: 8px; border: 0; background: none; border-bottom: 1px solid #f1e9e3; padding: 8px 0; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; text-align: left; }
+.mb-accs button:last-child { border-bottom: 0; }
+.mb-kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; font-size: 13px; }
+.mb-links { display: flex; gap: 6px; flex-wrap: wrap; }
+.mb-links button { border: 1px solid var(--line); background: none; border-radius: 8px; padding: 6px 10px; font: 600 12px var(--font-body); cursor: pointer; color: var(--ink); }
+.mb-bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 120px; align-items: end; }
+.mb-bar { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+.mb-bar i { display: block; width: 100%; max-width: 34px; background: linear-gradient(var(--rose), #c98a99); border-radius: 4px 4px 0 0; }
+.mb-bar span { font-size: 10.5px; color: var(--muted); }
+body.mbb .bank button em { display: block; font-style: normal; font-size: 11px; color: var(--muted); margin-top: 2px; }
+body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-shadow: none; }
+@media (max-width: 1100px) { .mb-dash { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 899px) {
+  .mb-side { position: fixed; left: 0; top: 0; bottom: 0; height: auto; width: 270px; transform: translateX(-105%); transition: transform .2s; }
+  body.mb-open .mb-side { z-index: 45; transform: none; box-shadow: 10px 0 30px rgba(0,0,0,.25); }
+  body.mb-open .mb-scrim { display: block; position: fixed; inset: 0; background: rgba(35,26,29,.45); z-index: 44; }
+  .mb-menu { display: inline-block; }
+  .mb-main { padding: 0 14px 96px; }
+  body.mbb header.mb-top { margin: 0 -14px 6px; padding-left: 10px; padding-right: 10px; }
+  .mb-bottom { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: #fff; border-top: 1px solid var(--line); padding: 6px 4px max(10px, env(safe-area-inset-bottom)); }
+  .mb-bottom button { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: none; font: 500 10.5px var(--font-body); color: var(--muted); min-height: 46px; cursor: pointer; }
+  .mb-bottom button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .mb-bottom button.on { color: var(--rose); font-weight: 700; }
+}
+@media (max-width: 759px) {
+  .mb-head h1 { font-size: 18px; }
+  .mb-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mb-card:first-child:nth-last-child(3) { grid-column: 1 / -1; }
+  .mb-filters input[type=search] { min-width: 0; width: 100%; flex-basis: 100%; }
+  .mt thead { display: none; }
+  .mt, .mt tbody { display: block; }
+  .mt tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 10px 12px; border-bottom: 1px solid #f1e9e3; }
+  .mt tbody tr:last-child { border-bottom: 0; }
+  .mt td { display: none; padding: 0; border: 0; }
+  .mt td.c-main { display: block; grid-column: 1; grid-row: 1; min-width: 0; overflow-wrap: anywhere; }
+  .mt td.c-amt { display: block; grid-column: 2; grid-row: 1; }
+  .mt td.c-ph { display: block; grid-column: 1; grid-row: 2; font-size: 11.5px; color: var(--muted); }
+  .mt td.c-st { display: block; grid-column: 2; grid-row: 2; text-align: right; }
+  .mb-seg { display: flex; overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
+  .mb-seg button { white-space: nowrap; }
+}
 </style>
 <script src="/config.js"></script>
 <script src="/app-core.js"></script><script src="/nav.js"></script>
@@ -76,30 +189,60 @@
 <script src="/work-core.js"></script>
 <script src="/sales-core.js"></script>
 </head>
-<body class="money">
-<main class="wrap wide">
-  <header class="hdr topbar">
-    <span class="logo" role="img" aria-label="Muto's"><b aria-hidden="true">Muto's</b></span>
-    <div class="hdr-acts"><span class="badge-w" style="background:var(--surface);box-shadow:var(--shadow)">Sales desk</span><a class="btn small" href="/board.html">Home</a><button type="button" class="roundbtn" id="set" aria-label="Sales settings" title="Settings"></button><button type="button" class="roundbtn" id="out" aria-label="Sign out" title="Sign out"></button></div>
-  </header>
-  <nav class="bnav" role="tablist" aria-label="Sales">
-    <button type="button" role="tab" class="tab on" data-tab="home"><span data-ic="home"></span>Home</button>
-    <button type="button" role="tab" class="tab" data-tab="leads"><span data-ic="crew"></span>Leads</button>
-    <button type="button" role="tab" class="tab" data-tab="bills"><span data-ic="list"></span>Bills</button>
-    <button type="button" role="tab" class="tab" data-tab="parties"><span data-ic="crew"></span>Parties</button>
-    <button type="button" role="tab" class="tab" data-tab="money"><span data-ic="money"></span>Money</button>
-    <button type="button" role="tab" class="tab" data-tab="gst"><span data-ic="rupee"></span>GST</button>
-  </nav>
-  <p class="sub" id="who" style="margin-top:6px"></p>
-  <section id="tab-home"></section>
-  <section id="tab-leads" hidden></section>
-  <section id="tab-bills" hidden></section>
-  <section id="tab-parties" hidden></section>
-  <section id="tab-money" hidden></section>
-  <section id="tab-gst" hidden></section>
+<body class="money mbb">
+<div class="mb-shell">
+  <aside class="mb-side" aria-label="Sales menu">
+    <div class="mb-brand"><span class="mb-logo" aria-hidden="true">M</span><div><b>Muto's Films</b><span id="who"></span></div></div>
+    <button type="button" class="mb-create" id="mb-create">＋ Create Sales Invoice</button>
+    <nav class="bnav" role="tablist" aria-label="Sales">
+      <div class="mb-sec">General</div>
+      <button type="button" class="tab" data-tab="home" data-go="home"><span data-ic="home"></span>Dashboard</button>
+      <button type="button" class="tab" data-tab="leads" data-go="leads"><span data-ic="phone"></span>Leads</button>
+      <button type="button" class="tab" data-tab="parties" data-go="parties"><span data-ic="crew"></span>Parties</button>
+      <button type="button" class="tab" data-tab="items" data-go="items"><span data-ic="box"></span>Items</button>
+      <div class="mb-grp"><span data-ic="rupee"></span>Sales</div>
+      <button type="button" class="tab sub" data-tab="bills" data-go="quotation">Quotation / Estimate</button>
+      <button type="button" class="tab sub" data-tab="bills" data-go="invoices">Sales Invoices</button>
+      <button type="button" class="tab sub" data-tab="bills" data-go="gstinv">GST Invoices</button>
+      <button type="button" class="tab sub" data-tab="money" data-go="payin">Payment In</button>
+      <div class="mb-grp"><span data-ic="bag"></span>Purchases</div>
+      <button type="button" class="tab sub" data-tab="bills" data-go="purchase">Purchase Invoices</button>
+      <button type="button" class="tab sub" data-tab="money" data-go="payout">Payment Out</button>
+      <div class="mb-grp"><span data-ic="bars"></span>Reports</div>
+      <button type="button" class="tab sub" data-tab="money" data-go="daybook">Daybook</button>
+      <button type="button" class="tab sub" data-tab="gst" data-go="gst">GST Report</button>
+      <div class="mb-sec">Accounting solutions</div>
+      <button type="button" class="tab" data-tab="bank" data-go="bank"><span data-ic="money"></span>Cash &amp; Bank</button>
+      <button type="button" class="tab" data-tab="money" data-go="expenses"><span data-ic="receive"></span>Expenses</button>
+    </nav>
+    <div class="mb-foot"><button type="button" id="mb-log"><span data-ic="log"></span>Activity</button><button type="button" id="mb-set2"><span data-ic="settings"></span>Settings</button><a href="/board.html"><span data-ic="board"></span>Studio Home</a></div>
+  </aside>
+  <div class="mb-scrim" id="mb-scrim"></div>
+  <main class="mb-main">
+    <header class="hdr topbar mb-top">
+      <button type="button" class="mb-menu" id="mb-menu" aria-label="Menu">☰</button>
+      <span class="mb-toptitle">Sales desk</span>
+      <div class="hdr-acts"><button type="button" class="roundbtn" id="set" aria-label="Sales settings" title="Settings"></button><button type="button" class="roundbtn" id="out" aria-label="Sign out" title="Sign out"></button></div>
+    </header>
+    <section id="tab-home"></section>
+    <section id="tab-leads" hidden></section>
+    <section id="tab-bills" hidden></section>
+    <section id="tab-parties" hidden></section>
+    <section id="tab-money" hidden></section>
+    <section id="tab-gst" hidden></section>
+    <section id="tab-bank" hidden></section>
+    <section id="tab-items" hidden></section>
+  </main>
+</div>
+<nav class="mb-bottom" aria-label="Sales">
+  <button type="button" data-go="home"><span data-ic="home"></span>Dashboard</button>
+  <button type="button" data-go="parties"><span data-ic="crew"></span>Parties</button>
+  <button type="button" data-go="invoices"><span data-ic="rupee"></span>Sales</button>
+  <button type="button" data-go="bank"><span data-ic="money"></span>Cash &amp; Bank</button>
+  <button type="button" id="mb-more"><span data-ic="grid"></span>Menu</button>
+</nav>
   <datalist id="dl-items"></datalist><datalist id="dl-parties"></datalist><datalist id="dl-cats"></datalist><datalist id="dl-clients"></datalist><datalist id="dl-states"></datalist><datalist id="dl-fns"><option value="Haldi"><option value="Mehndi"><option value="Sangeet"><option value="Engagement"><option value="Roka"><option value="Cocktail"><option value="Wedding"><option value="Reception"><option value="Pre-wedding shoot"><option value="Birthday"><option value="Anniversary"></datalist>
-  <div class="toast" id="toast" hidden></div>
-</main>
+<div class="toast" id="toast" hidden></div>
 <script>
 (async function () {
   const $ = id => document.getElementById(id), S = window.MutosSales, W = window.MutosWork, esc = S.esc, inr = S.inr, r2 = S.r2;
@@ -218,10 +361,76 @@
     root.querySelectorAll('[data-new]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.new; if (['quotation', 'invoice', 'gst_invoice', 'purchase'].includes(k)) editDoc(k); else if (k === 'party') editParty(); else if (k === 'account') editBank(); else payForm(k); }));
   }
 
-  // ---------- Home ----------
+  // ---------- myBillBook-style pages (2 Dec 2026, Ravi: "Create sales desk in a style copied to mybillbook. It would make easier
+  // for my team to work on"): a left menu with the same sections and names, list pages as tables (Date · Number · Party Name ·
+  // Due In · Amount · Status) with summary cards on top, a period filter, and the dashboard's To Collect / To Pay / Cash + Bank ----------
+  const PERIODS = [['all', 'All time'], ['today', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month'], ['lastmonth', 'Last month'], ['365', 'Last 365 days'], ['fy', 'This financial year']];
+  const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  function periodRange(p) {
+    const m = today.slice(0, 7), y = Number(today.slice(0, 4)), mo = Number(today.slice(5, 7));
+    if (p === 'today') return [today, today];
+    if (p === '7') return [addDays(today, -6), today];
+    if (p === '30') return [addDays(today, -29), today];
+    if (p === '365') return [addDays(today, -364), today];
+    if (p === 'month') return [m + '-01', today];
+    if (p === 'lastmonth') { const ly = mo === 1 ? y - 1 : y, lm = mo === 1 ? 12 : mo - 1, s = ly + '-' + String(lm).padStart(2, '0'); return [s + '-01', s + '-31']; }
+    if (p === 'fy') { const fy = mo >= 4 ? y : y - 1; return [fy + '-04-01', (fy + 1) + '-03-31']; }
+    return ['', '9999'];
+  }
+  const inPeriod = (p, d) => { const [a, b] = periodRange(p); return String(d || '') >= a && String(d || '') <= b; };
+  const periodSel = (id, v) => '<select class="in" id="' + id + '" aria-label="Period">' + PERIODS.map(([k, t]) => '<option value="' + k + '"' + (v === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>';
+  const head = (title, acts) => '<div class="mb-head"><h1>' + esc(title) + '</h1><div class="mb-acts">' + (acts || '') + '</div></div>';
+  const card = (cls, label, amt, id, extra) => '<' + (id ? 'button type="button" id="' + id + '"' : 'div') + ' class="mb-card ' + cls + '"><span>' + label + '</span><b>' + amt + '</b>' + (extra ? '<em>' + extra + '</em>' : '') + '</' + (id ? 'button' : 'div') + '>';
+  const daysTo = d => Math.round((new Date(d + 'T00:00:00Z') - new Date(today + 'T00:00:00Z')) / 864e5);
+  const nB = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  function dueIn(d) {
+    if (d.status === 'cancelled') return '–';
+    if (d.kind === 'quotation') return d.due_date ? (d.due_date < today && d.status === 'open' && !d.booked_at ? '<span class="minus">Expired</span>' : esc(S.day(d.due_date))) : '–';
+    if (bal(d) <= 0 || !d.due_date) return '–';
+    const n = daysTo(d.due_date);
+    return n < 0 ? '<span class="minus">Overdue by ' + (-n) + ' day' + (n === -1 ? '' : 's') + '</span>' : n === 0 ? 'Today' : n + ' day' + (n === 1 ? '' : 's');
+  }
+  function docTable(list, emptyText) {
+    if (!list.length) return '<div class="empty mb-empty">' + (emptyText || 'Nothing here.') + '</div>';
+    const q = list.every(d => d.kind === 'quotation');
+    return '<div class="mt-wrap"><table class="mt"><thead><tr><th>Date</th><th>' + (q ? 'Quotation No.' : 'Number') + '</th><th>Party Name</th><th>' + (q ? 'Valid till' : 'Due In') + '</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>' +
+      list.map(d => { const p = partyOf(d.party), part = (isBill(d) || d.kind === 'purchase') && live(d) && bal(d) > 0 && d.paid > 0;
+        return '<tr data-doc="' + d.id + '"><td class="c-date">' + esc(S.day(d.doc_date)) + '</td><td class="c-no">' + esc(d.number) + '</td>' +
+          '<td class="c-main"><b>' + esc(p.name) + '</b>' + (d.title && d.title !== p.name ? '<div class="meta">' + esc(d.title) + '</div>' : '') + '</td>' +
+          '<td class="c-due">' + dueIn(d) + '</td><td class="n c-amt"><b>' + inr(d.total) + '</b>' + (part ? '<div class="meta">' + inr(bal(d)) + ' due</div>' : '') + '</td>' +
+          '<td class="c-st">' + pill(d) + '</td><td class="c-ph">' + esc(S.KIND[d.kind]) + ' ' + esc(d.number) + ' · ' + esc(S.day(d.doc_date)) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+  function txnTable(list, emptyText) {
+    if (!list.length) return '<div class="empty mb-empty">' + (emptyText || 'Nothing recorded.') + '</div>';
+    return '<div class="mt-wrap"><table class="mt"><thead><tr><th>Date</th><th>Type</th><th>Txn No.</th><th>Party / For</th><th>Account</th><th class="n">Amount</th></tr></thead><tbody>' +
+      list.map(t => { const s = txnSign(t);
+        return '<tr data-txn="' + t.id + '"' + (t.status !== 'ok' ? ' class="off"' : '') + '><td class="c-date">' + esc(S.day(t.txn_date)) + '</td><td class="c-type">' + esc(S.TXN[t.kind]) + '</td><td class="c-no">' + esc(t.number) + '</td>' +
+          '<td class="c-main"><b>' + esc(txnWho(t) || S.TXN[t.kind]) + '</b>' + (t.status !== 'ok' ? ' <span class="pill mute">Cancelled</span>' : '') + (t.note && t.note !== 'From myBillBook' ? '<div class="meta">' + esc(t.note) + '</div>' : '') + '</td>' +
+          '<td class="c-acc">' + esc(bankOf(t.account).name) + (t.mode ? '<div class="meta">' + esc(t.mode) + (t.ref ? ' · ' + esc(t.ref) : '') + '</div>' : '') + '</td>' +
+          '<td class="n c-amt ' + (s > 0 ? 'plus' : s < 0 ? 'minus' : '') + '"><b>' + (s > 0 ? '+' : s < 0 ? '−' : '') + inr(t.amount, true) + '</b></td>' +
+          '<td class="c-ph">' + esc(S.TXN[t.kind]) + ' ' + esc(t.number) + ' · ' + esc(S.day(t.txn_date)) + ' · ' + esc(bankOf(t.account).name) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+  // the Dashboard's "Latest Transactions": bills, quotations and money together, newest first
+  function latestTable(n) {
+    const rows = docs.map(d => ({ date: d.doc_date, at: d.created_at || '', type: S.KIND[d.kind], no: d.number, who: partyOf(d.party).name, amt: inr(d.total), attr: 'data-doc="' + d.id + '"' }))
+      .concat(txns.map(t => ({ date: t.txn_date, at: t.created_at || '', type: S.TXN[t.kind], no: t.number, who: txnWho(t), amt: inr(t.amount, true), attr: 'data-txn="' + t.id + '"' })))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at.localeCompare(a.at)).slice(0, n);
+    if (!rows.length) return '<div class="empty mb-empty">Nothing recorded yet.</div>';
+    return '<div class="mt-wrap"><table class="mt"><thead><tr><th>Date</th><th>Type</th><th>Txn No.</th><th>Party Name</th><th class="n">Amount</th></tr></thead><tbody>' +
+      rows.map(r => '<tr ' + r.attr + '><td class="c-date">' + esc(S.day(r.date)) + '</td><td class="c-type">' + esc(r.type) + '</td><td class="c-no">' + esc(r.no) + '</td><td class="c-main"><b>' + esc(r.who) + '</b></td><td class="n c-amt"><b>' + r.amt + '</b></td><td class="c-ph">' + esc(r.type) + ' ' + esc(r.no) + ' · ' + esc(S.day(r.date)) + '</td></tr>').join('') + '</tbody></table></div>';
+  }
+  function salesChart() {
+    const ds = []; for (let i = 6; i >= 0; i--) ds.push(addDays(today, -i));
+    const v = ds.map(d => docs.filter(x => isBill(x) && live(x) && x.doc_date === d).reduce((a, x) => a + Number(x.total), 0));
+    const mx = Math.max(1, ...v), tot = v.reduce((a, b) => a + b, 0);
+    return '<div class="mb-panel"><div class="mb-ph"><h2>Sales Report</h2><span class="meta">last 7 days · ' + inr(tot) + ' · ' + docs.filter(x => isBill(x) && live(x) && x.doc_date >= ds[0]).length + ' bill' + (docs.filter(x => isBill(x) && live(x) && x.doc_date >= ds[0]).length === 1 ? '' : 's') + '</span></div>' +
+      '<div class="mb-bars">' + v.map((x, i) => '<div class="mb-bar" title="' + esc(S.day(ds[i])) + ': ' + esc(inr(x)) + '"><i style="height:' + Math.max(2, Math.round(x / mx * 100)) + '%"></i><span>' + esc(new Date(ds[i] + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' })) + '</span></div>').join('') + '</div></div>';
+  }
+
+  // ---------- Dashboard ----------
   function renderHome() {
     const pb = parties.map(p => partyBal(p)), collect = pb.filter(x => x > 0).reduce((a, b) => a + b, 0), pay = -pb.filter(x => x < 0).reduce((a, b) => a + b, 0);
-    const cash = banks.filter(b => b.active).reduce((a, b) => a + bankBal(b), 0);
+    const act = banks.filter(b => b.active), cash = act.reduce((a, b) => a + bankBal(b), 0);
     const openQ = docs.filter(d => d.kind === 'quotation' && d.status === 'open' && !d.booked_at && !(d.due_date && d.due_date < today));
     const toFix = toConfirm();
     const unpaid = docs.filter(d => isBill(d) && live(d) && bal(d) > 0).sort((a, b) => (a.due_date || a.doc_date).localeCompare(b.due_date || b.doc_date));
@@ -229,57 +438,70 @@
     const mSales = docs.filter(d => isBill(d) && live(d) && d.doc_date >= monthStart).reduce((a, d) => a + Number(d.total), 0);
     const mIn = txns.filter(t => t.kind === 'in' && t.status === 'ok' && t.txn_date >= monthStart).reduce((a, t) => a + Number(t.amount), 0);
     const mOut = txns.filter(t => (t.kind === 'out' || t.kind === 'expense') && t.status === 'ok' && t.txn_date >= monthStart).reduce((a, t) => a + Number(t.amount), 0);
-    $('tab-home').innerHTML = '<div class="statgrid" style="margin-top:12px">' +
-      '<button type="button" class="stat big blush" id="h-collect"><b>' + inr(collect) + '</b><span>to collect</span></button>' +
-      '<button type="button" class="stat big peach" id="h-pay"><b>' + inr(pay) + '</b><span>to pay</span></button>' +
-      '<button type="button" class="stat big honey" id="h-cash"><b>' + inr(cash) + '</b><span>cash + bank</span></button></div>' +
-      '<div class="qbtns"><button type="button" class="pillbtn" data-new="quotation">＋ Quotation</button><button type="button" class="pillbtn" data-new="invoice">＋ Bill</button>' +
-      '<button type="button" class="pillbtn light" id="h-newlead">＋ Enquiry</button><button type="button" class="pillbtn light" data-new="in">＋ Payment in</button><button type="button" class="pillbtn light" data-new="expense">＋ Expense</button></div>' +
-      '<div class="sechead"><h2>Accounts</h2><button type="button" class="x" data-new="account">＋ Add account</button></div>' +
-      (banks.filter(b => b.active).length ? '<div class="bank">' + banks.filter(b => b.active).map(b => '<button type="button" data-bank="' + b.id + '"><span>' + esc(b.name) + '</span><b>' + inr(bankBal(b), true) + '</b></button>').join('') + '</div>'
-        : '<div class="empty" style="margin-top:8px">Add your bank accounts and cash with today\'s balance. Every payment recorded here then moves them.</div>') +
-      '<p class="meta" style="margin-top:10px">This month: bills ' + inr(mSales) + ' · received ' + inr(mIn) + ' · paid out ' + inr(mOut) + '</p>' +
-      (leadsOk && leads.some(needsYou) ? '<div class="sechead"><h2>Enquiries to follow up</h2><button type="button" class="x" id="h-leads">All leads</button></div><div class="lst" id="h-leadlist">' + leads.filter(needsYou).sort((x, y) => (x.next_follow || '').localeCompare(y.next_follow || '')).slice(0, 5).map(leadRow).join('') + '</div>' : '') +
-      '<div class="sechead"><h2>Bills to collect</h2><button type="button" class="x" id="h-allbills">All bills</button></div>' +
-      (unpaid.length ? '<div class="lst">' + unpaid.slice(0, 6).map(docRow).join('') + '</div>' : '<p class="meta">Nothing due.</p>') +
-      (toFix.length ? '<div class="sechead"><h2>Dates to confirm</h2></div><p class="meta">Booked functions with no date yet: not on the board until the date is fixed.</p><div class="lst">' + toFix.slice(0, 8).map(x => '<button type="button" class="lrow" data-doc="' + x.d.id + '" data-tbcrow><span class="nm">' + esc(x.d.title || partyOf(x.d.party).name) + ' · ' + esc(x.l.event) + '</span><span class="amt"><span class="pill wait">date?</span></span><span class="meta">' + esc(S.KIND.quotation) + ' ' + esc(x.d.number) + '</span><span></span></button>').join('') + '</div>' : '') +
-      '<div class="sechead"><h2>Open quotations</h2><button type="button" class="x" id="h-allq">All quotations</button></div>' +
-      (openQ.length ? '<div class="lst">' + openQ.slice(0, 5).map(docRow).join('') + '</div>' : '<p class="meta">None open.</p>') +
-      '<div class="sechead"><h2>Latest money</h2><button type="button" class="x" id="h-allm">All</button></div>' +
-      (txns.length ? '<div class="lst">' + txns.slice(0, 8).map(txnRow).join('') + '</div>' : '<p class="meta">Nothing recorded yet.</p>') +
-      '<div class="tools" style="margin-top:18px"><button type="button" class="pillbtn light" id="h-items">Price list (' + items.filter(i => i.active).length + ')</button><button type="button" class="pillbtn light" id="h-log">Activity</button><button type="button" class="pillbtn light" id="h-set">Settings</button></div>';
+    $('tab-home').innerHTML = head('Dashboard', '<button type="button" class="mb-btn" data-new="invoice">＋ Create Sales Invoice</button>') +
+      '<h2 class="mb-h2">Business Overview</h2><div class="mb-cards">' +
+      card('good', '↙ To Collect', inr(collect), 'h-collect') + card('bad', '↗ To Pay', inr(pay), 'h-pay') + card('neutral', '🏦 Total Cash + Bank Balance', inr(cash, true), 'h-cash') + '</div>' +
+      '<div class="mb-dash"><div class="mb-col">' +
+      '<div class="mb-panel"><div class="mb-ph"><h2>Latest Transactions</h2></div>' + latestTable(8) + '<button type="button" class="mb-more" id="h-allm">See All Transactions</button></div>' +
+      salesChart() +
+      '<div class="mb-panel"><div class="mb-ph"><h2>Bills to collect</h2><button type="button" class="x" id="h-allbills">All bills</button></div>' + docTable(unpaid.slice(0, 6), 'Nothing due.') + '</div>' +
+      '<div class="mb-panel"><div class="mb-ph"><h2>Open quotations</h2><button type="button" class="x" id="h-allq">All quotations</button></div>' + docTable(openQ.slice(0, 5), 'None open.') + '</div>' +
+      '</div><div class="mb-col side">' +
+      '<div class="mb-panel"><div class="mb-ph"><h2>Create</h2></div><div class="mb-quick">' +
+        '<button type="button" data-new="invoice">🧾 Sales Invoice</button><button type="button" data-new="quotation">📝 Quotation</button>' +
+        '<button type="button" data-new="in">↙ Payment In</button><button type="button" data-new="expense">💸 Expense</button>' +
+        '<button type="button" data-new="purchase">🛒 Purchase</button><button type="button" id="h-newlead">📞 Enquiry</button></div></div>' +
+      '<div class="mb-panel"><div class="mb-ph"><h2>Cash &amp; Bank</h2><button type="button" class="x" data-new="account">＋ Add account</button></div>' +
+        (act.length ? '<div class="mb-accs">' + act.map(b => '<button type="button" data-bank="' + b.id + '"><span>' + (b.kind === 'cash' ? '💵 ' : '🏦 ') + esc(b.name) + '</span><b>' + inr(bankBal(b), true) + '</b></button>').join('') + '</div>'
+          : '<div class="empty mb-empty">Add your bank accounts and cash with today\'s balance. Every payment recorded here then moves them.</div>') + '</div>' +
+      '<div class="mb-panel"><div class="mb-ph"><h2>This month</h2></div><div class="mb-kv"><span>Sales</span><b>' + inr(mSales) + '</b><span>Received</span><b class="plus">' + inr(mIn) + '</b><span>Paid out</span><b class="minus">' + inr(mOut) + '</b></div></div>' +
+      (leadsOk && leads.some(needsYou) ? '<div class="mb-panel"><div class="mb-ph"><h2>Enquiries to follow up</h2><button type="button" class="x" id="h-leads">All leads</button></div><div class="lst" id="h-leadlist">' + leads.filter(needsYou).sort((x, y) => (x.next_follow || '').localeCompare(y.next_follow || '')).slice(0, 5).map(leadRow).join('') + '</div></div>' : '') +
+      (toFix.length ? '<div class="mb-panel"><div class="mb-ph"><h2>Dates to confirm</h2></div><p class="meta" style="margin:0 0 6px">Booked functions with no date yet: not on the board until the date is fixed.</p><div class="lst">' + toFix.slice(0, 8).map(x => '<button type="button" class="lrow" data-doc="' + x.d.id + '" data-tbcrow><span class="nm">' + esc(x.d.title || partyOf(x.d.party).name) + ' · ' + esc(x.l.event) + '</span><span class="amt"><span class="pill wait">date?</span></span><span class="meta">' + esc(S.KIND.quotation) + ' ' + esc(x.d.number) + '</span><span></span></button>').join('') + '</div></div>' : '') +
+      '<div class="mb-panel mb-links"><button type="button" id="h-items">Items (' + items.filter(i => i.active).length + ')</button><button type="button" id="h-log">Activity</button><button type="button" id="h-set">Settings</button></div>' +
+      '</div></div>';
     wire($('tab-home'));
     $('h-collect').addEventListener('click', () => { pf.view = 'collect'; showTab('parties'); });
     $('h-pay').addEventListener('click', () => { pf.view = 'pay'; showTab('parties'); });
-    $('h-cash').addEventListener('click', () => showTab('money'));
+    $('h-cash').addEventListener('click', () => showTab('bank'));
     if ($('h-newlead')) $('h-newlead').addEventListener('click', () => { if (leadsOk) editLead(); else showTab('leads'); });
     if ($('h-leads')) $('h-leads').addEventListener('click', () => { lf.view = 'today'; showTab('leads'); });
     $('h-allbills').addEventListener('click', () => { bf.kind = 'bills'; bf.view = 'due'; showTab('bills'); });
     $('h-allq').addEventListener('click', () => { bf.kind = 'quotation'; bf.view = 'open'; showTab('bills'); });
-    $('h-allm').addEventListener('click', () => showTab('money'));
-    $('h-items').addEventListener('click', itemsSheet); $('h-log').addEventListener('click', logSheet); $('h-set').addEventListener('click', settingsSheet);
+    $('h-allm').addEventListener('click', () => { mf.kind = 'all'; showTab('money'); });
+    $('h-items').addEventListener('click', () => showTab('items')); $('h-log').addEventListener('click', logSheet); $('h-set').addEventListener('click', settingsSheet);
   }
 
-  // ---------- Bills (quotations, bills, GST invoices, purchases) ----------
-  const bf = { kind: 'bills', view: 'all', q: '' };
+  // ---------- Sales Invoices, Quotation / Estimate, GST Invoices, Purchase Invoices ----------
+  const bf = { kind: 'bills', view: 'all', q: '', per: 'all' };
   const KINDS = [['quotation', 'Quotations'], ['bills', 'Bills'], ['gst_invoice', 'GST invoices'], ['purchase', 'Purchases']];
+  const BTITLE = { quotation: 'Quotation / Estimate', bills: 'Sales Invoices', gst_invoice: 'GST Invoices', purchase: 'Purchase Invoices' };
+  const BNEW = { quotation: '＋ Create Quotation', bills: '＋ Create Sales Invoice', gst_invoice: '＋ Create GST Invoice', purchase: '＋ Create Purchase Invoice' };
   function renderBills() {
     const ofKind = d => bf.kind === 'bills' ? d.kind === 'invoice' : d.kind === bf.kind;
-    const views = bf.kind === 'quotation' ? [['open', 'Open'], ['booked', 'Booked'], ['lost', 'Lost'], ['all', 'All']] : [['due', 'To collect'], ['paid', 'Paid'], ['all', 'All']];
+    const views = bf.kind === 'quotation' ? [['open', 'Open'], ['booked', 'Booked'], ['lost', 'Lost'], ['all', 'All']] : [['all', 'All'], ['due', 'Unpaid'], ['paid', 'Paid']];
     if (!views.some(v => v[0] === bf.view)) bf.view = 'all';
     const inView = d => ({ open: d.status === 'open' && !d.booked_at, booked: live(d) && (!!d.booked_at || d.status === 'converted'), lost: !!d.lost_reason, due: live(d) && bal(d) > 0, paid: live(d) && bal(d) <= 0, all: true })[bf.view];
     const q = bf.q.trim().toLowerCase();
-    const list = docs.filter(d => ofKind(d) && inView(d) && (!q || (partyOf(d.party).name + ' ' + d.number + ' ' + (d.title || '') + ' ' + (partyOf(d.party).phone || '')).toLowerCase().includes(q)));
-    const sum = list.filter(live).reduce((a, d) => a + Number(d.total), 0);
+    const base = docs.filter(d => ofKind(d) && inPeriod(bf.per, d.doc_date) && (!q || (partyOf(d.party).name + ' ' + d.number + ' ' + (d.title || '') + ' ' + (partyOf(d.party).phone || '')).toLowerCase().includes(q)));
+    const list = base.filter(inView), lv = base.filter(live);
+    const sum = a => a.reduce((x, d) => x + Number(d.total), 0);
     const newKind = bf.kind === 'bills' ? 'invoice' : bf.kind;
-    $('tab-bills').innerHTML = '<div class="tools"><div class="chips">' + KINDS.map(([k, t]) => '<button type="button" class="chip-b' + (bf.kind === k ? ' on' : '') + '" data-k="' + k + '">' + t + '</button>').join('') + '</div></div>' +
-      '<div class="tools"><div class="chips">' + views.map(([k, t]) => '<button type="button" class="chip-b' + (bf.view === k ? ' on' : '') + '" data-v="' + k + '">' + t + '</button>').join('') + '</div>' +
-      '<input class="in" id="bq" type="search" placeholder="Search name, number, phone" value="' + esc(bf.q) + '" style="flex:1;min-width:170px">' +
-      '<button type="button" class="pillbtn" data-new="' + newKind + '" style="min-height:40px">＋ New ' + esc(S.KIND[newKind].toLowerCase()) + '</button></div>' +
-      '<p class="meta">' + list.length + ' · ' + inr(sum) + (bf.kind !== 'quotation' ? ' · due ' + inr(list.filter(live).reduce((a, d) => a + Math.max(0, bal(d)), 0)) : '') + '</p>' +
-      '<div id="blist">' + (list.length ? '<div class="lst">' + list.slice(0, 300).map(docRow).join('') + '</div>' + (list.length > 300 ? '<p class="meta">Showing 300 of ' + list.length + '. Search to narrow.</p>' : '') : '<div class="empty" style="margin-top:10px">Nothing here.</div>') + '</div>';
-    $('tab-bills').querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { bf.kind = b.dataset.k; bf.view = bf.kind === 'quotation' ? 'open' : 'all'; renderBills(); }));
+    const cards = bf.kind === 'quotation'
+      ? card('neutral', 'Open quotations', inr(sum(lv.filter(d => d.status === 'open' && !d.booked_at))), null, lv.filter(d => d.status === 'open' && !d.booked_at).length + ' open') +
+        card('good', 'Booked', inr(sum(lv.filter(d => d.booked_at || d.status === 'converted'))), null, lv.filter(d => d.booked_at || d.status === 'converted').length + ' booked') +
+        card('bad', 'Lost', inr(sum(base.filter(d => d.lost_reason))), null, base.filter(d => d.lost_reason).length + ' lost')
+      : card('neutral', bf.kind === 'purchase' ? 'Total Purchases' : 'Total Sales', inr(sum(lv)), null, nB(lv.length, 'bill')) +
+        card('good', 'Paid', inr(lv.reduce((x, d) => x + Number(d.paid), 0))) +
+        card('bad', 'Unpaid', inr(lv.reduce((x, d) => x + Math.max(0, bal(d)), 0)), null, nB(lv.filter(d => bal(d) > 0).length, 'bill'));
+    $('tab-bills').innerHTML = head(BTITLE[bf.kind], '<button type="button" class="mb-btn" data-new="' + newKind + '">' + BNEW[bf.kind] + '</button>') +
+      '<div class="mb-seg">' + KINDS.map(([k, t]) => '<button type="button" class="' + (bf.kind === k ? 'on' : '') + '" data-k="' + k + '">' + t + '</button>').join('') + '</div>' +
+      '<div class="mb-cards">' + cards + '</div>' +
+      '<div class="mb-filters"><input class="in" id="bq" type="search" placeholder="Search by name, number, phone" value="' + esc(bf.q) + '">' + periodSel('bper', bf.per) +
+      '<div class="chips">' + views.map(([k, t]) => '<button type="button" class="chip-b' + (bf.view === k ? ' on' : '') + '" data-v="' + k + '">' + t + '</button>').join('') + '</div></div>' +
+      '<div id="blist">' + docTable(list.slice(0, 400)) + (list.length > 400 ? '<p class="meta">Showing 400 of ' + list.length + '. Search or pick a period to narrow.</p>' : '') + '</div>';
+    $('tab-bills').querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { bf.kind = b.dataset.k; bf.view = bf.kind === 'quotation' ? 'open' : 'all'; showTab('bills'); }));
     $('tab-bills').querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { bf.view = b.dataset.v; renderBills(); }));
+    $('bper').addEventListener('change', e => { bf.per = e.target.value; renderBills(); });
     $('bq').addEventListener('input', e => { bf.q = e.target.value; clearTimeout(renderBills.t); renderBills.t = setTimeout(() => { renderBills(); const i = $('bq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
     wire($('tab-bills'));
   }
@@ -575,15 +797,28 @@
   const pf = { view: 'all', q: '' };
   function renderParties() {
     const q = pf.q.trim().toLowerCase();
-    const rows = parties.filter(p => p.active || pf.view === 'all').map(p => ({ p, b: partyBal(p) })).filter(({ p, b }) =>
+    const all = parties.filter(p => p.active || pf.view === 'all').map(p => ({ p, b: partyBal(p) }));
+    const rows = all.filter(({ p, b }) =>
       ({ all: true, collect: b > 0, pay: b < 0, customer: p.kind !== 'vendor', vendor: p.kind !== 'customer' })[pf.view] && (!q || (p.name + ' ' + (p.phone || '') + ' ' + (p.gstin || '')).toLowerCase().includes(q)));
     if (pf.view === 'collect') rows.sort((a, b) => b.b - a.b); else if (pf.view === 'pay') rows.sort((a, b) => a.b - b.b);
-    $('tab-parties').innerHTML = '<div class="tools"><div class="chips">' + [['all', 'All'], ['collect', 'To collect'], ['pay', 'To pay'], ['customer', 'Customers'], ['vendor', 'Vendors']].map(([k, t]) => '<button type="button" class="chip-b' + (pf.view === k ? ' on' : '') + '" data-v="' + k + '">' + t + '</button>').join('') + '</div>' +
-      '<input class="in" id="pq" type="search" placeholder="Search name, phone, GSTIN" value="' + esc(pf.q) + '" style="flex:1;min-width:170px"><button type="button" class="pillbtn" data-new="party" style="min-height:40px">＋ Party</button><button type="button" class="pillbtn light" id="p-link" style="min-height:40px">🔗 Link to board clients</button></div>' +
+    const tc = all.filter(x => x.b > 0).reduce((a, x) => a + x.b, 0), tp = -all.filter(x => x.b < 0).reduce((a, x) => a + x.b, 0);
+    const kindWord = p => p.kind === 'vendor' ? 'Supplier' : p.kind === 'both' ? 'Customer + Supplier' : 'Customer';
+    $('tab-parties').innerHTML = head('Parties', '<button type="button" class="mb-btn light" id="p-link">🔗 Link to board clients</button><button type="button" class="mb-btn" data-new="party">＋ Create Party</button>') +
+      '<div class="mb-cards">' + card('neutral', 'All Parties', String(all.length), 'p-all') + card('good', '↙ To Collect', inr(tc), 'p-collect') + card('bad', '↗ To Pay', inr(tp), 'p-pay') + '</div>' +
+      '<div class="mb-filters"><input class="in" id="pq" type="search" placeholder="Search party by name, phone, GSTIN" value="' + esc(pf.q) + '">' +
+      '<div class="chips">' + [['all', 'All'], ['collect', 'To collect'], ['pay', 'To pay'], ['customer', 'Customers'], ['vendor', 'Suppliers']].map(([k, t]) => '<button type="button" class="chip-b' + (pf.view === k ? ' on' : '') + '" data-v="' + k + '">' + t + '</button>').join('') + '</div></div>' +
       '<p class="meta">' + rows.length + ' parties' + (pf.view === 'collect' || pf.view === 'pay' ? ' · ' + inr(Math.abs(rows.reduce((a, x) => a + x.b, 0))) : '') + '</p>' +
-      (rows.length ? '<div class="lst">' + rows.slice(0, 400).map(({ p, b }) => '<button type="button" class="lrow" data-party="' + p.id + '"><span class="nm">' + esc(p.name) + (p.active ? '' : ' · inactive') + '</span><span class="amt ' + (b > 0 ? 'plus' : b < 0 ? 'minus' : '') + '">' + (b ? inr(Math.abs(b)) : '—') + '</span>' +
-        '<span class="meta">' + esc([p.phone, p.kind === 'vendor' ? 'vendor' : p.kind === 'both' ? 'customer + vendor' : '', p.gstin ? 'GSTIN ' + p.gstin : ''].filter(Boolean).join(' · ')) + '</span><span class="meta">' + (b > 0 ? 'to collect' : b < 0 ? 'to pay' : '') + '</span></button>').join('') + '</div>' : '<div class="empty" style="margin-top:10px">No parties here.</div>');
+      (rows.length ? '<div class="mt-wrap"><table class="mt"><thead><tr><th>Party Name</th><th>Category</th><th>Mobile Number</th><th>Party type</th><th class="n">Balance</th></tr></thead><tbody>' +
+        rows.slice(0, 500).map(({ p, b }) => '<tr data-party="' + p.id + '"><td class="c-main"><b>' + esc(p.name) + '</b>' + (p.active ? '' : ' <span class="pill mute">inactive</span>') + (p.wedding_key ? ' <span class="meta">🔗</span>' : '') + '</td>' +
+          '<td class="c-cat">' + esc(((p.notes || '').match(/myBillBook category: ([^·]+)/) || [])[1] || '–').trim() + '</td><td class="c-no">' + esc(p.phone || '–') + '</td><td class="c-type">' + kindWord(p) + '</td>' +
+          '<td class="n c-amt ' + (b > 0 ? 'plus' : b < 0 ? 'minus' : '') + '"><b>' + (b ? (b < 0 ? '↗ ' : '↙ ') + inr(Math.abs(b)) : '₹0') + '</b></td>' +
+          '<td class="c-ph">' + esc([p.phone, kindWord(p), b > 0 ? 'to collect' : b < 0 ? 'to pay' : ''].filter(Boolean).join(' · ')) + '</td></tr>').join('') + '</tbody></table></div>' +
+        (rows.length > 500 ? '<p class="meta">Showing 500 of ' + rows.length + '. Search to narrow.</p>' : '')
+        : '<div class="empty mb-empty">No parties here.</div>');
     $('tab-parties').querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { pf.view = b.dataset.v; renderParties(); }));
+    $('p-all').addEventListener('click', () => { pf.view = 'all'; renderParties(); });
+    $('p-collect').addEventListener('click', () => { pf.view = 'collect'; renderParties(); });
+    $('p-pay').addEventListener('click', () => { pf.view = 'pay'; renderParties(); });
     $('pq').addEventListener('input', e => { pf.q = e.target.value; clearTimeout(renderParties.t); renderParties.t = setTimeout(() => { renderParties(); const i = $('pq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
     wire($('tab-parties'));
     $('p-link').addEventListener('click', () => linkClients());
@@ -727,25 +962,64 @@
   }
 
   // ---------- Money ----------
-  const mf = { kind: 'all', month: '', q: '', account: '' };
+  const mf = { kind: 'all', q: '', account: '', per: 'all' };
   function renderMoney() {
     const q = mf.q.trim().toLowerCase();
-    const list = txns.filter(t => (mf.kind === 'all' || t.kind === mf.kind) && (!mf.month || t.txn_date.startsWith(mf.month)) && (!mf.account || t.account === mf.account || t.to_account === mf.account) &&
+    const base = txns.filter(t => (mf.kind === 'all' || t.kind === mf.kind) && inPeriod(mf.per, t.txn_date) && (!mf.account || t.account === mf.account || t.to_account === mf.account) &&
       (!q || (txnWho(t) + ' ' + t.number + ' ' + (t.ref || '') + ' ' + (t.note || '') + ' ' + (t.category || '')).toLowerCase().includes(q)));
-    const tin = list.filter(t => t.kind === 'in' && t.status === 'ok').reduce((a, t) => a + Number(t.amount), 0), tout = list.filter(t => (t.kind === 'out' || t.kind === 'expense') && t.status === 'ok').reduce((a, t) => a + Number(t.amount), 0);
-    $('tab-money').innerHTML = '<div class="bank">' + banks.filter(b => b.active).map(b => '<button type="button" data-bank="' + b.id + '"><span>' + esc(b.name) + '</span><b>' + inr(bankBal(b), true) + '</b></button>').join('') +
-      '<button type="button" data-new="account" style="background:var(--bg);box-shadow:none;border:1.5px dashed var(--line)"><span>＋ Add account</span><b style="font-size:13px;font-weight:600">bank or cash</b></button></div>' +
-      '<div class="qbtns"><button type="button" class="pillbtn" data-new="in">＋ Payment in</button><button type="button" class="pillbtn light" data-new="out">＋ Payment out</button><button type="button" class="pillbtn light" data-new="expense">＋ Expense</button><button type="button" class="pillbtn light" data-new="transfer">⇄ Transfer</button></div>' +
-      '<div class="tools"><div class="chips">' + [['all', 'All'], ['in', 'In'], ['out', 'Out'], ['expense', 'Expenses'], ['transfer', 'Transfers']].map(([k, t]) => '<button type="button" class="chip-b' + (mf.kind === k ? ' on' : '') + '" data-k="' + k + '">' + t + '</button>').join('') + '</div>' +
-      '<input class="in" type="month" id="mm" value="' + esc(mf.month) + '"><select class="in" id="ma"><option value="">All accounts</option>' + banks.map(b => '<option value="' + b.id + '"' + (mf.account === b.id ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('') + '</select>' +
-      '<input class="in" id="mq" type="search" placeholder="Search" value="' + esc(mf.q) + '" style="flex:1;min-width:140px"></div>' +
-      '<p class="meta">' + list.length + ' · in ' + inr(tin, true) + ' · out ' + inr(tout, true) + '</p>' +
-      (list.length ? '<div class="lst">' + list.slice(0, 400).map(txnRow).join('') + '</div>' : '<div class="empty" style="margin-top:10px">Nothing recorded.</div>');
-    $('tab-money').querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { mf.kind = b.dataset.k; renderMoney(); }));
-    $('mm').addEventListener('change', e => { mf.month = e.target.value; renderMoney(); });
+    const ok = base.filter(t => t.status === 'ok');
+    const tin = ok.filter(t => t.kind === 'in').reduce((a, t) => a + Number(t.amount), 0), tout = ok.filter(t => t.kind === 'out' || t.kind === 'expense').reduce((a, t) => a + Number(t.amount), 0);
+    const T = { all: 'Daybook', in: 'Payment In', out: 'Payment Out', expense: 'Expenses', transfer: 'Transfers' }[mf.kind];
+    const nb = { all: [['in', '＋ Payment In'], ['expense', '＋ Expense']], in: [['in', '＋ Create Payment In']], out: [['out', '＋ Create Payment Out']], expense: [['expense', '＋ Create Expense']], transfer: [['transfer', '⇄ Transfer money']] }[mf.kind];
+    const cards = mf.kind === 'in' ? card('good', 'Total received', inr(tin, true), null, ok.length + ' payments')
+      : mf.kind === 'out' ? card('bad', 'Total paid', inr(tout, true), null, ok.length + ' payments')
+      : mf.kind === 'expense' ? card('bad', 'Total expenses', inr(tout, true), null, ok.length + ' entries') + (() => { const by = {}; ok.forEach(t => { by[t.category || 'Other'] = (by[t.category || 'Other'] || 0) + Number(t.amount); }); const top = Object.entries(by).sort((a, b) => b[1] - a[1])[0]; return top ? card('neutral', 'Most spent on', inr(top[1], true), null, esc(top[0])) : ''; })()
+      : mf.kind === 'transfer' ? card('neutral', 'Moved between accounts', inr(ok.reduce((a, t) => a + Number(t.amount), 0), true), null, ok.length + ' transfers')
+      : card('good', 'Money in', inr(tin, true)) + card('bad', 'Money out', inr(tout, true)) + card('neutral', 'Net', inr(tin - tout, true));
+    $('tab-money').innerHTML = head(T, nb.map(([k, t], i) => '<button type="button" class="mb-btn' + (i ? ' light' : '') + '" data-new="' + k + '">' + t + '</button>').join('')) +
+      '<div class="mb-seg">' + [['all', 'Daybook'], ['in', 'Payment In'], ['out', 'Payment Out'], ['expense', 'Expenses'], ['transfer', 'Transfers']].map(([k, t]) => '<button type="button" class="' + (mf.kind === k ? 'on' : '') + '" data-k="' + k + '">' + t + '</button>').join('') + '</div>' +
+      '<div class="mb-cards">' + cards + '</div>' +
+      '<div class="mb-filters"><input class="in" id="mq" type="search" placeholder="Search party, number, reference" value="' + esc(mf.q) + '">' + periodSel('mper', mf.per) +
+      '<select class="in" id="ma"><option value="">All accounts</option>' + banks.map(b => '<option value="' + b.id + '"' + (mf.account === b.id ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('') + '</select></div>' +
+      '<p class="meta">' + base.length + ' entries' + (mf.kind === 'all' ? ' · in ' + inr(tin, true) + ' · out ' + inr(tout, true) : '') + '</p>' +
+      txnTable(base.slice(0, 400)) + (base.length > 400 ? '<p class="meta">Showing 400 of ' + base.length + '. Search or pick a period to narrow.</p>' : '');
+    $('tab-money').querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { mf.kind = b.dataset.k; showTab('money'); }));
+    $('mper').addEventListener('change', e => { mf.per = e.target.value; renderMoney(); });
     $('ma').addEventListener('change', e => { mf.account = e.target.value; renderMoney(); });
     $('mq').addEventListener('input', e => { mf.q = e.target.value; clearTimeout(renderMoney.t); renderMoney.t = setTimeout(() => { renderMoney(); const i = $('mq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
     wire($('tab-money'));
+  }
+  // Cash & Bank: every account with its balance (myBillBook's Cash & Bank page)
+  function renderBank() {
+    const act = banks.filter(b => b.active), tot = act.reduce((a, b) => a + bankBal(b), 0);
+    const cashT = act.filter(b => b.kind === 'cash').reduce((a, b) => a + bankBal(b), 0);
+    $('tab-bank').innerHTML = head('Cash & Bank', '<button type="button" class="mb-btn light" data-new="transfer">⇄ Transfer money</button><button type="button" class="mb-btn" data-new="account">＋ Add New Account</button>') +
+      '<div class="mb-cards">' + card('neutral', 'Total Balance', inr(tot, true)) + card('good', '💵 Cash in hand', inr(cashT, true)) + card('neutral', '🏦 Bank accounts', inr(tot - cashT, true)) + '</div>' +
+      (act.length ? '<div class="bank">' + act.map(b => '<button type="button" data-bank="' + b.id + '"><span>' + (b.kind === 'cash' ? '💵 ' : '🏦 ') + esc(b.name) + '</span><b>' + inr(bankBal(b), true) + '</b><em>' + esc(b.kind === 'cash' ? 'Cash' : [b.bank, b.acc_no ? '•••• ' + String(b.acc_no).slice(-4) : '', b.upi].filter(Boolean).join(' · ') || 'Bank') + '</em></button>').join('') + '</div>'
+        : '<div class="empty mb-empty">Add your bank accounts and cash with today\'s balance. Every payment recorded here then moves them.</div>') +
+      (banks.some(b => !b.active) ? '<p class="meta" style="margin-top:12px">Closed: ' + banks.filter(b => !b.active).map(b => '<button type="button" class="x" data-bank="' + b.id + '">' + esc(b.name) + '</button>').join(', ') + '</p>' : '') +
+      '<h2 class="mb-h2">Latest money</h2>' + txnTable(txns.slice(0, 15)) + '<button type="button" class="mb-more" id="bk-all">See all in Daybook</button>';
+    wire($('tab-bank'));
+    $('bk-all').addEventListener('click', () => { mf.kind = 'all'; showTab('money'); });
+  }
+  // Items: the price list as a page (myBillBook's Items)
+  const itf = { q: '', cat: '' };
+  function renderItems() {
+    const q = itf.q.trim().toLowerCase();
+    const cats = [...new Set(items.map(i => i.category || 'Other'))];
+    const l = items.filter(i => (!itf.cat || (i.category || 'Other') === itf.cat) && (!q || (i.name + ' ' + (i.category || '') + ' ' + (i.team || '')).toLowerCase().includes(q)));
+    $('tab-items').innerHTML = head('Items', '<button type="button" class="mb-btn" id="it-add">＋ Create Item</button>') +
+      '<p class="sub" style="margin-top:0">Prices before GST. Pick these on quotations and bills; you can still change the price on a bill.</p>' +
+      '<div class="mb-filters"><input class="in" id="itq" type="search" placeholder="Search items" value="' + esc(itf.q) + '"><select class="in" id="itc"><option value="">All categories</option>' + cats.map(c => '<option' + (itf.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>' +
+      (l.length ? '<div class="mt-wrap"><table class="mt"><thead><tr><th>Item Name</th><th>Category</th><th>Team / Hours</th><th class="n">Price</th><th>Unit</th></tr></thead><tbody>' +
+        l.map(i => '<tr data-it="' + i.id + '"' + (i.active ? '' : ' class="off"') + '><td class="c-main"><b>' + esc(i.name) + '</b>' + (i.tier ? ' <span class="pill mute">' + esc(i.tier) + '</span>' : '') + (i.active ? '' : ' <span class="meta">not in use</span>') + '</td>' +
+          '<td class="c-cat">' + esc(i.category || 'Other') + '</td><td class="c-acc">' + esc([i.team, i.hours ? i.hours + ' hrs' : ''].filter(Boolean).join(' · ') || '–') + '</td><td class="n c-amt"><b>' + inr(i.price) + '</b></td><td class="c-type">' + esc(i.unit) + '</td>' +
+          '<td class="c-ph">' + esc([i.category, i.hours ? i.hours + ' hrs' : ''].filter(Boolean).join(' · ')) + ' / ' + esc(i.unit) + '</td></tr>').join('') + '</tbody></table></div>'
+        : '<div class="empty mb-empty">Nothing.</div>');
+    $('tab-items').querySelectorAll('[data-it]').forEach(b => b.addEventListener('click', () => editItem(items.find(i => i.id === b.dataset.it), renderItems)));
+    $('it-add').addEventListener('click', () => editItem(null, renderItems));
+    $('itc').addEventListener('change', e => { itf.cat = e.target.value; renderItems(); });
+    $('itq').addEventListener('input', e => { itf.q = e.target.value; clearTimeout(renderItems.t); renderItems.t = setTimeout(() => { renderItems(); const i = $('itq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
   }
   // record money: in (from a client), out (to a vendor), expense, transfer between accounts
   function payForm(kind, pre, t0) {
@@ -885,7 +1159,7 @@
     const exp = txns.filter(t => t.status === 'ok' && Number(t.gst) > 0 && inMonth(t.txn_date));
     const pur = docs.filter(d => d.kind === 'purchase' && live(d) && inMonth(d.doc_date) && (Number(d.cgst) + Number(d.sgst) + Number(d.igst)) > 0);
     const outTax = r2(sum('cgst') + sum('sgst') + sum('igst')), inTax = r2(exp.reduce((a, t) => a + Number(t.gst), 0) + pur.reduce((a, d) => a + Number(d.cgst) + Number(d.sgst) + Number(d.igst), 0));
-    $('tab-gst').innerHTML = '<div class="tools"><input class="in" type="month" id="gm" value="' + esc(gf.month) + '"><button type="button" class="pillbtn" data-new="gst_invoice" style="min-height:40px">＋ New GST invoice</button>' +
+    $('tab-gst').innerHTML = head('GST Report') + '<div class="tools"><input class="in" type="month" id="gm" value="' + esc(gf.month) + '"><button type="button" class="pillbtn" data-new="gst_invoice" style="min-height:40px">＋ New GST invoice</button>' +
       '<button type="button" class="pillbtn light" id="g-csv" style="min-height:40px">Download for CA (CSV)</button></div>' +
       '<p class="sub">GST invoices only (MF/G series). Plain bills are not here. Payments against GST invoices go into the same bank accounts.' + (settings.gstin ? '' : ' <b>Add your GSTIN in Settings so it prints on GST invoices.</b>') + '</p>' +
       '<div class="statgrid" style="margin-top:10px"><div class="stat sand"><b>' + inr(sum('taxable')) + '</b><span>taxable value</span></div><div class="stat blush"><b>' + inr(outTax, true) + '</b><span>GST on invoices</span></div><div class="stat honey"><b>' + inr(inTax, true) + '</b><span>GST on expenses / purchases</span></div></div>' +
@@ -1026,7 +1300,7 @@
   }
   function renderLeads() {
     const el = $('tab-leads');
-    if (!leadsOk) { el.innerHTML = '<div class="empty" style="margin-top:12px">Leads need supabase/050_leads.sql. Run it once in Supabase, then reload.</div>'; return; }
+    if (!leadsOk) { el.innerHTML = head('Leads') + '<div class="empty">Leads need supabase/050_leads.sql. Run it once in Supabase, then reload.</div>'; return; }
     const views = [['today', 'Needs you', leads.filter(needsYou).length], ['open', 'Open', leads.filter(isOpenLead).length], ['new', 'New'], ['contacted', 'Contacted'], ['quoted', 'Quoted'], ['booked', 'Booked'], ['lost', 'Lost'], ['all', 'All', leads.length]]
       .map(v => v[2] == null ? [v[0], v[1], leads.filter(l => l.status === v[0]).length] : v);
     const inView = l => lf.view === 'today' ? needsYou(l) : lf.view === 'open' ? isOpenLead(l) : lf.view === 'all' ? true : l.status === lf.view;
@@ -1034,7 +1308,7 @@
     const list = leads.filter(l => inView(l) && (!q || (l.name + ' ' + (l.phone || '') + ' ' + (l.city || '') + ' ' + (l.source_note || '') + ' ' + (l.functions || []).map(f => f.event + ' ' + (f.place || '')).join(' ')).toLowerCase().includes(q)))
       .sort((a, b) => lf.view === 'today' || lf.view === 'open' ? (a.next_follow || '9').localeCompare(b.next_follow || '9') || (b.created_at || '').localeCompare(a.created_at || '') : (b.created_at || '').localeCompare(a.created_at || ''));
     const month = today.slice(0, 8) + '01', mNew = leads.filter(l => (l.created_at || '').slice(0, 10) >= month).length, mBooked = leads.filter(l => l.status === 'booked' && (l.updated_at || '').slice(0, 10) >= month).length;
-    el.innerHTML = '<div class="qbtns" style="margin-top:12px"><button type="button" class="pillbtn" id="ld-new">＋ Enquiry</button><button type="button" class="pillbtn light" id="ld-nums">Numbers</button></div>' +
+    el.innerHTML = head('Leads') + '<div class="qbtns"><button type="button" class="pillbtn" id="ld-new">＋ Enquiry</button><button type="button" class="pillbtn light" id="ld-nums">Numbers</button></div>' +
       '<p class="meta">This month: ' + mNew + ' new enquir' + (mNew === 1 ? 'y' : 'ies') + ' · ' + mBooked + ' booked</p>' +
       '<div class="tools"><div class="chips" id="ld-views">' + views.map(([k, t, n]) => '<button type="button" class="chip-b' + (lf.view === k ? ' on' : '') + '" data-lv="' + k + '">' + t + '<b>' + n + '</b></button>').join('') + '</div></div>' +
       '<div class="tools"><input class="in" id="ld-q" type="search" placeholder="Search name, phone, city, venue" value="' + esc(lf.q) + '" style="flex:1;min-width:170px"></div>' +
@@ -1222,21 +1496,39 @@
     draw();
   }
 
-  // ---------- tabs ----------
-  const TABS = { home: renderHome, leads: renderLeads, bills: renderBills, parties: renderParties, money: renderMoney, gst: renderGst };
+  // ---------- pages + the left menu ----------
+  const TABS = { home: renderHome, leads: renderLeads, bills: renderBills, parties: renderParties, money: renderMoney, gst: renderGst, bank: renderBank, items: renderItems };
+  // a menu entry = a page plus its preset (myBillBook's names)
+  const GO = {
+    home: ['home'], leads: ['leads'], parties: ['parties'], items: ['items'],
+    quotation: ['bills', () => { bf.kind = 'quotation'; bf.view = 'open'; }], invoices: ['bills', () => { bf.kind = 'bills'; bf.view = 'all'; }],
+    gstinv: ['bills', () => { bf.kind = 'gst_invoice'; bf.view = 'all'; }], payin: ['money', () => { mf.kind = 'in'; }],
+    purchase: ['bills', () => { bf.kind = 'purchase'; bf.view = 'all'; }], payout: ['money', () => { mf.kind = 'out'; }],
+    gst: ['gst'], daybook: ['money', () => { mf.kind = 'all'; }], bank: ['bank'], expenses: ['money', () => { mf.kind = 'expense'; }]
+  };
+  const routeNow = () => cur === 'bills' ? ({ quotation: 'quotation', bills: 'invoices', gst_invoice: 'gstinv', purchase: 'purchase' })[bf.kind]
+    : cur === 'money' ? ({ in: 'payin', out: 'payout', expense: 'expenses' })[mf.kind] || 'daybook' : cur;
   let cur = 'home';
   function render() { TABS[cur](); }
   function showTab(t) {
     cur = TABS[t] ? t : 'home';
-    document.querySelectorAll('.bnav .tab').forEach(b => b.classList.toggle('on', b.dataset.tab === cur));
+    const r = routeNow();
+    document.querySelectorAll('.mb-side .tab, .mb-bottom [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === r));
     Object.keys(TABS).forEach(x => { $('tab-' + x).hidden = x !== cur; });
+    document.body.classList.remove('mb-open');
     render(); window.scrollTo(0, 0);
   }
-  document.querySelectorAll('.bnav .tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  function go(r) { const g = GO[r] || GO.home; if (g[1]) g[1](); showTab(g[0]); }
+  document.querySelectorAll('.mb-side .tab, .mb-bottom [data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+  $('mb-menu').addEventListener('click', () => document.body.classList.add('mb-open'));
+  $('mb-more').addEventListener('click', () => document.body.classList.add('mb-open'));
+  $('mb-scrim').addEventListener('click', () => document.body.classList.remove('mb-open'));
+  $('mb-create').addEventListener('click', () => editDoc('invoice'));
+  $('mb-set2').addEventListener('click', settingsSheet); $('mb-log').addEventListener('click', logSheet);
   try { await load(); } catch (e) { $('tab-home').innerHTML = '<div class="empty">Could not load the Sales desk (' + esc(errMsg(e)) + '). Run supabase/041_sales.sql first.</div>'; return; }
   try { const { data } = await c.from('members').select('email, role, display_name').in('role', ['owner', 'manager']); staffList = (data || []).sort((a, b) => a.role.localeCompare(b.role) || a.email.localeCompare(b.email)); } catch (e) {}
   if (!staffList.some(m => m.email === me.email)) staffList.unshift({ email: me.email, role: me.role });
-  showTab(new URLSearchParams(location.search).get('tab') || 'home');
+  { const t0 = new URLSearchParams(location.search).get('tab') || 'home'; if (TABS[t0]) showTab(t0); else go(t0); }
   loadBoard().then(() => { if (new URLSearchParams(location.search).get('link')) linkClients(); else if (!document.querySelector('.sheet-bg')) render(); });
   // ?new=quotation&client=<wedding_key> (from the Clients window)
   const qs = new URLSearchParams(location.search);
