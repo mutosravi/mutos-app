@@ -758,7 +758,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
   // ---------- start ----------
   if (person) document.querySelector('.bnav .tab[data-tab="mine"]').hidden = false;
   if (staff) document.querySelector('.bnav .tab[data-tab="copy"]').hidden = false;
-  document.querySelectorAll('.bnav .tab').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; sel.clear(); render(); window.scrollTo(0, 0); }));
+  document.querySelectorAll('.bnav .tab').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; sel.clear(); render(); if (window.MUTOS_NAV && window.MUTOS_NAV.keep) window.MUTOS_NAV.keep(tab); window.scrollTo(0, 0); }));
   try { await Promise.all([load(), loadShoots()]); }
   catch (e) { $('sub').innerHTML = '<span class="err">Could not load the cards (' + esc(e.message || e) + '). Run supabase/014_cards.sql first.</span>'; return; }
   const want = new URLSearchParams(location.search).get('tab');

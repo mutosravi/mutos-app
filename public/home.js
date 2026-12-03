@@ -22,7 +22,7 @@
     document.body.classList.toggle('mh-view-home', v === 'home');
     document.body.classList.toggle('mh-view-board', v === 'board');
     document.querySelectorAll('[data-mh-view]').forEach(b => { const on = b.dataset.mhView === v; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
-    if (v === 'home') render();
+    if (v === 'home') render(); else { try { sessionStorage.removeItem('mutos-desk-open'); } catch (e) {} }
   }
   window.addEventListener('hashchange', apply);
   window.addEventListener('popstate', apply);
@@ -125,7 +125,7 @@
     }));
   }
   function closeMore() { const o = document.getElementById('mh-more'); if (o) o.remove(); }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMore(); closeDesk(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMore(); closeDesk(true); } });
 
   // ---------- Home ----------
   // Home shows a few desks; each desk opens its own tools (decided 6 Nov: "main categories, then sub categories")
@@ -177,7 +177,7 @@
     if (returnArmed) { const k = returnDesk; returnDesk = null; returnArmed = false; setTimeout(() => { if (!document.querySelector('.sb-modal-overlay, .sheet-bg')) openDesk(k); }, 60); }
   }).observe(document.body, { childList: true });
   function openDesk(k) {
-    closeDesk(); curDesk = k;
+    closeDesk(); curDesk = k; try { sessionStorage.setItem('mutos-desk-open', k); } catch (e) {}
     const d = desks().find(x => x.k === k); if (!d) return;
     if (k === 'settings') { openMore(); return; }
     const a = api(), rent = a ? a.rentalsToBook().length : 0, inbox = a ? a.inboxCount() : 0, cs = window.MUTOS_CLIENTS && window.MUTOS_CLIENTS.summary ? window.MUTOS_CLIENTS.summary() : null;
@@ -188,8 +188,8 @@
         return (k.startsWith('/') ? '<a class="tile' + (cls ? ' ' + cls : '') + '" href="' + k + '">' : '<button type="button" class="tile' + (cls ? ' ' + cls : '') + '" data-tile="' + k + '">') + ICON(ic) + esc(label) + (n ? '<span class="count">' + n + '</span>' : '') + (k.startsWith('/') ? '</a>' : '</button>');
       }).join('') + '</div></div>';
     document.body.appendChild(ov);
-    ov.addEventListener('click', e => { if (e.target === ov) closeDesk(); });
-    ov.querySelector('.mh-x').addEventListener('click', closeDesk);
+    ov.addEventListener('click', e => { if (e.target === ov) closeDesk(true); });
+    ov.querySelector('.mh-x').addEventListener('click', () => closeDesk(true));
     ov.querySelectorAll('[data-tile]').forEach(b => b.addEventListener('click', () => {
       const t = b.dataset.tile; closeDesk();
       if (!['board', 'mine', 'sync'].includes(t)) { returnDesk = k; returnArmed = false; clearTimeout(returnT); returnT = setTimeout(() => { if (!returnArmed) returnDesk = null; }, 8000); }
@@ -197,7 +197,8 @@
     }));
     ov.querySelectorAll('a.tile').forEach(a => a.addEventListener('click', () => { if (window.MUTOS_NAV) window.MUTOS_NAV.deskLeft(k); }));
   }
-  function closeDesk() { const o = document.getElementById('mh-desk'); if (o) o.remove(); }
+  // forget = the person closed the desk (✕, outside, Esc): a reload then stays on Home; a tool opened from it keeps the desk for a reload
+  function closeDesk(forget) { const o = document.getElementById('mh-desk'); if (o) o.remove(); if (forget === true) { try { sessionStorage.removeItem('mutos-desk-open'); } catch (e) {} } }
   function runTile(k) {
     const a = api();
     if (k === 'board') toBoard(() => window.scrollTo(0, 0));
@@ -411,7 +412,10 @@
     watchReturn();
     apply();
     // Back from a page opened from a desk: that desk opens again
-    { const k = window.MUTOS_NAV && window.MUTOS_NAV.deskBack(); if (k) setTimeout(() => openDesk(k), 200); }
+    { const k = window.MUTOS_NAV && window.MUTOS_NAV.deskBack(); if (k) setTimeout(() => openDesk(k), 200);
+      // reloaded while a desk was open: open it again (3 Dec 2026, Ravi: reload stays on the same page)
+      else { let d = null; try { const n = performance.getEntriesByType('navigation')[0]; if (n && n.type === 'reload') d = sessionStorage.getItem('mutos-desk-open'); else sessionStorage.removeItem('mutos-desk-open'); } catch (e) {}
+        if (d && view() === 'home' && desks().some(x => x.k === d)) setTimeout(() => openDesk(d), 200); } }
     // redraw Home when the board changes (its summary line is redrawn on every change) and when Team updates change
     const watch = () => { const s = document.getElementById('sb-summary'); if (s) new MutationObserver(render).observe(s, { childList: true, subtree: true }); };
     watch();

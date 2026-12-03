@@ -487,6 +487,7 @@ a.ww-loc small { color: #f3d58e; }
     document.querySelectorAll('.bnav .tab').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     $('tab-home').hidden = t !== 'home'; $('tab-shoots').hidden = t !== 'shoots'; $('tab-away').hidden = t !== 'away';
     if (t === 'away' && !$('aw-from').value) $('aw-from').min = today();
+    if (window.MUTOS_NAV && window.MUTOS_NAV.keep) window.MUTOS_NAV.keep(t);
     window.scrollTo(0, 0);
   }
   document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.goto)));

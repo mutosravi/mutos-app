@@ -368,11 +368,12 @@
     document.querySelectorAll('.bnav .tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     ['today', 'req', 'pay', 'people', 'hol', 'hist', 'set'].forEach(x => { $('tab-' + x).hidden = x !== t; });
     ({ today: renderToday, req: renderReq, pay: renderPay, people: renderPeople, hol: renderHol, hist: renderHist, set: renderSet })[t]();
+    if (window.MUTOS_NAV && window.MUTOS_NAV.keep) window.MUTOS_NAV.keep(t);
     window.scrollTo(0, 0);
   }
   document.querySelectorAll('.bnav .tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   try { await loadBase(); } catch (e) { $('tab-today').innerHTML = '<div class="empty">Could not load attendance (' + esc(e.message || e) + '). Run supabase/004_studio.sql first.</div>'; return; }
-  showTab(new URLSearchParams(location.search).get('tab') || 'today');
+  { const f = new URLSearchParams(location.search).get('tab'); showTab(['today', 'req', 'pay', 'people', 'hol', 'hist', 'set'].includes(f) ? f : 'today'); }
   setInterval(async () => { if (!document.hidden && !document.querySelector('.sheet-bg') && !$('tab-today').hidden) { await loadBase(); renderToday(); } }, 60000);
 })();
 </script>

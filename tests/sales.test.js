@@ -264,6 +264,9 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   await o.click('.bnav .tab[data-tab="parties"]'); await o.click('#tab-parties [data-v="collect"]');
   ok(/Mr Sharma/.test(await o.textContent('#tab-parties')) && /₹1,39,000/.test(await o.textContent('#tab-parties')) === false && /₹1,27,000/.test(await o.textContent('#tab-parties')), 'Parties → To collect: Mr Sharma ₹1,27,000');
   await o.click('.mb-side [data-go="invoices"]'); await o.waitForSelector('#tab-bills .mt'); await shot(o, 'sales-invoices.png');
+  ok(/[?&]tab=invoices/.test(o.url()), 'the address keeps the page (?tab=invoices)');
+  await o.reload(); await o.waitForSelector('#tab-bills h1');
+  ok(/Sales Invoices/.test(await o.textContent('#tab-bills h1')) && await o.isVisible('#tab-bills'), 'reload stays on Sales Invoices, not the Dashboard');
   ok(/Sales Invoices/.test(await o.textContent('#tab-bills h1')) && /MF\/SL\/26-27\/157/.test(await o.textContent('#tab-bills .mt')) && /Due In/.test(await o.textContent('#tab-bills .mt')), 'Sales Invoices: myBillBook-style table (Date · Number · Party Name · Due In · Amount · Status)');
 
   // cancel the payment: reason needed, bill and bank go back

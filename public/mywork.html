@@ -293,6 +293,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
     document.querySelectorAll('.bnav .tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     ['jobs', 'rep', 'drives', 'me'].forEach(x => { $('tab-' + x).hidden = x !== t; });
     ({ jobs: renderJobs, rep: renderRep, drives: renderDrives, me: renderMe })[t]();
+    if (window.MUTOS_NAV && window.MUTOS_NAV.keep) window.MUTOS_NAV.keep(t);
     window.scrollTo(0, 0);
   }
   document.querySelectorAll('.bnav .tab[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));

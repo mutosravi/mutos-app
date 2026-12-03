@@ -519,6 +519,7 @@
     document.querySelectorAll('.bnav .tab').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     ['home', 'day', 'out', 'items', 'log'].forEach(x => { $('tab-' + x).hidden = x !== t; });
     if (t === 'log') renderLog();
+    if (window.MUTOS_NAV && window.MUTOS_NAV.keep) window.MUTOS_NAV.keep(t);
     if (t !== 'day') window.scrollTo(0, 0);
   }
   document.querySelectorAll('.bnav .tab').forEach(b => b.addEventListener('click', () => { if (b.dataset.tab === 'day') window.scrollTo(0, 0); showTab(b.dataset.tab); }));
@@ -537,6 +538,7 @@
     finally { busy = false; }
   }
   await refresh();
+  { const f = new URLSearchParams(location.search).get('tab'); if (['day', 'out', 'items', 'log'].includes(f)) showTab(f); }
   // other desks and the board update live
   let liveT = null;
   c.channel('gear-desk').on('postgres_changes', { event: '*', schema: 'public', table: 'gear_log' }, p => { if (p.table && p.table !== 'gear_log') return; clearTimeout(liveT); liveT = setTimeout(() => { if (!document.querySelector('.sheet-bg')) refresh(); }, 500); }).subscribe();

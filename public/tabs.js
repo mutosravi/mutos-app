@@ -17,7 +17,8 @@
   const baseName = x => NAMES[x.pathname.replace(/^\/|\.html$/g, '')] || x.pathname.replace(/^\/|\.html$/g, '');
   const label = x => { const t = new URLSearchParams(x.search).get('tab'), extra = { drives: 'Drives', today: 'Reports', month: 'Month', people: 'People', copy: 'To copy', hist: 'History', away: 'Days off' }[t];
     return x.pathname === '/desk.html' && extra ? extra : baseName(x) + (x.pathname !== '/desk.html' && extra ? ' · ' + extra : ''); };
-  const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ tabs: tabs.map(t => ({ url: t.url, title: t.title })), active: active === 'home' ? 'home' : tabs.findIndex(t => t.id === active) })); } catch (e) {} };
+  const liveUrl = t => { try { const l = t.frame && t.frame.contentWindow && t.frame.contentWindow.location; if (l && l.origin === location.origin && l.pathname !== 'blank') return l.pathname + l.search + l.hash; } catch (e) {} return t.url; };
+  const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ tabs: tabs.map(t => ({ url: liveUrl(t), title: t.title })), active: active === 'home' ? 'home' : tabs.findIndex(t => t.id === active) })); } catch (e) {} };
 
   function ensureUi() {
     if (strip) return;
@@ -116,7 +117,8 @@
   const assign = location.assign.bind(location);
   window.MUTOS_GO = url => { if (!open(url)) assign(url); };   // home.js / team-updates.js use it for buttons that move to another page
 
-  window.MUTOS_TABS = { open, show, close, home: () => show('home'), list: () => tabs.map(t => ({ id: t.id, url: t.url, title: t.title })), active: () => active, wide };
+  window.addEventListener('pagehide', save);
+  window.MUTOS_TABS = { saveNow: () => save(), open, show, close, home: () => show('home'), list: () => tabs.map(t => ({ id: t.id, url: t.url, title: t.title })), active: () => active, wide };
   // the tabs come back after a reload (the page in each loads when you open it)
   try {
     const s = JSON.parse(sessionStorage.getItem(KEY) || 'null');

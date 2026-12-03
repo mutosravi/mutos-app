@@ -280,6 +280,7 @@
     document.querySelectorAll('.bnav .tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     ['today', 'month', 'req', 'pay'].forEach(x => { $('tab-' + x).hidden = x !== t; });
     if (t === 'month') renderMonth(); if (t === 'req') renderReq(); if (t === 'pay') renderPay();
+    if (window.MUTOS_NAV && window.MUTOS_NAV.keep) window.MUTOS_NAV.keep(t);
     window.scrollTo(0, 0);
   }
   document.querySelectorAll('.bnav .tab[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));

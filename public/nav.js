@@ -155,8 +155,23 @@
   }
   // desks on the studio Home: remember the desk a page was opened from, reopen it when coming Back
   const KEY = 'mutos-desk-return';
+  // Reload stays on the same page (3 Dec 2026, Ravi: "Whenever a page is reloaded, it must reload to the same page and not the
+  // home page or main page of the desk"): pages call keep(tab) when their tab changes; the address gets ?tab=<tab>, so a reload
+  // (↻, pull-down, the browser) opens that tab again. One-time openers (?new=, ?doc=, ?lead=, ?drive=…) are dropped when the
+  // person moves to another tab, so a reload never reopens an old form.
+  const ONCE = ['new', 'what', 'doc', 'lead', 'link', 'client', 'drive', 'item'];
+  function keep(tab) {
+    try {
+      const u = new URL(location.href), was = u.searchParams.get('tab');
+      if (was === tab) return;
+      if (was !== null || performance.now() > 2500) ONCE.forEach(k => u.searchParams.delete(k));
+      u.searchParams.set('tab', tab);
+      history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+      if (window.parent !== window && window.parent.MUTOS_TABS && window.parent.MUTOS_TABS.saveNow) window.parent.MUTOS_TABS.saveNow();
+    } catch (e) {}
+  }
   window.MUTOS_NAV = {
-    back, canBack, pages, isPhone,
+    back, canBack, pages, isPhone, keep,
     deskLeft(k) { try { sessionStorage.setItem(KEY, JSON.stringify({ k, at: Date.now() })); } catch (e) {} },
     deskBack() {
       try {

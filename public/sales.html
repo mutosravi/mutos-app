@@ -1516,7 +1516,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     document.querySelectorAll('.mb-side .tab, .mb-bottom [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === r));
     Object.keys(TABS).forEach(x => { $('tab-' + x).hidden = x !== cur; });
     document.body.classList.remove('mb-open');
-    render(); window.scrollTo(0, 0);
+    render(); if (window.MUTOS_NAV && window.MUTOS_NAV.keep) window.MUTOS_NAV.keep(r); window.scrollTo(0, 0);
   }
   function go(r) { const g = GO[r] || GO.home; if (g[1]) g[1](); showTab(g[0]); }
   document.querySelectorAll('.mb-side .tab, .mb-bottom [data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
