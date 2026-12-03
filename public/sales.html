@@ -31,6 +31,11 @@
 .tbl td.n, .tbl th.n { text-align: right; white-space: nowrap; }
 .tbl tfoot td { font-weight: 700; background: #fdfaf7; }
 .tblwrap { overflow-x: auto; margin-top: 10px; border-radius: 18px; }
+.lq-stray { border: 1px solid #ecd9a8; background: #fdf8ec; border-radius: 12px; padding: 8px 10px; margin: 8px 0; }
+.lq-h { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #8a6a1f; margin-bottom: 4px; }
+.lq-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
+.lq-row .meta { flex: 1; min-width: 0; }
+.mb-btn.sm { min-height: 30px; padding: 4px 12px; font-size: 13px; }
 .sheet-bg { position: fixed; inset: 0; background: rgba(42,30,34,.45); z-index: 40; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--surface); width: 100%; max-width: 720px; border-radius: 24px 24px 0 0; padding: 20px 18px max(18px, env(safe-area-inset-bottom)); max-height: 92vh; overflow: auto; }
 .sheet.wide { max-width: 900px; }
@@ -804,9 +809,14 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
         if (owner && $b('de-no').value.trim()) row.number = $b('de-no').value.trim();
         if (opt.from) row.from_doc = opt.from.id;
         if (!d && opt.lead && q) row.lead = opt.lead.id;   // made from an enquiry (050): the lead becomes quoted
+        let autoLead = null;
+        if (!d && q && !opt.lead && leadsOk) {   // made elsewhere for a client who has ONE open enquiry (same party or mobile): link it too
+          const m = leads.filter(x => isOpenLead(x) && ((x.party && x.party === p.id) || (last10(x.phone).length === 10 && last10(x.phone) === last10(p.phone))));
+          if (m.length === 1) { autoLead = m[0]; row.lead = autoLead.id; }
+        }
         const r = d ? await c.from('sales_docs').update(row).eq('id', d.id).select().single() : await c.from('sales_docs').insert(row).select().single();
         if (r.error) throw r.error;
-        close(bg); toast((d ? 'Saved ' : 'Made ') + S.KIND[kind].toLowerCase() + ' ' + r.data.number);
+        close(bg); toast((d ? 'Saved ' : 'Made ') + S.KIND[kind].toLowerCase() + ' ' + r.data.number + (autoLead ? ' · linked to the enquiry from ' + autoLead.name : ''));
         if (d && q && d.booked_at) {   // a booked quotation changed: new functions with a date can go on the board; removed ones stay there
           const nl = r.data.lines || [], add = nl.map((l, i) => ({ l, i })).filter(x => isShootLine(x.l) && !x.l.ev && hasDate(x.l));
           const gone = (d.lines || []).filter(l => l.ev && !nl.some(x => x.ev === l.ev)).map(l => (evOf(l.ev) || {}).name || l.event);
@@ -1408,6 +1418,9 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
   async function openLead(l) {
     if (!l) return;
     const qd = l.quote_doc && docs.find(d => d.id === l.quote_doc), others = docs.filter(d => d.lead === l.id && d.id !== l.quote_doc);
+    // quotations made for this client outside the enquiry (from the Quotations page or a copy): same party or same mobile, not
+    // linked to any enquiry (4 Dec 2026, Ravi: "I am able to see it in quotations page … but not inside the lead's profile")
+    const strayQ = docs.filter(d => d.kind === 'quotation' && !d.lead && live(d) && ((l.party && d.party === l.party) || (last10(l.phone).length === 10 && last10(partyOf(d.party).phone) === last10(l.phone))));
     const p = l.party && partyOf(l.party);
     const dated = (l.functions || []);
     const bg = sheet('<h3>' + esc(l.name) + ' ' + lPill(l) + '</h3>' +
@@ -1420,6 +1433,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       (l.wedding_key ? '<a class="pillbtn light" href="/board.html#board">On the board ›</a>' : '') +
       '<button type="button" class="pillbtn light" id="lv-edit">Edit</button>' +
       (isOpenLead(l) ? '<button type="button" class="pillbtn light" id="lv-lost">Lost…</button>' : l.status === 'lost' ? '<button type="button" class="pillbtn light" id="lv-reopen">Open again</button>' : '') + '</div>' +
+      (strayQ.length ? '<div class="lq-stray" id="lv-stray"><div class="lq-h">Quotations for this client, not linked to this enquiry</div>' + strayQ.map(d => '<div class="lq-row"><button type="button" class="x" data-doc="' + d.id + '">' + esc(d.number) + '</button><span class="meta">' + esc(S.day(d.doc_date)) + ' · ' + inr(d.total) + ' · ' + esc(docState(d)[0]) + '</span><button type="button" class="mb-btn sm" data-qlink="' + d.id + '">Link</button></div>').join('') + '</div>' : '') +
       (others.length ? '<p class="meta">Also: ' + others.map(d => esc(S.KIND[d.kind]) + ' <button type="button" class="x" data-doc="' + d.id + '">' + esc(d.number) + '</button>').join(', ') + '</p>' : '') +
       (p && p.name ? '<p class="meta">Party: <button type="button" class="x" data-party="' + p.id + '">' + esc(p.name) + '</button></p>' : '') +
       '<h4>Functions</h4>' + (dated.length ? '<div class="lst">' + dated.map(f => '<div class="lrow" style="cursor:default"><span class="nm">' + esc(f.event || 'Function') + '</span><span class="meta">' + (f.date ? esc(S.day(f.date)) : 'date not fixed') + (f.slot ? ' · ' + esc(f.slot) : '') + '</span><span class="meta">' + esc(f.place || '') + '</span><span>' + (l.status === 'booked' ? '' : dayLoad(f.date, l.id, l.wedding_key)) + '</span></div>').join('') + '</div>' : '<p class="meta">None written yet.</p>') +
@@ -1440,6 +1454,12 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       $b('lv-log').innerHTML = error ? '<p class="err">' + esc(errMsg(error)) + '</p>' : '<div class="lst">' + (data || []).map(x => '<div class="lrow" style="cursor:default" data-ll><span>' + (ic[x.kind] || '') + ' ' + esc(x.what) + '</span><span class="meta">' + esc(new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '</span><span class="meta">' + esc(whoName(x.by_email)) + '</span><span></span></div>').join('') + '</div>';
     });
     const addLog = async (kind, what) => { const r = await c.from('lead_log').insert({ lead: l.id, kind, what }); if (r.error) { toast(errMsg(r.error), true); return false; } return true; };
+    bg.querySelectorAll('[data-qlink]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true;
+      const r = await c.from('sales_docs').update({ lead: l.id }).eq('id', b.dataset.qlink);
+      if (r.error) { toast(errMsg(r.error), true); b.disabled = false; return; }
+      toast('Linked to this enquiry'); again();
+    }));
     let kind = 'note';
     bg.querySelectorAll('[data-lk]').forEach(b => b.addEventListener('click', () => { kind = b.dataset.lk; bg.querySelectorAll('[data-lk]').forEach(x => x.classList.toggle('on', x === b)); }));
     $b('lv-addn').addEventListener('click', async () => {

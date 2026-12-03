@@ -144,6 +144,7 @@ function handle(e, d) {
       if (d.table === 'sales_docs') { n.kind = r.kind; n.token = r.token; n.booked_at = r.booked_at; n.booked_by = r.booked_by; const m = docRules(n, r, e); if (m) return { data: null, error: { message: m } }; log(e, (n.status === 'cancelled' ? 'Cancelled ' : 'Changed ') + n.kind + ' ' + n.number); }
       if (d.table === 'money_txns') { n.kind = r.kind; const m = moneyRules(n, r); if (m) return { data: null, error: { message: m } }; const keep = JSON.parse(JSON.stringify(r)); Object.assign(r, n); const m2 = recount(); if (m2) { Object.assign(r, keep); recount(); return { data: null, error: { message: m2 } }; } log(e, (n.status === 'cancelled' ? 'Cancelled ' : 'Changed ') + n.kind + ' ' + n.number + (n.cancel_why ? ': ' + n.cancel_why : '')); out.push(r); continue; }
       if (d.table === 'leads') { if (n.status === 'lost' && !n.lost_reason) return { data: null, error: { message: 'Say why it was lost' } }; if (n.status !== 'lost') { n.lost_reason = null; n.lost_note = null; } const st = n.status; n.status = r.status; Object.assign(r, n); leadStatus(r, st, e); out.push(r); continue; }
+      if (d.table === 'sales_docs' && n.kind === 'quotation' && n.lead && n.lead !== r.lead && T.leads.get(n.lead)) { const l = T.leads.get(n.lead); l.quote_doc = n.id; l.party = l.party || n.party; if (['new', 'contacted'].includes(l.status)) leadStatus(l, 'quoted', e); llog(l.id, 'quote', 'Quotation ' + n.number, e); }   // 050 sales_docs_lead on update
       if (d.table === 'sales_docs' && n.status === 'cancelled' && r.status !== 'cancelled' && !r.booked_at && n.lost_reason && n.lead && T.leads.get(n.lead) && !['booked', 'lost'].includes(T.leads.get(n.lead).status)) leadStatus(T.leads.get(n.lead), 'lost', e, { lost_reason: n.lost_reason, lost_note: 'Quotation ' + n.number + ': ' + n.cancel_why, next_follow: null });
       if (d.table === 'sales_series' && role(e) !== 'owner') return { data: null, error: { message: 'permission denied' } };
       Object.assign(r, n); out.push(r);
@@ -449,6 +450,16 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   await L.click('#lv-x'); await L.waitForTimeout(1500);   // no reload: the page reads the change by itself once the window is closed
   await L.click('[data-lv="all"]'); await L.click('#ld-list [data-lead="' + kl.id + '"]'); await L.waitForSelector('#lv-x');
   ok((await L.textContent('.sheet')).includes('Quotation ' + q2.number) && (await L.textContent('.sheet')).includes(firstQ), 'the enquiry shows the new quotation, and the first one under "Also"');
+  await L.click('#lv-x');
+  // a quotation made from the Quotations page (no enquiry) for the same client: listed on the enquiry with Link (4 Dec 2026, Ravi)
+  const ins3 = handle(OWNER, { op: 'insert', table: 'sales_docs', rows: [{ kind: 'quotation', party: kl.party, title: 'Kapoor', lines: [{ name: 'Wedding (Premium)', event: 'Wedding', qty: 1, rate: 300000, gst: 0 }] }] });
+  const q3 = [...T.sales_docs.values()].find(x => !x.lead && x.party === kl.party && x.kind === 'quotation');
+  ok(!ins3.error && q3, 'a quotation for Kapoor without the enquiry (' + (q3 && q3.number) + ')');
+  await L.goto(B + '/sales.html?lead=' + kl.id); await L.waitForSelector('#lv-x');
+  ok(await L.isVisible('#lv-stray') && (await L.textContent('#lv-stray')).includes(q3.number), 'the enquiry lists it under "Quotations for this client, not linked to this enquiry"');
+  await L.click('#lv-stray [data-qlink="' + q3.id + '"]'); await toastHas(L, /Linked to this enquiry/);
+  await L.waitForSelector('#lv-x');
+  ok(q3.lead === kl.id && (await L.textContent('.sheet')).includes('Quotation ' + q3.number) && !(await L.$('#lv-stray')), 'Link: it belongs to the enquiry now and shows as its quotation');
   await L.click('#lv-x');
   await L.click('#ld-nums'); await L.waitForSelector('#ln-src');
   const nt = await L.textContent('.sheet');
