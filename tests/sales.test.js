@@ -202,6 +202,8 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   ok(/QUOTATION/.test(await o.textContent('.preview')) && /50200012344521/.test(await o.textContent('.preview')) && /One Lakh Seventy Seven Thousand Rupees Only/.test(await o.textContent('.preview')), 'the preview shows the quotation, the bank to pay and the amount in words');
   ok(await o.$$eval('.preview .dlv li', x => x.map(li => li.textContent).join('|')) === '50 Edited photographs · Haldi, Wedding' && !/Deliverables:/.test(await o.textContent('.preview')),
     'two functions: one Deliverables list, items added up (25 + 25 = 50 Edited photographs · Haldi, Wedding) (053)');
+  ok(/Mr Sharma · 9876543210/.test(await o.textContent('.preview .mdoc .who')) && await o.$('.preview .mdoc .hd img[src="/logo-studio.png"]') && /Terms/.test(await o.textContent('.preview')) && /5 hours/.test(await o.textContent('.preview .terms')),
+    'the quotation prints the logo, "name · phone" and the terms in full (Champagne & Rose, 3 Dec 2026)');
   await shot(o, 'sales-quote.png');
 
   // booked → bill

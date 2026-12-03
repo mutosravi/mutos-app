@@ -672,7 +672,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     const v = {
       date: d ? d.doc_date : today,
       due: d ? (d.due_date || '') : q ? W.addDays(today, quoteDays) : '',
-      title: src ? (src.title || '') : '', terms: src ? (src.terms || '') : pur ? '' : (settings.terms || ''), pay: src ? (src.pay_terms || '') : pur ? '' : (settings.pay_terms || ''),
+      title: src ? (src.title || '') : '', terms: pur ? ((src && src.terms) || '') : ((src && src.terms) || settings.terms || ''), pay: pur ? ((src && src.pay_terms) || '') : ((src && src.pay_terms) || settings.pay_terms || ''),   // empty on the source = the Settings default
       notes: src ? (src.notes || '') : '', state: d ? (d.supply_state || '') : '', wk: src ? (src.wedding_key || '') : '',
       xd: src && Number(src.extra_disc) ? String(src.extra_disc) : '', xdm: src && src.extra_disc_mode || 'amt'   // overall discount (052)
     };

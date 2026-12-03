@@ -71,7 +71,7 @@ end $$;
 drop trigger if exists sales_docs_rules on public.sales_docs;
 create trigger sales_docs_rules before insert or update on public.sales_docs for each row execute function public.sales_docs_rules();
 
--- the share link shows the overall discount too
+-- the share link shows the overall discount too, and the client's phone (the quotation prints "name · phone")
 create or replace function public.sales_doc_view(p_token text) returns jsonb
   language plpgsql stable security definer set search_path = public as $$
 declare d public.sales_docs; p public.parties; s jsonb; banks jsonb;
@@ -89,7 +89,7 @@ begin
     'extra_disc', d.extra_disc, 'extra_disc_mode', d.extra_disc_mode, 'extra_disc_amt', d.extra_disc_amt,
     'round_off', d.round_off, 'total', d.total, 'paid', case when d.kind = 'quotation' then 0 else d.paid end,
     'terms', d.terms, 'pay_terms', d.pay_terms, 'notes', d.notes, 'supply_state', d.supply_state, 'status', d.status,
-    'party', jsonb_build_object('name', p.name, 'gstin', p.gstin, 'address', p.address, 'state', p.state),
+    'party', jsonb_build_object('name', p.name, 'phone', p.phone, 'gstin', p.gstin, 'address', p.address, 'state', p.state),
     'company', (s - 'quote_days') || jsonb_build_object('gstin', case when d.kind = 'gst_invoice' then s ->> 'gstin' end), 'banks', banks);
 end $$;
 revoke all on function public.sales_doc_view(text) from public;
