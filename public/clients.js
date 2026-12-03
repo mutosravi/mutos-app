@@ -136,8 +136,13 @@
     return list.slice().sort(f);
   }
   const sortSel = (id, v) => '<select class="sb-field" id="' + id + '" aria-label="Sort" style="flex:0 0 auto;max-width:170px">' + SORTS.map(([k, l]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>Sort: ' + esc(l) + '</option>').join('') + '</select>';
-  async function open() {
+  // opened from Needs you "Client itineraries" or the phone notice of a family's Send (3 Dec 2026, Ravi: "Client who have filled
+  // their details must be shown on top first"): the families with new details come first under their own heading, whatever the sort.
+  // Stays on while this window is moved around (tabs, sort, back from a client); Done turns it off.
+  let freshTop = false;
+  async function open(opts) {
     if (!api) { alert('The board is still loading.'); return; }
+    if (opts && opts.fresh === true) { freshTop = true; clientsTab = 'coming'; }
     try { await load(); } catch (e) { const why = app.whyRefused ? await app.whyRefused(e) : null; api.toast(why || 'Could not load clients: ' + (e.message || e) + (/does not exist/.test(String(e.message || e)) ? '. Run supabase/004_studio.sql first.' : '')); return; }
     sync();
     // Coming up | Past (12 Nov 2026, Ravi: "what about clients? I need to see data copied"): past weddings with Data, History and payments
@@ -151,7 +156,7 @@
       // past clients get Gmails too (24 Nov 2026, Ravi: "No option to add gmail for past clients?"): the family signs in for their photos & films and payments
       (() => { const l = links.find(x => x.wedding_key === w.key); return l ? '<button type="button" class="sb-btn-sm secondary" data-mails="' + esc(w.key) + '">Gmails (' + ((l.emails || []).length) + ')</button>' : '<button type="button" class="sb-btn-sm secondary" data-make="' + esc(w.key) + '">Add client Gmail</button>'; })() + '</div>' +
       (() => { const l = links.find(x => x.wedding_key === w.key); return l && (l.emails || []).length ? '<div class="sb-manage-sub" style="margin-top:4px">Signs in with: ' + esc(l.emails.join(', ')) + '</div>' : ''; })() + '</div>';
-    const html = tabs + '<div class="sb-modal-list" id="cl-list">' + (past ? (ws.length ? ws.map(pastRow).join('') : '<p class="sb-modal-empty">No past clients on the board.</p>') : ws.length ? ws.map(w => {
+    const comingRow = w => {
       const s = stateOf(w), sx = strays(w);
       return '<div class="sb-manage-row cl-row" data-q="' + esc((w.title + ' ' + w.events.map(e => e.name).join(' ')).toLowerCase()) + '" style="display:block;padding:10px 8px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:14px">' + esc(w.title) + '</b>' + occTag(w) + '<br><span class="sb-manage-sub">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '') + (w.phone ? ' · ' + w.phone : '')) + '</span>' +
         (sx.length ? '<div class="cl-stray" style="margin-top:6px;background:#f2dfa7;color:#5c4410;border-radius:10px;padding:6px 8px;font-size:12.5px;line-height:1.4">Same phone, but not under this client (the family will not see them): <b>' + esc(sx.map(e => e.name + ' (' + dayName(e.date) + ')').join(', ')) + '</b>' +
@@ -160,9 +165,17 @@
         (s.l ? (s.l.emails && s.l.emails.length ? '<a class="sb-btn-sm wa" data-wa="' + esc(w.key) + '" href="#">WhatsApp</a>' : '') + '<button type="button" class="sb-btn-sm secondary" data-mails="' + esc(w.key) + '">Gmails (' + ((s.l.emails || []).length) + ')</button><a class="sb-btn-sm secondary" href="' + esc(previewOf(s.l)) + '" target="_blank" rel="noopener">Open &amp; edit</a>' + (s.it && s.it.updated_at ? '<button type="button" class="sb-btn-sm" data-see="' + esc(w.key) + '">See answers</button>' : '')
           : '<button type="button" class="sb-btn-sm" data-make="' + esc(w.key) + '">Add client Gmail</button>') + '</div>' +
         (s.l && !(s.l.emails || []).length ? '<div class="sb-manage-sub" style="color:#7a2d1e;margin-top:4px">No Gmail yet: the family cannot sign in. Tap Gmails.</div>' : s.l ? '<div class="sb-manage-sub" style="margin-top:4px">Signs in with: ' + esc(s.l.emails.join(', ')) + '</div>' : '') + '</div>';
-    }).join('') : '<p class="sb-modal-empty">No upcoming clients on the board. Past ones are under Past.</p>') + '</div>';
+    };
+    const freshWs = !past && freshTop ? ws.filter(w => stateOf(w).fresh).sort((a, b) => String(stateOf(b).it.submitted_at).localeCompare(String(stateOf(a).it.submitted_at))) : [];
+    const restWs = freshWs.length ? ws.filter(w => !freshWs.includes(w)) : ws;
+    const comingHtml = !ws.length ? '<p class="sb-modal-empty">No upcoming clients on the board. Past ones are under Past.</p>'
+      : freshWs.length ? '<div class="cl-sec" id="cl-fresh"><span>Sent new details</span><span class="cl-secn">' + freshWs.length + '</span></div>' + freshWs.map(w => comingRow(w).replace('class="sb-manage-row cl-row"', 'class="sb-manage-row cl-row cl-new"')).join('') +
+        (restWs.length ? '<div class="cl-sec"><span>All other clients</span><span class="cl-secn">' + restWs.length + '</span></div>' + restWs.map(comingRow).join('') : '')
+      : ws.map(comingRow).join('');
+    const html = tabs + (freshTop && !past ? '<style>.cl-sec{display:flex;align-items:center;gap:8px;margin:10px 8px 2px;font:700 11.5px/1 inherit;letter-spacing:.07em;text-transform:uppercase;color:var(--muted,#6f5f63)}.cl-secn{background:var(--ink,#2a1e22);color:#fff;border-radius:999px;padding:3px 8px;font-size:11px;letter-spacing:0}.cl-new{box-shadow:inset 3px 0 0 #c9973f;background:#fdf8ec}</style>' : '') +
+      '<div class="sb-modal-list" id="cl-list">' + (past ? (ws.length ? ws.map(pastRow).join('') : '<p class="sb-modal-empty">No past clients on the board.</p>') : comingHtml) + '</div>';
     const modal = api.makeModal(api.modalHead('Clients', 'Add the family\'s Gmail(s) to a client (wedding, birthday, anniversary, event…). They sign in at ' + location.host + '/client with that Gmail and fill time, venue, address and contact for every function. Nobody else can open it.') + html + '<div class="sb-modal-foot"><button type="button" class="secondary" id="cl-find">Find client data</button><button type="button" class="secondary" id="cl-joinsel">Join shoots into one client</button><button type="button" class="secondary" id="cl-packages">Packages</button><button type="button" id="cl-done">Done</button></div>', true);
-    modal.querySelector('#cl-done').addEventListener('click', api.closeModal);
+    modal.querySelector('#cl-done').addEventListener('click', () => { freshTop = false; api.closeModal(); });
     modal.querySelectorAll('[data-join]').forEach(b => b.addEventListener('click', () => {
       const w = ws.find(x => x.key === b.dataset.join), name = w.events[0].wedding, sx = strays(w); if (!w || !name || !sx.length) return;
       if (!confirm('Put ' + sx.map(e => e.name).join(', ') + ' into the wedding "' + name + '"? The family will then see ' + (sx.length > 1 ? 'them' : 'it') + ' on their page too.')) return;

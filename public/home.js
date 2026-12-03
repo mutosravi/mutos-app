@@ -256,8 +256,8 @@
     if (csum && csum.requests && !sup()) needs.splice(0, 0, ['requests', 'peach', csum.requests, 'Service requests', 'families asked for something more']);
     if (csum && csum.review && !sup()) needs.splice(0, 0, ['review', 'lilac', csum.review, 'Ready to check', 'work the editors handed over']);
     if (csum && csum.expired && !sup()) needs.push(['explinks', 'sand', csum.expired, 'Expired download links', 'delete the files on Drive, then clear the link']);
-    if (csum && csum.overdue && !sup()) needs.splice(0, 0, ['clients', 'peach', csum.overdue, 'Payments overdue', 'from families']);
-    if (csum && csum.dueSoon && !sup()) needs.push(['clients', 'sand', csum.dueSoon, 'Payments due', 'in the next 7 days']);
+    if (csum && csum.overdue && !sup()) needs.splice(0, 0, ['cpay', 'peach', csum.overdue, 'Payments overdue', 'from families']);
+    if (csum && csum.dueSoon && !sup()) needs.push(['cpay', 'sand', csum.dueSoon, 'Payments due', 'in the next 7 days']);
     if (u && u.unconf.length && !sup()) needs.push(['updates', 'sand', u.unconf.length, 'Not confirmed', 'by crew, next 7 days']);
     if (u && u.data.length && !sup()) needs.push(['updates', 'sand', u.data.length, 'Data handover', 'still with the crew']);
     // memory cards (014_cards.sql): returned to the office and waiting, footage not copied for over a day, lost
@@ -265,8 +265,10 @@
       if (cardSum.lost) needs.splice(0, 0, ['cards', 'peach', cardSum.lost, 'Card lost', 'check it now']);
       if (cardSum.holdOld) needs.splice(Math.min(1, needs.length), 0, ['cards', 'peach', cardSum.holdOld, 'Cards not copied', 'on hold for over a day']);
     }
-    h += '<div class="sechead"><h2>Needs you</h2>' + (needs.length > 4 ? '<button type="button" class="allbtn" id="mh-needs-all">All ' + needs.length + ICON('chev').replace('<svg', '<svg width="14" height="14"') + '</button>' : '') + '</div>';
-    h += needs.length ? '<div class="needs" id="mh-needs">' + needs.map(([k, cls, n, title, sub], i) => '<button type="button" class="need ' + cls + '" data-need="' + k + '"' + (i > 3 ? ' hidden' : '') + '><span class="n">' + n + (k === 'inbox' || (k === 'updates' && i === 0) ? ' new' : '') + '</span><strong>' + esc(title) + '</strong><span>' + esc(sub) + '</span></button>').join('') + '</div>'
+    // "All" stays open after visiting a section and coming back (3 Dec 2026, Ravi); "Show less" closes it again
+    const allOn = needsAll() && needs.length > 4;
+    h += '<div class="sechead"><h2>Needs you</h2>' + (needs.length > 4 ? '<button type="button" class="allbtn" id="mh-needs-all" aria-expanded="' + allOn + '">' + (allOn ? 'Show less' : 'All ' + needs.length + ICON('chev').replace('<svg', '<svg width="14" height="14"')) + '</button>' : '') + '</div>';
+    h += needs.length ? '<div class="needs" id="mh-needs">' + needs.map(([k, cls, n, title, sub], i) => '<button type="button" class="need ' + cls + '" data-need="' + k + '" data-newtab="/board.html?need=' + k + '"' + (i > 3 && !allOn ? ' hidden' : '') + '><span class="n">' + n + (k === 'inbox' || (k === 'updates' && i === 0) ? ' new' : '') + '</span><strong>' + esc(title) + '</strong><span>' + esc(sub) + '</span></button>').join('') + '</div>'
       : '<div class="allclear">Nothing needs you right now. 🎉</div>';
     // quick menu
     const cs = window.MUTOS_CLIENTS && window.MUTOS_CLIENTS.summary ? window.MUTOS_CLIENTS.summary() : null;
@@ -291,14 +293,32 @@
     // actions
     body.querySelectorAll('[data-filter-go]').forEach(b => b.addEventListener('click', () => toBoard(() => { const f = document.querySelector('#sb-filter-chips [data-filter="' + b.dataset.filterGo + '"]'); if (f) f.click(); a.goToDate(t); })));
     body.querySelectorAll('[data-go-date]').forEach(b => b.addEventListener('click', () => toBoard(() => { if (b.dataset.goDate) a.goToDate(b.dataset.goDate); })));
-    body.querySelectorAll('[data-need]').forEach(b => b.addEventListener('click', () => {
-      const k = b.dataset.need;
-      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') window.MUTOS_CLIENTS.open(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'leads') (window.MUTOS_GO || (u => location.assign(u)))('/sales.html?tab=leads'); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
-      else toBoard(() => { const f = document.querySelector('#sb-filter-chips [data-filter="' + (k === 'short' ? 'short' : 'clash') + '"]'); if (f) f.click(); window.scrollTo(0, 0); });
-    }));
-    const na = document.getElementById('mh-needs-all'); if (na) na.addEventListener('click', () => { body.querySelectorAll('#mh-needs [hidden]').forEach(x => { x.hidden = false; }); na.remove(); });
+    body.querySelectorAll('[data-need]').forEach(b => b.addEventListener('click', () => runNeed(b.dataset.need)));
+    const na = document.getElementById('mh-needs-all'); if (na) na.addEventListener('click', () => { needsAll(!allOn); render(); });
     body.querySelectorAll('[data-desk]').forEach(b => b.addEventListener('click', () => openDesk(b.dataset.desk)));
     body.querySelectorAll('[data-tile]').forEach(b => b.addEventListener('click', () => runTile(b.dataset.tile)));
+  }
+  const needsAll = v => { try { if (v === undefined) return sessionStorage.getItem('mutos-needs-all') === '1'; sessionStorage.setItem('mutos-needs-all', v ? '1' : '0'); } catch (e) { return false; } return v; };
+  // a Needs you card (also from a link: board.html?need=<k>, e.g. opened in a new tab)
+  function runNeed(k) {
+    const a = api(); if (!a) return;
+    {
+      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') window.MUTOS_CLIENTS.open({ fresh: true }); else if (k === 'cpay') window.MUTOS_CLIENTS.open(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'leads') (window.MUTOS_GO || (u => location.assign(u)))('/sales.html?tab=leads'); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
+      else if (k === 'short' || k === 'clash') toBoard(() => { const f = document.querySelector('#sb-filter-chips [data-filter="' + (k === 'short' ? 'short' : 'clash') + '"]'); if (f) f.click(); window.scrollTo(0, 0); });
+    }
+  }
+  // links into this page (a phone notice, or a button opened in a new tab, 3 Dec 2026): ?clients=new · ?need=<k> · ?desk=<k> · ?tile=<k>
+  function deepLink() {
+    const q = new URLSearchParams(location.search), cl = q.get('clients'), need = q.get('need'), desk = q.get('desk'), tile = q.get('tile');
+    if (!(cl || need || desk || tile)) return;
+    ['clients', 'need', 'desk', 'tile'].forEach(k => q.delete(k));
+    history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+    let n = 0; const w = setInterval(() => {
+      if (++n > 100) { clearInterval(w); return; }
+      if (!api() || ((cl || need) && !window.MUTOS_CLIENTS)) return;
+      clearInterval(w);
+      setTimeout(() => { if (cl === 'new') window.MUTOS_CLIENTS.open({ fresh: true }); else if (need) runNeed(need); else if (desk && desks().some(x => x.k === desk)) { if (view() !== 'home') show('home'); openDesk(desk); } else if (tile) runTile(tile); }, 300);
+    }, 200);
   }
 
   // my attendance today (anyone with an active employees row except the owner)
@@ -433,6 +453,7 @@
       } catch (e) {}
     })();
     const wait = setInterval(() => { if (api()) { clearInterval(wait); render(); } }, 300);
+    deepLink();
     // the board's own windows close back to whatever was showing; refresh Home when one closes
     new MutationObserver(() => { if (!document.getElementById('sb-active-modal')) render(); }).observe(document.body, { childList: true });
   });

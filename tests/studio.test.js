@@ -229,6 +229,8 @@ function rpc(fn, a, e) {
     const f = (T.client_feed.get(l.wedding_key) || {}).data || {}, t0 = istDay(), t1 = istDay(1);
     return { data: { functions: (f.functions || []).filter(x => x.date >= t0 && (desk || x.date <= t1)).map(x => ({ id: x.id, name: x.name, date: x.date, slot: x.slot, team: ((f.team || {})[x.id] || []).map(t => Object.assign({}, t, { photo: (([...T.team_photos.values()].find(y => y.status === 'approved' && y.names.includes(String(t.name).trim().toLowerCase())) || {}).upload) || null })) })) }, error: null };
   }
+  // 055: the family's page puts its saved details on the board (Done / Save); recorded here, the SQL is tested in rls_client_apply_save.sql
+  if (fn === 'client_apply_now') { const l = [...T.client_links.values()].find(x => x.token === a.p_token && x.active); if (!l) return { data: { error: 'This page is not active.' }, error: null }; const famIs = l.emails.includes(e); if (famIs) applyCalls.push({ key: l.wedding_key, by: e }); return { data: { ok: true, applied: famIs ? 1 : 0 }, error: null }; }
   if (fn === 'client_list') return { data: [...T.client_links.values()].filter(l => l.active && l.emails.includes(e)).map(l => ({ token: l.token, title: l.title })), error: null };
   if (fn === 'client_get' || fn === 'client_save') {
     const l = [...T.client_links.values()].find(x => x.token === a.p_token && x.active);
@@ -443,7 +445,7 @@ function handle(e, d) {
 function seed(dir, coll) { const p = path.join(DATA, dir); if (!fs.existsSync(p)) return 0; let n = 0; fs.readdirSync(p).forEach(f => { const data = JSON.parse(fs.readFileSync(path.join(p, f))); const id = data.id || f.replace(/\.json$/, ''); delete data.id; T.docs.set(coll + '/' + id, { collection: coll, id, data }); n++; }); return n; }
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 // the Worker's photo routes (worker/photos.js), faked: off until driveOn (then a family's photos "go to Drive" = kept in uploads)
-let driveOn = false, photoUser = null; const uploads = new Map(), deliverUploads = new Map(), deliverShared = [];
+let driveOn = false, photoUser = null; const applyCalls = []; const uploads = new Map(), deliverUploads = new Map(), deliverShared = [];
 const TINY = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 function photoApi(q, s) {
   const send = (o, st = 200) => { s.writeHead(st, { 'content-type': 'application/json' }); s.end(JSON.stringify(o)); };
@@ -587,11 +589,17 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   if (shortFn) { if (shortFn.id !== f0) await fam.click('[data-open="' + shortFn.id + '"]'); ok(/5-hour coverage/.test(await fam.textContent('[data-card="' + shortFn.id + '"] .fn-body')) && await fam.isVisible('[data-card="' + shortFn.id + '"] .shortnote'), 'a short event warns: our team covers 5 hours from the start'); await fam.evaluate(() => window.scrollTo(0, 0)); await fam.screenshot({ path: path.join(SHOTS, 'client-short.png'), fullPage: true }); if (shortFn.id !== f0) await fam.click('[data-open="' + f0 + '"]'); }
   const fullFn = wed.events.find(e => e.eventType === 'full');
   if (fullFn) ok(!(await fam.$('[data-card="' + fullFn.id + '"] .shortnote')), 'no 5-hour note on a full-day event');
-  await fam.fill('[data-k="' + f0 + '"][data-f="time"]', '19:30'); await fam.fill('[data-k="' + f0 + '"][data-f="venue"]', 'Taj Mahal Hotel'); await fam.fill('[data-k="' + f0 + '"][data-f="address"]', 'Vipin Khand, Gomti Nagar, Lucknow');
+  await fam.fill('[data-k="' + f0 + '"][data-f="time"]', '19:30');
+  // the time limit as they type (3 Dec 2026, Ravi): short = 7:30 pm – 12:30 am (5 h); full = from 7:30 pm
+  { const covT = await fam.textContent('[data-cov="' + f0 + '"]'), isShort = wed.events[0].eventType !== 'full';
+    ok(isShort ? /5-hour coverage · 7:30 pm – 12:30 am/.test(covT) && /reaching at 7:00 pm/.test(covT) : /Full-event coverage from 7:30 pm/.test(covT) && /reaches at 7:00 pm/.test(covT), 'typing the start time shows the coverage: ' + covT.slice(0, 60)); }
+  await fam.fill('[data-k="' + f0 + '"][data-f="venue"]', 'Taj Mahal Hotel'); await fam.fill('[data-k="' + f0 + '"][data-f="address"]', 'Vipin Khand, Gomti Nagar, Lucknow');
   await fam.fill('[data-k="' + f0 + '"][data-f="map"]', 'https://maps.app.goo.gl/abc123'); await fam.fill('[data-k="' + f0 + '"][data-f="contact"]', 'Rahul (brother)'); await fam.fill('[data-k="' + f0 + '"][data-f="phone"]', '9876511111');
   await fam.click('#add-fn'); await fam.fill('[data-k="x0"][data-f="name"]', 'Tilak'); await fam.fill('[data-k="x0"][data-f="date"]', istDay(40)); await fam.fill('[data-k="x0"][data-f="venue"]', 'Home'); await fam.fill('[data-k="x0"][data-f="address"]', 'Indira Nagar'); await fam.fill('[data-k="x0"][data-f="time"]', '11:00');
   await fam.screenshot({ path: path.join(SHOTS, 'client-page.png'), fullPage: false });
-  await fam.click('[data-card="x0"] [data-close]'); ok(/Ready/.test(await fam.textContent('[data-card="x0"] .fn-sum')) && /Ready/.test(await fam.textContent('[data-card="' + f0 + '"] .fn-sum')), 'filled functions show Ready');
+  await fam.click('[data-card="x0"] [data-close]'); await fam.waitForTimeout(400);
+  ok(applyCalls.some(x => x.key === wed.key && x.by === FAM), 'Done on a card puts the saved details on the board (client_apply_now), no Send needed');
+  ok(/Ready/.test(await fam.textContent('[data-card="x0"] .fn-sum')) && /Ready/.test(await fam.textContent('[data-card="' + f0 + '"] .fn-sum')), 'filled functions show Ready');
   await fam.click('#send'); await fam.waitForFunction(() => /Sent to Muto/.test(document.getElementById('top').textContent));
   const it = T.client_itinerary.get(wed.key);
   ok(it && it.submitted_at && it.data[f0].venue === 'Taj Mahal Hotel' && it.data.extra[0].name === 'Tilak', 'answers and the extra function reach the studio');
@@ -605,6 +613,8 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   ok((await owner.textContent('#mh-body')).includes('Client itineraries'), 'Home "Needs you" shows client itineraries to check');
   await owner.click('[data-need="clients"]'); await owner.waitForSelector('.sb-modal [data-see="' + wed.key + '"]');
   ok((await owner.textContent('.sb-modal')).includes('New answers to check'), 'Clients shows new answers');
+  // opened from Needs you: the families who sent details come first, under their own heading (3 Dec 2026, Ravi)
+  ok(await owner.isVisible('#cl-fresh') && await owner.$eval('#cl-list .cl-row', (r, k) => r.classList.contains('cl-new') && !!r.querySelector('[data-see="' + k + '"]'), wed.key), 'Needs you → Clients: "Sent new details" on top with this family first');
   await owner.click('.sb-modal [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal [data-apply="' + f0 + '"]');
   await owner.click('.sb-modal [data-apply="' + f0 + '"]');
   const ev0 = await owner.evaluate(id => window.__boardApi.state().events.find(e => e.id === id), f0);
@@ -617,6 +627,35 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   ok(!!T.client_itinerary.get(wed.key).reviewed_at, 'marked as checked');
   await owner.waitForTimeout(4500);
   ok(T.client_feed.get(wed.key).data.functions.length === wed.events.length + 1, 'the family now sees the new function on their link too');
+
+  // ── 3b. Needs you "All" stays open; right-click a button → Open in new tab (3 Dec 2026, Ravi) ──
+  await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-needs .need', { timeout: 20000 });
+  if (await owner.$('#mh-needs-all')) {
+    await owner.click('#mh-needs-all'); await owner.waitForTimeout(200);
+    const shown = () => owner.$$eval('#mh-needs .need', l => l.filter(x => !x.hidden).length);
+    const all = await owner.$$eval('#mh-needs .need', l => l.length);
+    ok(await shown() === all && /Show less/.test(await owner.textContent('#mh-needs-all')), 'Needs you → All shows every card, the button says Show less');
+    await owner.click('[data-mh-view="board"]'); await owner.waitForTimeout(300); await owner.click('[data-mh-view="home"]'); await owner.waitForSelector('#mh-needs .need');
+    ok(await shown() === all, 'going to another section and coming back keeps them all open');
+    await owner.click('#mh-needs-all'); await owner.waitForTimeout(200);
+    ok(await shown() === 4, 'Show less: back to 4');
+  } else ok(true, '(4 or fewer Needs you cards here: nothing to keep open)');
+  await owner.click('[data-desk="clients"]', { button: 'right' }); await owner.waitForSelector('#mutos-ctx');
+  ok(/Open in new tab/.test(await owner.textContent('#mutos-ctx')) && /Copy link/.test(await owner.textContent('#mutos-ctx')) && !(await owner.$('#mh-desk')), 'right-click a desk: Open in new tab / new window / Copy link (the desk itself does not open)');
+  const [nt] = await Promise.all([owner.context().waitForEvent('page'), owner.click('#mutos-ctx [data-act="tab"]')]);
+  await nt.waitForSelector('#mh-desk [data-tile="clients"]', { timeout: 20000 });
+  ok(/\/board\.html$/.test(new URL(nt.url()).pathname) && !/desk=/.test(nt.url()), 'the new tab opens the Clients desk (board.html?desk=clients, then the address is tidied)');
+  await nt.close();
+  const needK = await owner.getAttribute('#mh-needs .need', 'data-need');
+  const [nt2] = await Promise.all([owner.context().waitForEvent('page'), owner.click('#mh-needs .need', { modifiers: ['ControlOrMeta'] })]);
+  ok(nt2.url().includes('need=' + needK) && !(await owner.$('.sb-modal')), '⌘/Ctrl-click a Needs you card (' + needK + ') opens it in a new tab, not here');
+  await nt2.close();
+  await owner.goto(B + '/board.html?clients=new'); await owner.waitForSelector('.sb-modal #cl-list', { timeout: 20000 });
+  ok(await owner.isVisible('.sb-modal #cl-list'), 'a family\'s phone notice (board.html?clients=new) opens Clients with new details first');
+  await owner.goto(B + '/desk.html'); await owner.waitForSelector('.tab[data-tab="drives"]');
+  await owner.click('.tab[data-tab="drives"]', { button: 'right' }); await owner.waitForSelector('#mutos-ctx');
+  ok(true, 'page tabs (Work desk → Drives) have the menu too'); await owner.keyboard.press('Escape');
+  ok(!(await owner.$('#mutos-ctx')), 'Esc closes it');
 
   // ── 4. attendance set-up by the owner ──
   await owner.goto(B + '/attendance.html'); await owner.waitForSelector('#tab-today .hello');

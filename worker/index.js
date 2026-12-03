@@ -18,7 +18,8 @@ function db(env, fetchFn) {
   return {
     async get(path) { const r = await fetchFn(base + path, { headers }); if (!r.ok) throw new Error('database ' + r.status + ' ' + (await r.text()).slice(0, 200)); return r.json(); },
     async patch(path, body) { await fetchFn(base + path, { method: 'PATCH', headers, body: JSON.stringify(body) }); },
-    async del(path) { await fetchFn(base + path, { method: 'DELETE', headers }); }
+    async del(path) { await fetchFn(base + path, { method: 'DELETE', headers }); },
+    async rpc(name, args) { const r = await fetchFn(base + 'rpc/' + name, { method: 'POST', headers, body: JSON.stringify(args || {}) }); if (!r.ok) throw new Error('database ' + r.status + ' ' + (await r.text()).slice(0, 200)); return r.json(); }
   };
 }
 export const NOTICE_CRON = '*/5 * * * *';
@@ -215,6 +216,27 @@ export async function runLeadReminders(env, fetchFn = fetch, now = new Date()) {
   return { people, sent, leads: rows.length, told };
 }
 // a family asked for a service on their page (044): tell the admin and the managers
+// a family pressed Send on their page (3 Dec 2026, Ravi): the admin and managers are told; the notice opens the Clients window with
+// the families who sent details on top (board.html?clients=new)
+export async function notifyItineraryApi(request, env, fetchFn = fetch) {
+  if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return Response.json({ sent: 0, note: 'Phone notifications are not set up.' });
+  const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!token) return Response.json({ error: 'Sign in first.' }, { status: 401 });
+  const u = await fetchFn(String(env.SUPABASE_URL).replace(/\/+$/, '') + '/auth/v1/user', { headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + token } });
+  if (!u.ok) return Response.json({ error: 'Sign in again.' }, { status: 401 });
+  const email = String((await u.json()).email || '').toLowerCase(), store = db(env, fetchFn);
+  const body = await request.json().catch(() => ({}));
+  if (!/^[0-9a-f-]{36}$/i.test(String(body.token))) return Response.json({ error: 'Unknown page.' }, { status: 400 });
+  const [l] = await store.get('client_links?select=title,emails,wedding_key&token=eq.' + body.token);
+  if (!l || !(l.emails || []).map(x => String(x).toLowerCase()).includes(email)) return Response.json({ error: 'Only the family can send this notice.' }, { status: 403 });
+  const [it] = await store.get('client_itinerary?select=submitted_at&wedding_key=eq.' + encodeURIComponent(l.wedding_key));
+  if (!it || !it.submitted_at || Date.now() - Date.parse(it.submitted_at) > 10 * 60e3) return Response.json({ sent: 0 });   // only right after a real Send
+  const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'manager']))).map(m => m.email);
+  const keys = await phoneKeys(store, office, []);
+  const msg = { title: 'Details from ' + (l.title || 'a family'), body: (l.title || 'A family') + ' sent their function details. Venues and report times are on the board.', tag: 'itin-' + l.wedding_key, url: '/board.html?clients=new' };
+  const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
+  return Response.json({ sent: subs.length ? await deliver(env, store, subs, msg, fetchFn) : 0 });
+}
 export async function notifyRequestApi(request, env, fetchFn = fetch) {
   if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return Response.json({ sent: 0, note: 'Phone notifications are not set up.' });
   const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -395,6 +417,9 @@ export default {
     if (url.pathname === '/api/notify-request' && request.method === 'POST') {
       try { return await notifyRequestApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
+    if (url.pathname === '/api/notify-itinerary' && request.method === 'POST') {
+      try { return await notifyItineraryApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
+    }
     if (url.pathname === '/api/notify-pay' && request.method === 'POST') {
       try { return await notifyPayApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
@@ -415,8 +440,12 @@ export default {
   async scheduled(event, env, ctx) {
     if (event.cron === NOTICE_CRON) {   // every 5 minutes: the shoot notices (swaps, changes, family venues) + a photo move if one is running
       if (env.SUPABASE_SECRET_KEY && env.BACKUPS) ctx.waitUntil(moveTick(env).then(r => { if (!r.idle) console.log('photo move', JSON.stringify(r)); }).catch(e => console.log('photo move failed', e)));
+      // the families' saves that never pressed Send or Done (closed the page): onto the board 3 minutes later (055)
+      // (before the notices, so the crew hear about a new venue in the same run)
+      const forms = env.SUPABASE_SECRET_KEY ? db(env, fetch).rpc('client_apply_pending').then(r => { if (r && r.forms) console.log('family forms applied', JSON.stringify(r)); }).catch(e => console.log('family forms failed (run 055?)', e)) : Promise.resolve();
+      ctx.waitUntil(forms);
       if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return;
-      ctx.waitUntil(flushShootNotices(env).then(r => { if (r.people) console.log('shoot notices', JSON.stringify(r)); }).catch(e => console.log('shoot notices failed', e)));
+      ctx.waitUntil(forms.then(() => flushShootNotices(env)).then(r => { if (r.people) console.log('shoot notices', JSON.stringify(r)); }).catch(e => console.log('shoot notices failed', e)));
       return;
     }
     if (event.cron === BACKUP_CRON) {

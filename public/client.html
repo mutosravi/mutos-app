@@ -53,6 +53,8 @@
 .fn.open .fn-body { display: block; }
 .shortnote { background: #fbf1d9; color: #5c4410; border-radius: 14px; padding: 10px 12px; font-size: 13.5px; line-height: 1.45; margin-top: 2px; }
 .shortnote b { display: block; font-size: 13.5px; }
+.covnote { background: #eef3ef; color: #2f5d3a; border-radius: 14px; padding: 10px 12px; font-size: 13.5px; line-height: 1.45; margin-top: 2px; }
+.covnote b { display: block; font-size: 13.5px; }
 .bar .pillbtn.pulse { box-shadow: 0 0 0 3px var(--honey); }
 .done-btn { margin-top: 14px; width: 100%; }
 .sechead2 { margin: 22px 2px 4px; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
@@ -224,6 +226,19 @@
   const summaryOf = a => filled(a) ? [a.time ? 'Starts ' + t12(a.time) : '', a.venue].filter(Boolean).join(' · ') : 'Time, venue and address needed';
   // short events: the team covers 5 hours from the start (Ravi, 11 Nov 2026)
   const shortNote = '<div class="shortnote"><b>Short event: 5-hour coverage</b>Our team covers up to 5 hours from the start time. Please plan the main rituals within those 5 hours, and tell us early if you need longer.</div>';
+  // the time limit as soon as they type the start time (3 Dec 2026, Ravi: "They must see time limit when they mention schedule"):
+  // short events = 5 hours from the start ("7:30 pm – 12:30 am"); full events = from the start, and a wedding's vidaai till 8 am
+  // (point 13 of Muto's terms)
+  const addMin = (t, m) => { const [h, mm] = String(t).split(':').map(Number); const x = ((h * 60 + (mm || 0) + m) % 1440 + 1440) % 1440; return String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); };
+  const okTime = t => /^([01]?\d|2[0-3]):[0-5]\d/.test(String(t || ''));
+  function covInner(f, a) {
+    const t = a && a.time, short = f.type === 'short';
+    if (short) return okTime(t) ? '<b>Short event: 5-hour coverage · ' + t12(t) + ' – ' + t12(addMin(t, 300)) + '</b>Our team covers 5 hours from your start time (reaching at ' + t12(addMin(t, -30)) + '). Please plan the main rituals within this time, and tell us early if you need longer.'
+      : '<b>Short event: 5-hour coverage</b>Our team covers up to 5 hours from the start time. Please plan the main rituals within those 5 hours, and tell us early if you need longer.';
+    if (!okTime(t)) return '';
+    return '<b>Full-event coverage from ' + t12(t) + '</b>Our team reaches at ' + t12(addMin(t, -30)) + '.' + (/wedding|shaadi|vivah|phere/i.test(f.name || '') ? ' Vidaai is covered till 8 am.' : '');
+  }
+  const covNote = (f, a) => { const inner = covInner(f, a); return '<div class="' + (f.type === 'short' ? 'shortnote' : 'covnote') + '" data-cov="' + esc(f.id) + '"' + (inner ? '' : ' hidden') + '>' + inner + '</div>'; };
   const fcard = (key, cls, sumInner, body) => '<article class="fn' + cls + (openKey === key ? ' open' : '') + '" data-card="' + esc(key) + '"><button type="button" class="fn-sum" data-open="' + esc(key) + '" aria-expanded="' + (openKey === key) + '">' + sumInner + chev + '</button><div class="fn-body">' + body + '</div></article>';
   const doneBtn = '<button type="button" class="pillbtn light done-btn" data-close>Done</button>';
   const coupleTitle = () => { const c2 = ans.couple || {}; return c2.bride && c2.groom ? String(c2.bride).trim().split(/\s+/)[0] + ' & ' + String(c2.groom).trim().split(/\s+/)[0] : ''; };
@@ -329,7 +344,7 @@
       fnH += fcard(f.id, ok ? ' done' : '',
         (f.date ? dblock(f.date) : '') + '<span class="txt"><h2>' + esc(f.name) + '</h2><span class="meta">' + esc([f.date ? dayName(f.date).split(',')[0] : '', f.slot].filter(Boolean).join(' · ')) + '</span><span class="meta" style="display:block">' + esc(summaryOf(a)) + '</span></span>' +
         '<span class="go' + (ok ? ' ok' : '') + '">' + (ok ? 'Ready' : 'Add details') + '</span>',
-        (short ? shortNote : '') + '<div class="grid">' + FIELDS.map(F => field(f.id, a, F)).join('') +
+        covNote(f, a) + '<div class="grid">' + FIELDS.map(F => field(f.id, a, F)).join('') +
         '<label class="wide" style="flex-direction:row;align-items:center;gap:8px;font-weight:400;color:var(--ink)"><input type="checkbox" data-k="' + esc(f.id) + '" data-f="changed"' + (a.changed ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--rose)">The date or time has changed (write the new one in the notes)</label></div>' + doneBtn);
     });
     ans.extra.forEach((a, i) => {
@@ -392,11 +407,12 @@
     if (studio) $('send').hidden = true;
     if (preview) $('list').querySelectorAll('input, textarea, select').forEach(x => { x.disabled = true; });
     $('list').querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.open; openKey = openKey === k ? null : k; render(); if (openKey) { const el = $('list').querySelector('[data-card="' + k + '"]'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }));
-    $('list').querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { const k = openKey; openKey = null; render(); if (dirty) save(false); const el = k && $('list').querySelector('[data-card="' + k + '"]'); if (el) el.scrollIntoView({ block: 'nearest' }); }));
+    $('list').querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { const k = openKey; openKey = null; render(); (dirty ? save(false) : Promise.resolve(true)).then(ok => { if (ok) applyNow(); }); const el = k && $('list').querySelector('[data-card="' + k + '"]'); if (el) el.scrollIntoView({ block: 'nearest' }); }));
     $('list').querySelectorAll('[data-f]').forEach(inp => inp.addEventListener(inp.type === 'checkbox' || inp.tagName === 'SELECT' ? 'change' : 'input', () => {
       const k = inp.dataset.k, f = inp.dataset.f, list = /^[xcvr]\d+$/.test(k) ? { x: ans.extra, c: ans.contacts, v: ans.vip, r: ans.refs }[k[0]] : null, obj = list ? list[Number(k.slice(1))] : (ans[k] = ans[k] || {});
       obj[f] = inp.type === 'checkbox' ? inp.checked : inp.value.trim();
       dirty = true; $('saved').textContent = 'Not saved yet'; scheduleSave();
+      if (f === 'time' && !list) { const cv = $('list').querySelector('[data-cov="' + CSS.escape(k) + '"]'), fn = fns.find(x => x.id === k); if (cv && fn) { const inner = covInner(fn, obj); cv.innerHTML = inner; cv.hidden = !inner; } }
       if (k === 'couple') { const h2 = document.querySelector('#top .hero h2'); if (h2) h2.textContent = coupleTitle() || got.title; const m = document.querySelector('[data-card="couple"] .fn-sum .meta'); if (m) m.textContent = ans.couple.bride && ans.couple.groom ? ans.couple.bride + ' & ' + ans.couple.groom : CPL.hint; }
       if (submittedAt && !studio) { $('send').textContent = 'Send changes to Muto\'s'; $('send').classList.add('pulse'); }
       const c2 = inp.closest('.fn'); if (!list || k[0] === 'x') { const ok = filled(obj), go = c2.querySelector('.fn-sum .go'); c2.classList.toggle('done', ok); if (go) { go.classList.toggle('ok', ok); go.textContent = ok ? 'Ready' : 'Add details'; } }
@@ -439,6 +455,9 @@
     $('list').querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => { ans.extra.splice(Number(b.dataset.rm), 1); openKey = null; dirty = true; render(); scheduleSave(); }));
   }
   let saveT = null, saving = false;
+  // the family's details go onto the board without Send (055, 3 Dec 2026): after Done on a card or Save. Only the family's own
+  // page does this (not the studio's preview / edit); without 055 it quietly does nothing and Send still works as before.
+  function applyNow() { if (studio || preview) return; try { Promise.resolve(c.rpc('client_apply_now', { p_token: token })).catch(() => {}); } catch (e) {} }
   function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(() => save(false), 2500); }
   async function save(submit) {
     clearTimeout(saveT);
@@ -457,11 +476,13 @@
     } catch (e) { $('saved').textContent = 'Not saved: ' + e.message; toast('Could not save. Check your internet and tap Save again.', true); return false; }
     finally { saving = false; }
   }
-  $('save').addEventListener('click', async () => { if (await save(false)) toast('Saved. You can come back to this link any time.'); });
+  $('save').addEventListener('click', async () => { if (await save(false)) { applyNow(); toast('Saved. Muto\'s team sees the venues and times now. You can come back any time.'); } });
   $('send').addEventListener('click', async () => {
     const missing = fns.filter(f => !filled(ans[f.id])).map(f => f.name);
     if (missing.length && !confirm('Not filled yet: ' + missing.join(', ') + '.\n\nSend what you have now? You can fill the rest later.')) return;
-    if (await save(true)) { $('send').textContent = 'Send to Muto\'s'; $('send').classList.remove('pulse'); render(); toast('Thank you! Muto\'s has your details, and our team sees the venues now.'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    if (await save(true)) {
+      try { const ss = await c.auth.getSession(); const tok = ss && ss.data && ss.data.session && ss.data.session.access_token; if (tok) fetch('/api/notify-itinerary', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ token }) }).catch(() => {}); } catch (e) {}
+      $('send').textContent = 'Send to Muto\'s'; $('send').classList.remove('pulse'); render(); toast('Thank you! Muto\'s has your details, and our team sees the venues now.'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   });
   $('add-fn').addEventListener('click', () => { ans.extra.push({ slot: 'Evening' }); openKey = 'x' + (ans.extra.length - 1); render(); const el = $('list').querySelector('[data-card="' + openKey + '"]'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); const n = el.querySelector('[data-f="name"]'); if (n) n.focus(); } });
   window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });

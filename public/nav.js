@@ -170,8 +170,57 @@
       if (window.parent !== window && window.parent.MUTOS_TABS && window.parent.MUTOS_TABS.saveNow) window.parent.MUTOS_TABS.saveNow();
     } catch (e) {}
   }
+  // ── Open in a new tab (3 Dec 2026, Ravi: "Give a right click option on buttons wherever possible to open that in new tab") ──
+  // On a computer, a right-click on a button that leads somewhere shows a small menu: Open in new tab · Open in new window · Copy
+  // link; ⌘/Ctrl-click and middle-click open a new tab straight away (like a link). Buttons that lead somewhere: [data-newtab="url"],
+  // page tabs (.tab[data-tab], the Sales menu [data-go]), the Studio Home desks / tiles / top bar. Real links keep the browser's menu.
+  const fine = () => { try { return matchMedia('(hover: hover) and (pointer: fine)').matches; } catch (e) { return false; } };
+  const here = () => location.pathname.replace(/\/$/, '/index.html');
+  function linkOf(t) {
+    if (!t || !t.closest || t.closest('a[href]')) return null;
+    const el = t.closest('[data-newtab], .tab[data-tab], [data-desk], [data-open-desk], [data-tile], [data-mh-view], .mb-side [data-go], .mb-bottom [data-go]');
+    if (!el || el.disabled) return null;
+    const d = el.dataset;
+    if (d.newtab) return d.newtab;
+    if (d.go && /sales\.html$/.test(here()) && d.go !== 'more') return '/sales.html?tab=' + encodeURIComponent(d.go);
+    if (d.tab && el.classList.contains('tab')) return here() + '?tab=' + encodeURIComponent(d.tab);
+    if (d.desk || d.openDesk) return '/board.html?desk=' + encodeURIComponent(d.desk || d.openDesk);
+    if (d.tile && el.tagName !== 'A') return d.tile === 'board' ? '/board.html#board' : '/board.html?tile=' + encodeURIComponent(d.tile);
+    if (d.mhView) return d.mhView === 'board' ? '/board.html#board' : '/board.html';
+    return null;
+  }
+  const openNew = (url, win) => { const w = window.open(url, '_blank', win ? 'noopener,width=1280,height=860' : 'noopener'); if (w) try { w.opener = null; } catch (e) {} };
+  let menu = null;
+  const closeMenu = () => { if (menu) { menu.remove(); menu = null; } };
+  function showMenu(x, y, url) {
+    closeMenu();
+    if (!document.getElementById('mutos-ctx-css')) { const st = document.createElement('style'); st.id = 'mutos-ctx-css';
+      st.textContent = '#mutos-ctx{position:fixed;z-index:5000;min-width:200px;background:#fff;border:1px solid rgba(42,30,34,.12);border-radius:10px;box-shadow:0 10px 30px rgba(42,30,34,.18);padding:5px;font:14px/1.2 -apple-system,"Segoe UI",Roboto,"Open Sans",sans-serif;color:#2a1e22}' +
+        '#mutos-ctx button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:8px 10px;border-radius:6px;font:inherit;color:inherit;text-align:left;cursor:pointer}' +
+        '#mutos-ctx button:hover,#mutos-ctx button:focus-visible{background:#9e4f62;color:#fff;outline:none}#mutos-ctx hr{border:0;border-top:1px solid rgba(42,30,34,.1);margin:4px 6px}#mutos-ctx kbd{margin-left:auto;font:12px inherit;opacity:.6}';
+      document.head.appendChild(st); }
+    const mac = /Mac/.test(navigator.platform || '');
+    menu = document.createElement('div'); menu.id = 'mutos-ctx'; menu.setAttribute('role', 'menu');
+    menu.innerHTML = '<button type="button" role="menuitem" data-act="tab">Open in new tab<kbd>' + (mac ? '⌘' : 'Ctrl') + '-click</kbd></button><button type="button" role="menuitem" data-act="win">Open in new window</button><hr><button type="button" role="menuitem" data-act="copy">Copy link</button>';
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + 'px'; menu.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + 'px';
+    menu.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act; closeMenu();
+      if (act === 'copy') { const full = new URL(url, location.href).href; (navigator.clipboard ? navigator.clipboard.writeText(full) : Promise.reject()).catch(() => prompt('Copy this link', full)); }
+      else openNew(url, act === 'win'); });
+    menu.querySelector('button').focus();
+  }
+  document.addEventListener('contextmenu', e => { if (!fine()) return; const url = linkOf(e.target); if (!url) { closeMenu(); return; } e.preventDefault(); showMenu(e.clientX, e.clientY, url); });
+  // ⌘/Ctrl-click or Shift-click: a new tab / window instead of the button's own action (capture: before the page's handlers)
+  window.addEventListener('click', e => { if (!(e.metaKey || e.ctrlKey || e.shiftKey) || e.button !== 0) return; const url = linkOf(e.target); if (!url) return; e.preventDefault(); e.stopImmediatePropagation(); openNew(url, e.shiftKey && !(e.metaKey || e.ctrlKey)); }, true);
+  window.addEventListener('auxclick', e => { if (e.button !== 1) return; const url = linkOf(e.target); if (!url) return; e.preventDefault(); openNew(url); }, true);
+  window.addEventListener('mousedown', e => { if (e.button === 1 && linkOf(e.target)) e.preventDefault(); }, true);   // no auto-scroll circle
+  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
+  document.addEventListener('keydown', e => { if (menu && e.key === 'Escape') { e.stopPropagation(); closeMenu(); } }, true);
+  window.addEventListener('blur', closeMenu); window.addEventListener('scroll', closeMenu, true); window.addEventListener('resize', closeMenu);
+
   window.MUTOS_NAV = {
-    back, canBack, pages, isPhone, keep,
+    back, canBack, pages, isPhone, keep, linkOf,
     deskLeft(k) { try { sessionStorage.setItem(KEY, JSON.stringify({ k, at: Date.now() })); } catch (e) {} },
     deskBack() {
       try {
