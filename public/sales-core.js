@@ -1,5 +1,5 @@
-// Sales desk helpers shared by sales.html (the desk) and bill.html (the share link). 041_sales.sql does the same sums on the
-// server: a line = qty × rate, less disc % ; GST only on a GST invoice (or a purchase line with GST), CGST + SGST in the home
+// Sales desk helpers shared by sales.html (the desk) and bill.html (the share link). 041_sales.sql (+ 052) does the same sums on the
+// server: a line = qty × rate, less disc % ; then the overall discount (052) before GST; GST only on a GST invoice (or a purchase line with GST), CGST + SGST in the home
 // state, IGST outside; the total is rounded to the rupee.
 (function () {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -15,15 +15,28 @@
     const amt = q * r, disc = amt * d / 100, taxable = amt - disc;
     return { qty: q, amt, disc, taxable, gst: g, tax: taxable * g / 100, total: taxable + taxable * g / 100 };
   }
-  // same as sales_docs_rules(): sameState = the place of supply is the business's own state
-  function calc(lines, kind, sameState) {
+  // same as sales_docs_rules() (041 + 052): sameState = the place of supply is the business's own state;
+  // xd = the overall discount { v, mode: 'amt' ₹ off | 'pct' % off | 'total' final amount }, taken off before GST, spread over the lines
+  function calc(lines, kind, sameState, xd) {
     let sub = 0, dis = 0, txb = 0, tx = 0;
     (lines || []).forEach(l => { const c = lineCalc(l, kind); sub += c.amt; dis += c.disc; txb += c.taxable; tx += c.tax; });
-    const t = { subtotal: r2(sub), discount: r2(dis), taxable: r2(txb), cgst: 0, sgst: 0, igst: 0 };
+    const gross = txb + tx, v = xd ? Number(xd.v) || 0 : 0, mode = xd && xd.mode || 'amt';
+    let x = 0, err = '';
+    if (v > 0 && txb > 0) {
+      if (mode === 'pct') { if (v > 100) err = 'More than 100 %'; else x = txb * v / 100; }
+      else if (mode === 'total') { if (v > Math.round(gross)) err = 'More than the total before the discount (' + inr(Math.round(gross)) + ')'; else x = txb * (1 - v / gross); }
+      else { if (v > txb + 0.005) err = 'More than the bill (' + inr(txb, true) + ')'; else x = v; }
+      x = Math.min(r2(x), txb);
+    }
+    const f = txb > 0 ? (txb - x) / txb : 1;
+    txb -= x; tx *= f; dis += x;
+    const t = { subtotal: r2(sub), discount: r2(dis), extra: r2(x), extraErr: err, before: Math.round(gross), taxable: r2(txb), cgst: 0, sgst: 0, igst: 0 };
     if (tx > 0 && sameState === false) t.igst = r2(tx); else { t.cgst = r2(tx / 2); t.sgst = r2(tx / 2); }
     t.total = Math.round(txb + tx); t.round_off = r2(t.total - (t.taxable + t.cgst + t.sgst + t.igst));
     return t;
   }
+  // the overall discount's words on a bill: "Overall discount (10 %)"
+  const xdLabel = d => 'Overall discount' + (d.extra_disc_mode === 'pct' ? ' (' + Number(d.extra_disc) + ' %)' : '');
   // ₹ in words, Indian style: "Two Lakh Forty Eight Thousand Rupees Only"
   function words(n) {
     n = Math.round(Number(n) || 0); if (!n) return 'Zero Rupees Only';
@@ -77,7 +90,8 @@
       (party.phone ? '<br>' + esc(party.phone) : '') + (party.gstin ? '<br>GSTIN ' + esc(party.gstin) : '') + '</div>' +
       (gst ? '<div style="text-align:right"><small>Place of supply</small>' + esc(d.supply_state || '') + '</div>' : '') + (d.title ? '<div><small>For</small>' + esc(d.title) + '</div>' : '') + '</div>' +
       '<table><thead><tr><th>#</th><th>Service</th><th class="n dsk">Qty</th><th class="n dsk">Rate</th><th class="n dsk">Disc</th>' + (gst ? '<th class="n dsk">GST</th>' : '') + '<th class="n">Amount</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-      '<div class="tot">' + row('Sub total', inr(d.subtotal, true)) + (Number(d.discount) ? row('Discount', '− ' + inr(d.discount, true)) : '') +
+      '<div class="tot">' + row('Sub total', inr(d.subtotal, true)) + (r2(Number(d.discount) - (Number(d.extra_disc_amt) || 0)) > 0 ? row(Number(d.extra_disc_amt) ? 'Line discounts' : 'Discount', '− ' + inr(r2(Number(d.discount) - (Number(d.extra_disc_amt) || 0)), true)) : '') +
+      (Number(d.extra_disc_amt) ? row(xdLabel(d), '− ' + inr(d.extra_disc_amt, true)) : '') +
       (gst ? row('Taxable value', inr(d.taxable, true)) + (Number(d.igst) ? row('IGST', inr(d.igst, true)) : row('CGST', inr(d.cgst, true)) + row('SGST', inr(d.sgst, true))) : '') +
       (Number(d.round_off) ? row('Round off', inr(d.round_off, true)) : '') + row('Total', inr(d.total), 'big') +
       (d.kind !== 'quotation' && Number(d.paid) ? row('Received', inr(d.paid)) + row('Balance', inr(bal), 'big') : '') + '</div>' +
@@ -88,5 +102,5 @@
       (d.terms ? '<h4>Terms &amp; conditions</h4><div class="terms">' + esc(d.terms) + '</div>' : '') +
       '<div class="sign">For <b>' + esc(co.name || "Muto's Films") + '</b><br><br><span style="color:#8a7a7e">Authorised signatory</span></div></div></div>';
   }
-  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, words, day, CSS, docHtml };
+  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, words, day, CSS, docHtml };
 })();

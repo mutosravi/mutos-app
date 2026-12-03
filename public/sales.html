@@ -56,6 +56,9 @@
 .line .form-grid { margin-bottom: 4px; }
 .line-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
 .line-amt { font-weight: 800; }
+.xdisc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 12px; }
+.xdisc label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.xdisc .meta { grid-column: 1 / -1; margin: 0; }
 .totbox { background: var(--bg); border-radius: 14px; padding: 10px 14px; margin-top: 10px; font-size: 13.5px; }
 .totbox div { display: flex; justify-content: space-between; padding: 2px 0; }
 .totbox .big { font-weight: 800; font-size: 16px; border-top: 1px solid var(--sand); margin-top: 4px; padding-top: 6px; }
@@ -343,7 +346,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
   // redraw only when something really changed: a redraw under the finger loses the tap (24 Nov 2026, Ravi: "a single click does not work")
   const dataSig = () => JSON.stringify([settings, series, items, parties, docs, txns, banks, leads]);
   async function refresh(always) { const before = dataSig(); try { await load(); } catch (e) { toast('Could not reload: ' + (e.message || e), true); } if (always !== false || dataSig() !== before) render(); }
-  const errMsg = e => (e && (e.message || e.details)) || String(e);
+  const errMsg = e => { const m = (e && (e.message || e.details)) || String(e); return /extra_disc/.test(m) ? 'The overall discount needs supabase/052_overall_discount.sql run first.' : m; };
   const phone10 = p => { const d = String(p || '').replace(/\D/g, ''); return d.length === 10 ? '91' + d : d; };
   const shareUrl = d => location.origin + '/bill.html?t=' + d.token;
   const docRow = d => { const p = partyOf(d.party); return '<button type="button" class="lrow" data-doc="' + d.id + '"><span class="nm">' + esc(p.name) + '</span><span class="amt">' + inr(d.total) + '</span>' +
@@ -670,7 +673,8 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       date: d ? d.doc_date : today,
       due: d ? (d.due_date || '') : q ? W.addDays(today, quoteDays) : '',
       title: src ? (src.title || '') : '', terms: src ? (src.terms || '') : pur ? '' : (settings.terms || ''), pay: src ? (src.pay_terms || '') : pur ? '' : (settings.pay_terms || ''),
-      notes: src ? (src.notes || '') : '', state: d ? (d.supply_state || '') : '', wk: src ? (src.wedding_key || '') : ''
+      notes: src ? (src.notes || '') : '', state: d ? (d.supply_state || '') : '', wk: src ? (src.wedding_key || '') : '',
+      xd: src && Number(src.extra_disc) ? String(src.extra_disc) : '', xdm: src && src.extra_disc_mode || 'amt'   // overall discount (052)
     };
     const wTitle = k => { const w = weddings.find(x => x.key === k); return w ? w.title : ''; };
     const bg = sheet('<h3>' + (d ? 'Edit ' : 'New ') + esc(S.KIND[kind].toLowerCase()) + (d ? ' ' + esc(d.number) : '') + '</h3>' +
@@ -687,6 +691,8 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       (gst ? '<label>Place of supply<input class="in" id="de-state" list="dl-states" value="' + esc(v.state) + '" placeholder="party\'s state"></label>' : '') + '</div>' +
       (!pur ? '<div class="tools" style="margin:0"><button type="button" class="pillbtn light" id="de-fill" style="min-height:38px">Fill lines from the board</button><select class="in" id="de-tier" style="width:auto"><option value="Standard">Standard</option><option value="Premium">Premium</option></select></div>' : '') +
       '<h4>Lines</h4><div id="de-lines"></div><button type="button" class="pillbtn light" id="de-add" style="min-height:40px">＋ Add line</button>' +
+      '<div class="xdisc"><label>Overall discount<select class="in" id="de-xdm">' + [['amt', '₹ off'], ['pct', '% off'], ['total', gst ? 'Final amount (with GST) ₹' : 'Final amount ₹']].map(([k, t]) => '<option value="' + k + '"' + (v.xdm === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>' +
+        '<label><span id="de-xdl">Amount</span><input class="in" id="de-xd" inputmode="decimal" value="' + esc(v.xd) + '" placeholder="0"></label><p class="meta" id="de-xdn"></p></div>' +
       '<div class="totbox" id="de-tot"></div>' +
       (!pur ? '<h4>Payment terms</h4><input class="in" id="de-pay" value="' + esc(v.pay) + '">' : '') +
       '<h4>Notes</h4><textarea class="in" id="de-notes" rows="2">' + esc(v.notes) + '</textarea>' +
@@ -695,9 +701,14 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     const $b = id => bg.querySelector('#' + id);
     const findParty = () => parties.find(p => p.name.toLowerCase() === $b('de-party').value.trim().toLowerCase());
     const sameState = () => { const s = (gst && $b('de-state').value.trim()) || (findParty() || {}).state || home(); return s.toLowerCase() === home().toLowerCase(); };
+    const xdNow = () => ({ v: Number(String($b('de-xd').value).replace(/[₹,\s]/g, '')) || 0, mode: $b('de-xdm').value });
     function drawTot() {
-      const t = S.calc(lines, kind, sameState());
-      $b('de-tot').innerHTML = '<div><span>Sub total</span><span>' + inr(t.subtotal, true) + '</span></div>' + (t.discount ? '<div><span>Discount</span><span>− ' + inr(t.discount, true) + '</span></div>' : '') +
+      const xd = xdNow(), t = S.calc(lines, kind, sameState(), xd);
+      $b('de-xdl').textContent = { amt: '₹ off', pct: '% off', total: 'Client pays ₹' }[xd.mode];
+      $b('de-xdn').innerHTML = t.extraErr ? '<span style="color:#b23b3b">⚠ ' + esc(t.extraErr) + '</span>' : t.extra ? (xd.mode === 'amt' ? 'Taken off before GST' : '= ' + inr(t.extra, true) + ' off' + (xd.mode === 'total' ? ' (total before: ' + inr(t.before) + ')' : '')) : 'One discount on the whole ' + esc(S.KIND[kind].toLowerCase()) + ', besides any line discounts';
+      const ld = S.r2(t.discount - t.extra);
+      $b('de-tot').innerHTML = '<div><span>Sub total</span><span>' + inr(t.subtotal, true) + '</span></div>' + (ld ? '<div><span>' + (t.extra ? 'Line discounts' : 'Discount') + '</span><span>− ' + inr(ld, true) + '</span></div>' : '') +
+        (t.extra ? '<div><span>Overall discount' + (xd.mode === 'pct' ? ' (' + xd.v + ' %)' : '') + '</span><span>− ' + inr(t.extra, true) + '</span></div>' : '') +
         (t.cgst || t.igst ? (t.igst ? '<div><span>IGST</span><span>' + inr(t.igst, true) + '</span></div>' : '<div><span>CGST</span><span>' + inr(t.cgst, true) + '</span></div><div><span>SGST</span><span>' + inr(t.sgst, true) + '</span></div>') : '') +
         (t.round_off ? '<div><span>Round off</span><span>' + inr(t.round_off, true) + '</span></div>' : '') + '<div class="big"><span>Total</span><span>' + inr(t.total) + '</span></div>';
       const tiers = [...new Set(lines.map(l => l.tier).filter(Boolean))];
@@ -742,6 +753,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     // redraw after the event that asked for it (a "change" fires on blur, while the box is being replaced)
     let drawT = null; const redraw = () => { clearTimeout(drawT); drawT = setTimeout(() => { if (bg.isConnected) { drawLines(); drawTot(); } }, 0); };
     drawLines(); drawTot();
+    $b('de-xd').addEventListener('input', drawTot); $b('de-xdm').addEventListener('change', drawTot);
     $b('de-add').addEventListener('click', () => { lines.push({ qty: 1 }); drawLines(); drawTot(); const all = $b('de-lines').querySelectorAll('[data-k="name"]'); all[all.length - 1].focus(); });
     $b('de-party').addEventListener('input', () => { $b('de-ph-l').hidden = !$b('de-party').value.trim() || !!findParty(); drawTot(); });
     $b('de-party').addEventListener('change', () => { const p = findParty(); if (p && p.wedding_key && $b('de-client') && !$b('de-client').value) $b('de-client').value = wTitle(p.wedding_key); if (p && gst && $b('de-state') && !$b('de-state').value) $b('de-state').value = p.state || ''; drawTot(); });
@@ -763,6 +775,8 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       const clean = lines.filter(l => String(l.name || '').trim()).map(l => { const o = {}; Object.entries(l).forEach(([k, x]) => { if (x !== '' && x != null) o[k] = ['qty', 'rate', 'disc', 'gst', 'hours'].includes(k) ? Number(x) : x; }); if (o.qty == null) o.qty = 1; if (o.rate == null) o.rate = 0; return o; });
       if (!clean.length) { toast('Add at least one line', true); return; }
       if (clean.some(l => !(l.qty > 0) || isNaN(l.rate))) { toast('Each line needs a quantity and a price', true); return; }
+      const xd = xdNow(), xt = S.calc(clean, kind, sameState(), xd);
+      if (xt.extraErr) { toast('Overall discount: ' + xt.extraErr, true); $b('de-xd').focus(); return; }
       btn.disabled = true;
       try {
         let p = findParty();
@@ -773,6 +787,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
         const row = { kind, party: p.id, doc_date: $b('de-date').value || today, due_date: $b('de-due').value || null, title: $b('de-title').value.trim() || null, lines: clean,
           notes: $b('de-notes').value.trim() || null, terms: $b('de-terms') ? $b('de-terms').value.trim() || null : null, pay_terms: $b('de-pay') ? $b('de-pay').value.trim() || null : null,
           wedding_key: pur ? null : (clientKey() || (p.wedding_key || null)), supply_state: gst ? ($b('de-state').value.trim() || null) : null };
+        if (xd.v > 0 || (d && Number(d.extra_disc))) { row.extra_disc = xd.v; row.extra_disc_mode = xd.mode; }   // only sent when used, so a database without 052 still saves
         if (owner && $b('de-no').value.trim()) row.number = $b('de-no').value.trim();
         if (opt.from) row.from_doc = opt.from.id;
         if (!d && opt.lead && q) row.lead = opt.lead.id;   // made from an enquiry (050): the lead becomes quoted

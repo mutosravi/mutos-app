@@ -32,7 +32,8 @@ function docRules(n, old, e) {
   const tiers = new Set((n.lines || []).map(l => l.tier).filter(Boolean)); if (tiers.size > 1) return 'Standard and Premium packages cannot be on one bill.';
   const home = T.sales_settings.get(1).data.state, p = T.parties.get(n.party) || {};
   n.supply_state = n.supply_state || p.state || home;
-  Object.assign(n, SC.calc(n.lines, n.kind, n.supply_state.toLowerCase() === home.toLowerCase()));
+  const xc = SC.calc(n.lines, n.kind, n.supply_state.toLowerCase() === home.toLowerCase(), { v: n.extra_disc, mode: n.extra_disc_mode }); if (xc.extraErr) return xc.extraErr;
+  const { extra, extraErr, before, ...tt } = xc; Object.assign(n, tt, { extra_disc_amt: extra });
   n.paid = paidOf(n.id); if (n.paid > n.total + 0.5) return 'Already paid more: the bill cannot be less than that.';
   if (old && old.status === 'cancelled') return 'This one is cancelled.';
   if (n.status === 'cancelled' && !String(n.cancel_why || '').trim()) return 'Write why it is cancelled.';
@@ -439,6 +440,31 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   const ldp = await as(MGR, { width: 390, height: 844 }); await ldp.goto(B + '/sales.html?lead=' + kl.id); await ldp.waitForSelector('#lv-edit');
   ok(await ldp.evaluate(() => document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth + 1), 'phone: ?lead= opens the enquiry, and it fits the screen');
   await shot(ldp, 'sales-lead-phone.png');
+
+  // ── overall discount on a quotation (052): ₹ / % / final amount, carried to the bill, printed ──
+  await L.goto(B + '/sales.html?tab=quotation'); await L.waitForSelector('#tab-bills [data-new="quotation"]');
+  await L.click('#tab-bills [data-new="quotation"]'); await L.waitForSelector('#de-party');
+  await L.fill('#de-party', 'Mr Sharma');
+  await L.fill('#de-lines [data-i="0"] [data-k="name"]', 'Wedding (Standard)'); await L.dispatchEvent('#de-lines [data-i="0"] [data-k="name"]', 'change');
+  await L.waitForFunction(() => /1,80,000/.test(document.getElementById('de-tot').textContent));
+  await L.fill('#de-xd', '5000');
+  ok(/Overall discount/.test(await L.textContent('#de-tot')) && /₹1,75,000/.test(await L.textContent('#de-tot')), 'overall discount ₹5,000: total 1,75,000 as you type');
+  await L.selectOption('#de-xdm', 'pct'); await L.fill('#de-xd', '10');
+  ok(/₹1,62,000/.test(await L.textContent('#de-tot')) && /18,000(\.00)? off/.test(await L.textContent('#de-xdn')), '10 % off: 18,000 off, total 1,62,000');
+  await L.selectOption('#de-xdm', 'total'); await L.fill('#de-xd', '200000');
+  ok(/More than the total/.test(await L.textContent('#de-xdn')), 'a final amount above the total is flagged');
+  await L.click('#de-save'); await toastHas(L, /Overall discount/);
+  await L.fill('#de-xd', '1,70,000');
+  ok(/₹1,70,000/.test(await L.textContent('#de-tot')) && /10,000(\.00)? off/.test(await L.textContent('#de-xdn')), 'final amount 1,70,000: 10,000 off');
+  await L.click('#de-save'); await toastHas(L, /Made quotation/);
+  const xq = [...T.sales_docs.values()].filter(x => x.kind === 'quotation').pop();
+  ok(xq.total === 170000 && xq.extra_disc === 170000 && xq.extra_disc_mode === 'total' && xq.extra_disc_amt === 10000, 'saved: total 1,70,000, overall discount 10,000');
+  await L.waitForSelector('.preview .mdoc');
+  ok(/Overall discount/.test(await L.textContent('.preview')) && /One Lakh Seventy Thousand Rupees Only/.test(await L.textContent('.preview')), 'the quotation shows the overall discount');
+  await L.click('#dv-bill'); await L.waitForSelector('#de-save');
+  ok(await L.inputValue('#de-xd') === '170000' && await L.inputValue('#de-xdm') === 'total', 'Make bill carries the overall discount');
+  await L.click('#de-save'); await toastHas(L, /Made bill/);
+  ok([...T.sales_docs.values()].filter(x => x.kind === 'invoice').pop().total === 170000, 'the bill is 1,70,000 too');
 
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await b.close(); server.close();
