@@ -78,7 +78,7 @@ async function testPush(request, env, fetchFn = fetch) {
   if (!m) return Response.json({ error: 'No login for this account.' }, { status: 403 });
   const subs = await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=eq.' + encodeURIComponent(m.person_key || 'email:' + email));
   if (!subs.length) return Response.json({ error: 'Reminders are not on for this phone yet.' }, { status: 404 });
-  const sent = await deliver(env, store, subs, m.person_key ? { title: 'Reminders are on ✓', body: 'You will get a message the evening before each shoot.', tag: 'test', url: '/crew' } : { title: 'Notifications are on ✓', body: 'You will get a message when cards are given to you or answered.', tag: 'test', url: '/cards.html' }, fetchFn);
+  const sent = await deliver(env, store, subs, m.person_key ? { title: 'Reminders are on ✓', body: 'You will get a message the evening before each shoot.', tag: 'test', url: '/crew' } : { title: 'Notifications are on ✓', body: 'You will get a message when cards are handed over to you or answered.', tag: 'test', url: '/cards.html' }, fetchFn);
   return Response.json({ sent });
 }
 

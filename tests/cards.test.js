@@ -278,9 +278,20 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   ok(/✓ Sharma · Haldi/.test(await sh.textContent('#pk-sel')), 'tap a shoot to pick it');
   await sh.click('#n-save'); ok(/Photo or video/.test(await sh.textContent('#toast')), 'Photo or video is asked');
   await sh.check('input[name="n-media"][value="photo"]'); await sh.check('input[name="n-style"][value="candid"]'); await sh.fill('#n-cam', 'Z9'); await sh.fill('#n-note', 'family portraits');
+  // several events on one note (3 Dec 2026, Ravi: "It must be deliberate"): a switch, off every time the form opens
+  ok(!(await sh.isChecked('#n-multi')) && (await sh.textContent('#n-save')) === 'Save', 'Multiple events is off when the form opens');
+  await sh.click('.sw'); await sleep(100);
+  ok(/Sharma · Haldi/.test(await sh.textContent('#pk-sel .pk-tok')) && await sh.isHidden('#n-type-p'), 'switched on: the picked event becomes a removable token, "type the shoot" hides');
+  await sh.fill('#pk-q', 'gupta'); await sleep(100); await sh.click('#pk-list .pk-row');
+  ok((await sh.$$('#pk-sel .pk-tok')).length === 2 && (await sh.textContent('#n-save')) === 'Save to 2 events' && (await sh.$$('#pk-list .pk-row.on .pk-ck')).length === 1, 'tick a second event: two tokens, the button says "Save to 2 events"');
+  await sh.click('.sw'); await sleep(100);
+  ok(/✓ Sharma · Haldi/.test(await sh.textContent('#pk-sel')) && !(await sh.$('#pk-sel .pk-tok')) && (await sh.textContent('#n-save')) === 'Save', 'switched off: back to the first event only');
+  await sh.click('.sw'); await sh.fill('#pk-q', 'gupta'); await sleep(100); await sh.click('#pk-list .pk-row');
   await shot(sh, 'cards-note.png');
   await sh.click('#n-save'); await sh.waitForFunction(() => !document.querySelector('.sheet-bg'));
-  ok(K('C01').data === 'hold' && K('C02').data === 'hold' && [...T.card_uses.values()].filter(u => u.shoot === 'Sharma Haldi' && u.media === 'photo').length === 2, 'notes saved on both; they turn red (hold)');
+  const gUses = [...T.card_uses.values()].filter(u => /Gupta/.test(u.shoot || ''));
+  ok(K('C01').data === 'hold' && K('C02').data === 'hold' && [...T.card_uses.values()].filter(u => u.shoot === 'Sharma Haldi' && u.media === 'photo').length === 2 && gUses.length === 2 && gUses.every(u => u.media === 'photo' && u.camera === 'Z9'), 'saved for 2 events: one note per event on each card (2 cards × 2); they turn red (hold)');
+  gUses.forEach(u => T.card_uses.delete(u.id));   // the rest of this test expects Sharma Haldi only
   await sh.waitForFunction(() => document.querySelectorAll('#tab-mine .crow.red').length === 2, null, { timeout: 5000 }).catch(() => {});
   ok((await sh.$$('#tab-mine .crow.red')).length === 2, 'red on his screen too');
   await sh.click('[data-c="' + K('C03').id + '"]'); await sh.click('#k-note'); await sh.click('#n-unused'); await sh.waitForFunction(() => !document.querySelector('.sheet-bg'));

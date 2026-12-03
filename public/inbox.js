@@ -37,7 +37,7 @@
       el.innerHTML = groups.map((g, i) => {
         const n = g.what.length, noun = g.kind === 'card' ? (n > 1 ? n + ' cards' : 'Card') : 'Drive';
         const head = (g.office ? noun + ' returned to the office' : noun + ' for you') + ': ' + list(g.what);
-        const from = 'From ' + nameOf(g.from) + (g.by && g.by !== g.from ? ', given by ' + nameOf(g.by) : '') + ' · ' + ago(g.at) + (g.note ? ' · ' + g.note : '');
+        const from = 'From ' + nameOf(g.from) + (g.by && g.by !== g.from ? ', handed over by ' + nameOf(g.by) : '') + ' · ' + ago(g.at) + (g.note ? ' · ' + g.note : '');
         return '<div class="ibx-i" data-ibx="' + i + '" role="status"><b>📥 ' + esc(head) + '</b><small>' + esc(from) + '</small>' +
           '<div class="ibx-a"><button type="button" class="n" data-no="' + i + '">Not received</button><button type="button" class="y" data-yes="' + i + '">I have ' + (n > 1 ? 'all ' + n : 'it') + ' ✓</button></div>' +
           '<small style="margin-top:8px"><a href="' + (g.kind === 'card' ? '/cards.html' : esc(o.drivesHref || '/mywork.html?tab=drives')) + '">Open ' + (g.kind === 'card' ? 'Cards' : 'Drives') + '</a></small></div>';

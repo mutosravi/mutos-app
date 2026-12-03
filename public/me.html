@@ -231,7 +231,7 @@
   try { await load(); render();
     // cards and drives given to me: stays on top until I accept or say "not received" (Ravi, 11 Nov 2026)
     // phone notices for shoots (crew) and for cards / drives given to me
-    if (window.mutosPush) window.mutosPush.button($('bell'), me, c, toast, me.personKey ? null : { on: '🔔 Notices on', off: '🔕 Notify me', stop: 'Turn notices off', stopped: 'Notices turned off on this phone.', done: 'Notices on. This phone gets a message when cards or drives are given to you.' });
+    if (window.mutosPush) window.mutosPush.button($('bell'), me, c, toast, me.personKey ? null : { on: '🔔 Notices on', off: '🔕 Notify me', stop: 'Turn notices off', stopped: 'Notices turned off on this phone.', done: 'Notices on. This phone gets a message when cards or drives are handed over to you.' });
     if (person && window.MutosInbox) inbox = window.MutosInbox.mount($('inbox'), { c, staff: false, personId: person.id, keeper: (person.skills || []).includes('data'), drivesHref: '/mywork.html?tab=drives', toast, onChange: () => { load().then(renderDoors).catch(() => {}); } });
   } catch (e) { $('sub').innerHTML = '<span class="err">Could not load (' + esc(e.message || e) + '). Pull down to try again.</span>'; }
   // coming back to the app: fresh numbers (a phone stops the page in the background)

@@ -81,6 +81,24 @@
 .pk-row.on { background: var(--ink); color: #fff; } .pk-row.on small, .pk-row.on .d { color: rgba(255,255,255,.8); }
 .pk-row .me { font-size: 10.5px; font-weight: 700; background: var(--honey); color: var(--warn-ink); border-radius: 999px; padding: 2px 7px; margin-left: 6px; vertical-align: 1px; }
 .pk-pick { background: var(--ok-bg); color: var(--ok-ink); border-radius: 14px; padding: 9px 12px; font-size: 13.5px; margin: 6px 0; }
+/* several events on one card (3 Dec 2026, Ravi): a switch the team turns on on purpose; ticks + removable tokens */
+.n-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 6px; }
+.sheet .n-head h4 { margin: 0; }
+.sw { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; -webkit-user-select: none; }
+.sw input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.sw .sw-t { position: relative; flex: none; width: 38px; height: 22px; border-radius: 999px; background: var(--line, #e3d9d2); transition: background .18s; }
+.sw .sw-t::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .18s; }
+.sw input:checked + .sw-t { background: var(--rose); }
+.sw input:checked + .sw-t::after { transform: translateX(16px); }
+.sw input:focus-visible + .sw-t { outline: 2px solid var(--rose); outline-offset: 2px; }
+.sw:has(input:checked) { color: var(--ink); }
+.pk-hint { font-size: 12.5px; color: var(--muted); margin: 6px 2px 0; }
+.pk-toks { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.pk-tok { display: inline-flex; align-items: center; gap: 4px; background: var(--ink); color: #fff; border-radius: 999px; padding: 5px 4px 5px 11px; font-size: 12.5px; font-weight: 600; max-width: 100%; }
+.pk-tok span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-tok button { flex: none; width: 22px; height: 22px; border: 0; border-radius: 50%; background: rgba(255,255,255,.18); color: #fff; font-size: 14px; line-height: 1; cursor: pointer; padding: 0; }
+.pk-ck { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--muted); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: transparent; }
+.pk-row.on .pk-ck { background: #fff; border-color: #fff; color: var(--ink); }
 textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
 </style>
 <script src="/config.js"></script>
@@ -121,7 +139,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
   const staff = ['owner', 'manager'].includes(me.role), owner = me.role === 'owner', desk = staff || me.role === 'supervisor';
   const pr = await c.from('people').select('id, name, code').eq('email', me.email).maybeSingle();
   const person = pr.data || null, myId = person ? person.id : null;
-  if (!desk && !person) { $('sub').innerHTML = 'Your Gmail (<b>' + esc(me.email) + '</b>) is not on Muto\'s People list yet, so cards cannot be given to you. Send it to Ravi on WhatsApp.'; return; }
+  if (!desk && !person) { $('sub').innerHTML = 'Your Gmail (<b>' + esc(me.email) + '</b>) is not on Muto\'s People list yet, so cards cannot be handed over to you. Send it to Ravi on WhatsApp.'; return; }
 
   const KINDS = ['CFexpress A', 'CFexpress B', 'SD', 'microSD', 'XQD', 'CFast', 'Other'];
   const MEDIA = [['photo', 'Photo'], ['video', 'Video'], ['both', 'Both']];
@@ -209,9 +227,11 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
   const shootTitle = sh => sh.wedding && sh.fn && sh.fn.toLowerCase() !== sh.wedding.toLowerCase() ? sh.wedding + ' · ' + sh.fn : (sh.name || sh.wedding);
   const dayWord = d => { const n = Math.round((new Date(d + 'T12:00:00') - new Date(today + 'T12:00:00')) / 864e5); return n === 0 ? 'Today' : n === -1 ? 'Yesterday' : n === 1 ? 'Tomorrow' : new Date(d + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }); };
   // a searchable list of every shoot; onPick(shoot | null). Filters: my shoots, around today, this month, all; search by client, function, venue, date
-  function shootPicker(host, onPick, startId) {
-    const anyMine = shoots.some(x => x.mine);
-    let f = anyMine ? 'mine' : 'near', qq = '', picked = shoots.find(x => x.id === startId) || null;
+  // opts.multi: start in "several events" mode; the returned setMulti(on) switches it (onPick then gets an array)
+  function shootPicker(host, onPick, startId, opts) {
+    const anyMine = shoots.some(x => x.mine), MAXN = 6;
+    let f = anyMine ? 'mine' : 'near', qq = '', picked = shoots.find(x => x.id === startId) || null, multi = !!(opts && opts.multi), many = picked ? [picked] : [];
+    const tell = () => onPick(multi ? many.slice() : picked);
     host.innerHTML = '<input class="in" type="search" id="pk-q" placeholder="Search client, function, venue or date (e.g. Sharma, haldi, 14 nov)" autocomplete="off">' +
       '<div class="chips" id="pk-f">' + (anyMine ? '<button type="button" class="chip-b" data-f="mine">My shoots</button>' : '') + '<button type="button" class="chip-b" data-f="near">Yesterday – tomorrow</button><button type="button" class="chip-b" data-f="past">Past</button><button type="button" class="chip-b" data-f="next">Coming up</button><button type="button" class="chip-b" data-f="all">All</button></div>' +
       (shootsLimited ? '<div class="ans wait" style="margin:6px 0">Only your own coming shoots are shown here. Past shoots and other clients appear once the admin finishes the Cards update (022). Until then, use "Not on the list? Type the shoot".</div>' : '') +
@@ -225,16 +245,30 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
       if (f === 'next' && !qq) list = list.slice().sort((a, b) => a.date.localeCompare(b.date));
       if (f === 'past' && !qq) list = list.slice().sort((a, b) => b.date.localeCompare(a.date));
       const total = list.length; list = list.slice(0, 80);
-      $$('#pk-sel').innerHTML = picked ? '<div class="pk-pick">✓ <b>' + esc(shootTitle(picked)) + '</b> · ' + esc(dayWord(picked.date) + (picked.slot ? ' · ' + picked.slot : '')) + '</div>' : '';
-      $$('#pk-list').innerHTML = list.length ? list.map(sh => '<button type="button" class="pk-row' + (picked && picked.id === sh.id ? ' on' : '') + '" data-id="' + esc(sh.id) + '"><span class="d' + (sh.date === today ? ' now' : '') + '">' + esc(dayWord(sh.date)) + (sh.slot ? '<br>' + esc(sh.slot) : '') + '</span><span style="flex:1;min-width:0"><b>' + esc(shootTitle(sh)) + (sh.mine ? '<span class="me">mine</span>' : '') + '</b><small>' + esc([sh.client ? 'Client ' + sh.client : '', sh.place].filter(Boolean).join(' · ')) + '</small></span></button>').join('') +
+      const isOn = sh => multi ? many.some(x => x.id === sh.id) : !!(picked && picked.id === sh.id);
+      $$('#pk-sel').innerHTML = multi
+        ? (many.length ? '<div class="pk-toks">' + many.map(x => '<span class="pk-tok"><span>' + esc(shootTitle(x) + ' · ' + dayWord(x.date)) + '</span><button type="button" data-unpick="' + esc(x.id) + '" aria-label="Remove ' + esc(shootTitle(x)) + '">×</button></span>').join('') + '</div>' : '') +
+          '<p class="pk-hint">' + (many.length ? many.length + ' of up to ' + MAXN + ' events selected' : 'Select every event this card was used at') + '</p>'
+        : picked ? '<div class="pk-pick">✓ <b>' + esc(shootTitle(picked)) + '</b> · ' + esc(dayWord(picked.date) + (picked.slot ? ' · ' + picked.slot : '')) + '</div>' : '';
+      $$('#pk-list').innerHTML = list.length ? list.map(sh => '<button type="button" class="pk-row' + (isOn(sh) ? ' on' : '') + '" data-id="' + esc(sh.id) + '"' + (multi ? ' role="checkbox" aria-checked="' + isOn(sh) + '"' : '') + '>' + (multi ? '<span class="pk-ck" aria-hidden="true">✓</span>' : '') + '<span class="d' + (sh.date === today ? ' now' : '') + '">' + esc(dayWord(sh.date)) + (sh.slot ? '<br>' + esc(sh.slot) : '') + '</span><span style="flex:1;min-width:0"><b>' + esc(shootTitle(sh)) + (sh.mine ? '<span class="me">mine</span>' : '') + '</b><small>' + esc([sh.client ? 'Client ' + sh.client : '', sh.place].filter(Boolean).join(' · ')) + '</small></span></button>').join('') +
         (total > list.length ? '<p class="sub" style="text-align:center;margin:6px">' + (total - list.length) + ' more: type to search</p>' : '')
         : '<p class="sub" style="padding:10px">' + (qq ? 'No shoot matches "' + esc(qq) + '".' : f === 'mine' ? 'None of your shoots here. Try All.' : 'No shoots here. Try All or search.') + '</p>';
-      host.querySelectorAll('.pk-row').forEach(b => b.addEventListener('click', () => { picked = shoots.find(x => x.id === b.dataset.id) || null; onPick(picked); draw(); }));
+      host.querySelectorAll('.pk-row').forEach(b => b.addEventListener('click', () => {
+        const sh = shoots.find(x => x.id === b.dataset.id) || null;
+        if (!multi) picked = sh;
+        else if (sh) { if (many.some(x => x.id === sh.id)) many = many.filter(x => x.id !== sh.id); else if (many.length >= MAXN) { toast('Up to ' + MAXN + ' events on one note.', true); return; } else many.push(sh); }
+        tell(); draw(); }));
+      host.querySelectorAll('[data-unpick]').forEach(b => b.addEventListener('click', () => { many = many.filter(x => x.id !== b.dataset.unpick); tell(); draw(); }));
     }
     $$('#pk-q').addEventListener('input', e => { qq = e.target.value.trim().toLowerCase(); draw(); });
     host.querySelectorAll('#pk-f [data-f]').forEach(b => b.addEventListener('click', () => { f = b.dataset.f; qq = ''; $$('#pk-q').value = ''; draw(); }));
     if (!shoots.some(inF) && f !== 'all') f = 'all';
-    draw(); if (picked) onPick(picked);
+    draw(); if (picked) tell();
+    return { setMulti(on) {
+      if (on === multi) return; multi = on;
+      if (on) many = picked ? [picked] : [];
+      else picked = many[0] || picked;
+      tell(); draw(); } };
   }
   // the drive-line title for a note (same words as when copying): "Sharma · Haldi (Photo candid)"
   const lineTitle = (u, media, style) => { const w = u.event_id ? evWed.get(u.event_id) : null;
@@ -258,7 +292,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     const picked = [...sel].map(id => cards.find(k => k.id === id)).filter(Boolean);
     if (!picked.length) return '';
     const noteOk = picked.every(canNote) && where === 'mine';
-    return '<div class="selbar" id="selbar"><span>' + picked.length + ' picked: ' + esc(picked.map(k => k.code).join(', ')) + '</span>' + (noteOk ? '<button type="button" class="pillbtn light" id="sel-note">Notes</button>' : '') + '<button type="button" class="pillbtn" id="sel-give">Give</button></div>';
+    return '<div class="selbar" id="selbar"><span>' + picked.length + ' picked: ' + esc(picked.map(k => k.code).join(', ')) + '</span>' + (noteOk ? '<button type="button" class="pillbtn light" id="sel-note">Notes</button>' : '') + '<button type="button" class="pillbtn" id="sel-give">Handover</button></div>';
   }
   function wire(root) {
     root.querySelectorAll('[data-sel]').forEach(i => { i.addEventListener('click', e => e.stopPropagation()); i.addEventListener('change', () => { if (i.checked) sel.add(i.dataset.sel); else sel.delete(i.dataset.sel); render(); }); });
@@ -275,7 +309,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     out.forEach(m => { if (!outB.has(m.batch)) outB.set(m.batch, []); outB.get(m.batch).push(m); });
     const codes = list => list.map(m => (cards.find(k => k.id === m.card) || { code: '?' }).code).join(', ');
     $('inbox').innerHTML = [...byBatch.values()].map(list => { const m = list[0];
-      return '<div class="ibox" data-batch="' + m.batch + '"><b>' + list.length + ' card' + (list.length > 1 ? 's' : '') + ' for ' + (m.to_person ? 'you' : 'the office') + ': ' + esc(codes(list)) + '</b><div class="meta">From ' + esc(nameOf(m.from_person)) + (m.given_by_person && m.given_by_person !== m.from_person ? ', given by ' + esc(nameOf(m.given_by_person)) : '') + ' · ' + esc(when(m.given_at)) + (m.note ? ' · ' + esc(m.note) : '') + '</div>' +
+      return '<div class="ibox" data-batch="' + m.batch + '"><b>' + list.length + ' card' + (list.length > 1 ? 's' : '') + ' for ' + (m.to_person ? 'you' : 'the office') + ': ' + esc(codes(list)) + '</b><div class="meta">From ' + esc(nameOf(m.from_person)) + (m.given_by_person && m.given_by_person !== m.from_person ? ', handed over by ' + esc(nameOf(m.given_by_person)) : '') + ' · ' + esc(when(m.given_at)) + (m.note ? ' · ' + esc(m.note) : '') + '</div>' +
         '<div class="pillrow"><button type="button" class="pillbtn light" data-dec="' + m.batch + '">Not received</button><button type="button" class="pillbtn" data-acc="' + m.batch + '">I have ' + (list.length > 1 ? 'all ' + list.length : 'it') + ' ✓</button></div></div>'; }).join('') +
       [...outB.values()].map(list => { const m = list[0];
         return '<div class="card"><div class="meta">You gave <b>' + esc(codes(list)) + '</b> to ' + esc(nameOf(m.to_person)) + ' · waiting for them to accept. <button type="button" class="x" data-tb="' + m.batch + '">Take back</button></div></div>'; }).join('');
@@ -289,7 +323,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
   function renderMine() {
     const mine = cards.filter(k => k.holder && k.holder === myId);
     const recent = uses.filter(u => u.by_email === me.email && u.used && new Date(u.at) > new Date(Date.now() - 30 * 864e5));
-    let h = mine.length ? '<p class="sub" style="margin:10px 2px 0">Tap a card to write what is on it. Pick cards to give them to someone.</p>' + mine.map(k => row(k, canGive(k))).join('') + legend
+    let h = mine.length ? '<p class="sub" style="margin:10px 2px 0">Tap a card to write what is on it. Pick cards to hand them over.</p>' + mine.map(k => row(k, canGive(k))).join('') + legend
       : '<div class="empty" style="margin-top:12px">No cards with you right now.</div>';
     if (recent.length) {
       h += '<div class="sechead"><h2>Where my cards were copied</h2></div><div id="used-list">' + recent.slice(0, 30).map(u => {
@@ -377,7 +411,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
   }
   async function answer(ids, yes) {
     if (!ids.length) return;
-    if (await rpc('card_answer', { p_moves: ids, p_accept: yes }, yes ? (ids.length > 1 ? ids.length + ' cards accepted. They are now your responsibility.' : 'Accepted. The card is now your responsibility.') : 'Marked as not received. The giver still has them.')) { notify({ kind: 'answer', moves: ids }); closeSheets(); await refresh(); }
+    if (await rpc('card_answer', { p_moves: ids, p_accept: yes }, yes ? (ids.length > 1 ? ids.length + ' cards accepted. They are now your responsibility.' : 'Accepted. The card is now your responsibility.') : 'Marked as not received. The sender still has them.')) { notify({ kind: 'answer', moves: ids }); closeSheets(); await refresh(); }
   }
   const closeSheets = () => document.querySelectorAll('.sheet-bg').forEach(x => x.remove());
 
@@ -395,10 +429,10 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     const s = stOf(k), pm = pendingOf(k), now = usesNow(k), cps = copiesOf(k), h = hoursOn(k);
     const stTxt = { red: 'Has footage that is not copied yet. Do not format it.', amber: 'Copied once (safe to format). Backup not done yet.', green: k.data === 'copied' ? 'Copied with a backup. Safe to format.' : 'Empty and ready.', blue: '', grey: 'Do not use this card.' }[s.cls];
     const bg = W.sheet('<h3>' + esc(k.code) + ' <span class="st ' + s.cls + '" style="vertical-align:3px">' + esc(s.label) + '</span></h3><p class="sub">' + esc([spec(k), k.serial ? 'Serial ' + k.serial : '', k.errors ? k.errors + ' error' + (k.errors > 1 ? 's' : '') + ' reported' : ''].filter(Boolean).join(' · ')) + '</p>' +
-      '<div class="ans ' + (s.cls === 'red' || s.cls === 'grey' ? 'no' : s.cls === 'amber' ? 'wait' : 'ok') + '" style="margin:0 0 8px"><b>' + esc(NameOf(k.holder) + (k.holder ? ' ' + (k.holder === myId ? 'have' : 'has') + ' it' : ' has it')) + '</b>' + (pm ? ' · given to ' + esc(nameOf(pm.to_person)) + ', waiting for them to accept' : '') + (stTxt ? '<br>' + esc(stTxt) : '') + (h >= 24 ? '<br><b>On hold for ' + Math.floor(h / 24) + ' day' + (h >= 48 ? 's' : '') + '.</b>' : '') + (k.notes ? '<br>' + esc(k.notes) : '') + '</div>' +
+      '<div class="ans ' + (s.cls === 'red' || s.cls === 'grey' ? 'no' : s.cls === 'amber' ? 'wait' : 'ok') + '" style="margin:0 0 8px"><b>' + esc(NameOf(k.holder) + (k.holder ? ' ' + (k.holder === myId ? 'have' : 'has') + ' it' : ' has it')) + '</b>' + (pm ? ' · handed over to ' + esc(nameOf(pm.to_person)) + ', waiting for them to accept' : '') + (stTxt ? '<br>' + esc(stTxt) : '') + (h >= 24 ? '<br><b>On hold for ' + Math.floor(h / 24) + ' day' + (h >= 48 ? 's' : '') + '.</b>' : '') + (k.notes ? '<br>' + esc(k.notes) : '') + '</div>' +
       '<div class="acts">' +
         (canNote(k) && k.condition === 'ok' ? '<button type="button" class="pillbtn" id="k-note">Write what is on it</button>' : '') +
-        (canGive(k) ? '<button type="button" class="pillbtn light" id="k-give">Give to someone</button>' : '') +
+        (canGive(k) ? '<button type="button" class="pillbtn light" id="k-give">Handover</button>' : '') +
         (staff && (k.data === 'hold' || k.data === 'single') ? '<button type="button" class="pillbtn wide" id="k-copy">' + (k.data === 'hold' ? 'Mark copied' : 'Mark backup copied') + '</button>' : '') +
         (staff && k.data === 'hold' && !now.some(u => u.used) ? '<button type="button" class="pillbtn light wide" id="k-clear">Checked: nothing on it</button>' : '') +
         (staff && k.data === 'single' ? '<button type="button" class="pillbtn light wide" id="k-nobk">No backup needed</button>' : '') +
@@ -449,11 +483,11 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     const anyOut = list.some(k => k.holder), holders = new Set(list.map(k => k.holder || ''));
     const amber = list.filter(k => k.data === 'single' && !k.holder);
     const people = dir.filter(p => !(holders.size === 1 && p.id === list[0].holder));
-    const bg = W.sheet('<h3>Give ' + list.length + ' card' + (list.length > 1 ? 's' : '') + '</h3><p class="sub"><b>' + esc(list.map(k => k.code).join(', ')) + '</b>. They tap <b>I have it</b> in the app; until then the cards stay with ' + esc(holders.size === 1 ? nameOf(list[0].holder) : 'their holders') + '.</p>' +
+    const bg = W.sheet('<h3>Handover ' + list.length + ' card' + (list.length > 1 ? 's' : '') + '</h3><p class="sub"><b>' + esc(list.map(k => k.code).join(', ')) + '</b>. They tap <b>I have it</b> in the app; until then the cards stay with ' + esc(holders.size === 1 ? nameOf(list[0].holder) : 'their holders') + '.</p>' +
       (amber.length ? '<div class="ans wait" style="margin:0 0 10px">' + esc(amber.map(k => k.code).join(', ')) + ': only one copy, backup not done yet. Giving it out means it will be formatted.</div>' : '') +
       '<div class="form-grid"><label class="wide">To<select class="in" id="g-to"><option value="">Pick a person</option>' + (anyOut ? '<option value="office">The office (admin or manager accepts)</option>' : '') + people.map(p => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</select><span class="hint">Someone missing? Only people on Home → People (with their Gmail) can receive cards, the admin and manager too.</span></label>' +
       '<label class="wide">Note (optional)<input class="in" id="g-note" maxlength="300" placeholder="e.g. Sharma wedding, 14–16 Nov"></label></div>' +
-      '<div class="pillrow"><button type="button" class="pillbtn light" id="g-cx">Cancel</button><button type="button" class="pillbtn" id="g-go">Give</button></div>');
+      '<div class="pillrow"><button type="button" class="pillbtn light" id="g-cx">Cancel</button><button type="button" class="pillbtn" id="g-go">Handover</button></div>');
     bg.querySelector('#g-cx').addEventListener('click', () => bg.remove());
     if (staff) missingCrew(bg, list);
     bg.querySelector('#g-go').addEventListener('click', async () => {
@@ -462,7 +496,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
       if (!r) return;
       notify({ kind: 'give', batch: r.batch });
       sel.clear(); bg.remove(); await refresh();
-      toast('Given. Waiting for ' + (v === 'office' ? 'the admin or manager' : nameOf(v)) + ' to accept.');
+      toast('Handed over. Waiting for ' + (v === 'office' ? 'the admin or manager' : nameOf(v)) + ' to accept.');
     });
   }
 
@@ -523,34 +557,41 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     if (!list.length) return;
     const L = lastPick(), recent = L.at && Date.now() - L.at < 12 * 3600e3 ? L : {};   // same shoot as the last card, within 12 hours
     const radios = (name, items, v) => '<div class="seg">' + items.map(([k, l]) => '<label><input type="radio" name="' + name + '" value="' + k + '"' + (k === v ? ' checked' : '') + '>' + esc(l) + '</label>').join('') + '</div>';
-    const bg = W.sheet('<h3>What is on ' + esc(list.map(k => k.code).join(', ')) + '</h3><p class="sub">' + (list.length > 1 ? 'The same note goes on each card. Write separately if they hold different things.' : 'One note per use. Write another if the card was used at two shoots.') + '</p>' +
-      '<h4>Shoot</h4><div id="n-pick"></div><p style="margin:2px 0 0"><button type="button" class="x" id="n-type">Not on the list? Type the shoot</button></p>' +
+    const bg = W.sheet('<h3>What is on ' + esc(list.map(k => k.code).join(', ')) + '</h3>' + (list.length > 1 ? '<p class="sub">The same note goes on each card. Write separately if they hold different things.</p>' : '') +
+      '<div class="n-head"><h4>Event</h4>' + (shoots.length ? '<label class="sw" title="Turn on only if this card was used at more than one event"><input type="checkbox" role="switch" id="n-multi"><span class="sw-t" aria-hidden="true"></span>Multiple events</label>' : '') + '</div>' +
+      '<div id="n-pick"></div><p style="margin:2px 0 0" id="n-type-p"><button type="button" class="x" id="n-type">Not on the list? Type the shoot</button></p>' +
       '<label class="wide" id="n-other-l" hidden style="display:block;margin-top:6px;color:var(--muted)">Shoot name<input class="in" id="n-other" maxlength="160" placeholder="e.g. Sharma Haldi"></label>' +
       '<h4>Photo or video</h4>' + radios('n-media', MEDIA, recent.media || null) + '<h4>Style</h4>' + radios('n-style', STYLE, recent.style || null) +
       '<div class="form-grid" style="margin-top:12px"><label>Camera / shooter<input class="in" id="n-cam" maxlength="60" value="' + esc(L.cam || '') + '" placeholder="e.g. Z9, Saif"></label><label>Notes<input class="in" id="n-note" maxlength="300" placeholder="e.g. vidaai, card nearly full"></label></div>' +
       (canPhoto() ? '<h4>Photos (optional)</h4><label class="pillbtn light" style="display:inline-flex;cursor:pointer">📷 Add photos of the cards<input type="file" accept="image/*" multiple id="n-photos" hidden></label> <span class="sub" id="n-phn"></span>' : '') +
       '<div class="pillrow"><button type="button" class="pillbtn light" id="n-unused">Not used</button><button type="button" class="pillbtn" id="n-save">Save</button></div><p style="margin-top:10px"><button type="button" class="x" id="n-cx">Cancel</button></p>');
     const g = s2 => bg.querySelector(s2);
-    let sh = null, typed = !shoots.length;
-    shootPicker(g('#n-pick'), x => { sh = x; typed = false; g('#n-other-l').hidden = true; }, recent.shoot);
+    let sh = null, typed = !shoots.length, multi = false;
+    const saveLbl = () => { const n = multi && Array.isArray(sh) ? sh.length : 0; g('#n-save').textContent = n > 1 ? 'Save to ' + n + ' events' : 'Save'; };
+    const picker = shootPicker(g('#n-pick'), x => { sh = x; typed = false; g('#n-other-l').hidden = true; saveLbl(); }, recent.shoot);
+    // several events: off every time the form opens, so nobody ticks two events by mistake (3 Dec 2026, Ravi)
+    const mSw = g('#n-multi');
+    if (mSw) mSw.addEventListener('change', () => { multi = mSw.checked; if (multi) { typed = false; g('#n-other-l').hidden = true; } g('#n-type-p').hidden = multi; picker.setMulti(multi); saveLbl(); });
     if (typed) { g('#n-other-l').hidden = false; g('#n-pick').hidden = true; }
     g('#n-type').addEventListener('click', () => { typed = true; sh = null; g('#n-other-l').hidden = false; g('#n-other').focus(); });
     g('#n-cx').addEventListener('click', () => bg.remove());
     let nPhotos = [];
     const nIn = g('#n-photos'); if (nIn) nIn.addEventListener('change', () => { nPhotos = nPhotos.concat([...nIn.files]).slice(0, 20); nIn.value = ''; g('#n-phn').textContent = nPhotos.length + ' photo' + (nPhotos.length > 1 ? 's' : '') + ' picked'; });
     const save = async used => {
-      const pick = typed ? { id: '', name: g('#n-other').value.trim(), wedding: '' } : sh ? { id: sh.id, name: sh.name, wedding: sh.wedding } : null;
+      const picks = typed ? [{ id: '', name: g('#n-other').value.trim(), wedding: '' }] : (Array.isArray(sh) ? sh : sh ? [sh] : []).map(x => ({ id: x.id, name: x.name, wedding: x.wedding }));
+      const pick = picks[0] || null;
       const media = (bg.querySelector('input[name="n-media"]:checked') || {}).value || null, style = (bg.querySelector('input[name="n-style"]:checked') || {}).value || null;
-      if (used && !(pick && pick.name)) { toast('Pick the shoot (or type it).', true); return; }
+      if (used && !(pick && pick.name)) { toast(multi ? 'Select the events this card was used at.' : 'Pick the shoot (or type it).', true); return; }
       if (used && !media) { toast('Photo or video?', true); return; }
-      for (const k of list) {
-        const r = await rpc('card_use', { p_card: k.id, p_used: used, p_event: used ? pick.id : null, p_shoot: used ? pick.name : null, p_wedding: used ? pick.wedding : null, p_media: media, p_style: style, p_camera: g('#n-cam').value.trim() || null, p_note: g('#n-note').value.trim() || null });
+      // one note per event per card (card_uses already holds several per round; copying makes one drive line each)
+      for (const k of list) for (const pk of (used ? picks : [null])) {
+        const r = await rpc('card_use', { p_card: k.id, p_used: used, p_event: pk ? pk.id : null, p_shoot: pk ? pk.name : null, p_wedding: pk ? pk.wedding : null, p_media: media, p_style: style, p_camera: g('#n-cam').value.trim() || null, p_note: g('#n-note').value.trim() || null });
         if (!r) return;
       }
       try { localStorage.setItem(LAST, JSON.stringify({ at: Date.now(), shoot: used && pick.id ? pick.id : recent.shoot || null, media: media || recent.media, style: style || recent.style, cam: g('#n-cam').value.trim() })); } catch (e) {}
       sel.clear(); bg.remove();
-      if (nPhotos.length) await addPhotos(nPhotos, list, used ? pick.id : null, used ? pick.name : 'Not used');
-      await refresh(); if (!nPhotos.length) toast(used ? 'Saved. ' + (list.length > 1 ? 'These cards are' : 'The card is') + ' on hold until the office copies ' + (list.length > 1 ? 'them' : 'it') + '.' : 'Marked not used.');
+      if (nPhotos.length) await addPhotos(nPhotos, list, used ? pick.id : null, used ? picks.map(x => x.name).join(' + ').slice(0, 160) : 'Not used');
+      await refresh(); if (!nPhotos.length) toast(used ? 'Saved' + (picks.length > 1 ? ' for ' + picks.length + ' events' : '') + '. ' + (list.length > 1 ? 'These cards are' : 'The card is') + ' on hold until the office copies ' + (list.length > 1 ? 'them' : 'it') + '.' : 'Marked not used.');
     };
     g('#n-save').addEventListener('click', () => save(true));
     g('#n-unused').addEventListener('click', () => save(false));
@@ -718,7 +759,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     });
   }
   function fix(k) {
-    const bg = W.sheet('<h3>Where is ' + esc(k.code) + ' really?</h3><p class="sub">Only for corrections. Normal handovers use Give.</p><div class="form-grid"><label class="wide">Now with<select class="in" id="f-to"><option value="office">In the office</option>' + dir.map(p => '<option value="' + p.id + '"' + (p.id === k.holder ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label><label class="wide">Why<input class="in" id="f-why" maxlength="200"></label></div>' +
+    const bg = W.sheet('<h3>Where is ' + esc(k.code) + ' really?</h3><p class="sub">Only for corrections. Normal handovers use Handover.</p><div class="form-grid"><label class="wide">Now with<select class="in" id="f-to"><option value="office">In the office</option>' + dir.map(p => '<option value="' + p.id + '"' + (p.id === k.holder ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label><label class="wide">Why<input class="in" id="f-why" maxlength="200"></label></div>' +
       '<div class="pillrow"><button type="button" class="pillbtn light" id="f-cx">Cancel</button><button type="button" class="pillbtn" id="f-go">Save</button></div>');
     bg.querySelector('#f-cx').addEventListener('click', () => bg.remove());
     bg.querySelector('#f-go').addEventListener('click', async () => { const v = bg.querySelector('#f-to').value; if (await rpc('card_set_holder', { p_card: k.id, p_person: v === 'office' ? null : v, p_why: bg.querySelector('#f-why').value.trim() || null }, 'Corrected.')) { bg.remove(); await refresh(); } });
@@ -780,7 +821,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
   tab = want && document.querySelector('.bnav .tab[data-tab="' + want + '"]:not([hidden])') ? want : person && !staff ? 'mine' : staff && cards.some(k => k.data === 'hold') ? 'copy' : person && cards.some(k => k.holder === myId) ? 'mine' : 'all';
   $('hi').textContent = desk ? 'Memory cards' : 'My cards';
   if (window.mutosPush) window.mutosPush.button($('bell'), me, c, toast, { on: '🔔 Notices on', off: '🔕 Notify me', stop: 'Turn notices off', stopped: 'Card notices turned off on this phone.',
-    done: 'Notices on. This phone gets a message when cards are given to you' + (staff ? ' or returned to the office' : '') + ', and when cards you give are accepted.' });
+    done: 'Notices on. This phone gets a message when cards are handed over to you' + (staff ? ' or returned to the office' : '') + ', and when cards you hand over are accepted.' });
   render();
   // live: a handover or a copy from another phone shows up here
   try {
