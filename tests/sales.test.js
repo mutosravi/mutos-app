@@ -437,6 +437,19 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   await L.goto(B + '/sales.html?tab=leads'); await L.waitForSelector('#ld-views');
   await L.click('[data-lv="all"]');
   ok(/Kapoor/.test(await L.textContent('#ld-list')) && /Bansal/.test(await L.textContent('#ld-list')) && /Booked/.test(await L.textContent('#ld-list')), 'All: both, with their state');
+  // someone else makes another quotation while this enquiry is open (3 Dec 2026, Ravi: "a quotation for a lead which I cant see"):
+  // the change is kept and read once the window closes (it used to be dropped while a window was open)
+  await L.goto(B + '/sales.html?lead=' + kl.id); await L.waitForSelector('#lv-x');
+  const firstQ = T.sales_docs.get(kl.quote_doc).number;
+  const ins = handle(OWNER, { op: 'insert', table: 'sales_docs', rows: [{ kind: 'quotation', party: kl.party, lead: kl.id, title: 'Kapoor', lines: [{ name: 'Wedding (Standard)', event: 'Wedding', qty: 1, rate: 200000, gst: 0 }] }] });
+  const q2 = [...T.sales_docs.values()].find(x => x.lead === kl.id && x.number !== firstQ);
+  ok(!ins.error && q2 && kl.quote_doc === q2.id, 'the owner makes a second quotation for the same enquiry (' + (q2 && q2.number) + ')');
+  await L.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  ok(!(await L.textContent('.sheet')).includes(q2.number), 'while the enquiry window is open it does not jump');
+  await L.click('#lv-x'); await L.waitForTimeout(1500);   // no reload: the page reads the change by itself once the window is closed
+  await L.click('[data-lv="all"]'); await L.click('#ld-list [data-lead="' + kl.id + '"]'); await L.waitForSelector('#lv-x');
+  ok((await L.textContent('.sheet')).includes('Quotation ' + q2.number) && (await L.textContent('.sheet')).includes(firstQ), 'the enquiry shows the new quotation, and the first one under "Also"');
+  await L.click('#lv-x');
   await L.click('#ld-nums'); await L.waitForSelector('#ln-src');
   const nt = await L.textContent('.sheet');
   ok(/Referral/.test(nt) && /Instagram/.test(nt) && /50%/.test(nt) && /Price/.test(await L.textContent('#ln-lost')), 'Numbers: by source (Referral booked, Instagram lost), 50% of decided booked, lost reasons');

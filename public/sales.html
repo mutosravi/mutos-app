@@ -1568,10 +1568,16 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
   if (qs.get('new') && ['quotation', 'invoice', 'gst_invoice'].includes(qs.get('new'))) { await loadBoard(); const k = qs.get('client'), p = k && parties.find(x => x.wedding_key === k); editDoc(qs.get('new'), null, { copy: { party: p ? p.id : null, lines: [], wedding_key: k || null } }); }
   // live: another person's entries show up without reloading
   try {
-    const again = () => { clearTimeout(window.__sd); window.__sd = setTimeout(async () => { if (document.querySelector('.sheet-bg')) return; await refresh(false); }, 900); };
+    // a change that arrives while a window is open is kept for later (it used to be dropped: 3 Dec 2026, a manager's new
+    // quotation never showed on Ravi's open Sales desk); it is read as soon as the last window closes
+    const again = () => { clearTimeout(window.__sd); window.__sd = setTimeout(async () => { if (document.querySelector('.sheet-bg')) { stale = true; return; } stale = false; await refresh(false); }, 900); };
     let ch = c.channel('sales-desk'); ['sales_docs', 'money_txns', 'parties', 'bank_accounts', 'sale_items', 'leads'].forEach(t => { ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, again); }); ch.subscribe();
   } catch (e) {}
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !document.querySelector('.sheet-bg')) refresh(false); });
+  let stale = false;
+  new MutationObserver(() => { if (stale && !document.querySelector('.sheet-bg')) { stale = false; refresh(false); } }).observe(document.body, { childList: true });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; if (document.querySelector('.sheet-bg')) stale = true; else refresh(false); });
+  // and every 2 minutes while the page is in front, in case the live feed is off (before 056) or the connection dropped
+  setInterval(() => { if (document.visibilityState !== 'visible') return; if (document.querySelector('.sheet-bg')) stale = true; else refresh(false); }, 2 * 60 * 1000);
 })();
 </script>
 </body>
