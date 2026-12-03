@@ -35,11 +35,11 @@ body { margin: 0; background: #f6f1e7; font-family: "Open Sans", system-ui, sans
   catch (e) { $('doc').innerHTML = '<p class="msg">Could not open this page. Please check your internet and try again.</p>'; return; }
   if (!d || d.error) { $('doc').innerHTML = '<p class="msg">' + S.esc((d && d.error) || 'Not found.') + '</p>'; return; }
   document.title = (d.kind === 'quotation' ? 'Quotation' : 'Bill') + ' ' + d.number + ' · ' + (d.company && d.company.name || "Muto's Films");
-  $('doc').innerHTML = S.docHtml(d, d.party, d.company, d.banks);
+  $('doc').innerHTML = S.docHtml(d, d.party, d.company, d.banks); S.fillQr($('doc'));
   $('bar').hidden = false;
   $('print').addEventListener('click', () => window.print());
   $('share').addEventListener('click', async () => { try { if (navigator.share) await navigator.share({ title: document.title, url: location.href }); else { await navigator.clipboard.writeText(location.href); $('share').textContent = 'Link copied'; } } catch (e) {} });
-  if (qs.get('print')) setTimeout(() => window.print(), 600);
+  if (qs.get('print')) setTimeout(() => window.print(), 1200);
 })();
 </script>
 </body>

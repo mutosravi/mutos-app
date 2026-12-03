@@ -203,6 +203,8 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   ok(await o.$$eval('.preview .dlv li', x => x.map(li => li.textContent).join('|')) === '50 Edited photographs · Haldi, Wedding' && !/Deliverables:/.test(await o.textContent('.preview')),
     'two functions: one Deliverables list, items added up (25 + 25 = 50 Edited photographs · Haldi, Wedding) (053)');
   ok(/5 hours/.test(await o.textContent('.preview .terms')), 'the quotation prints the terms (the Settings default when it has none)');
+  ok(/30% Booking Amount\s*₹53,100/.test(await o.textContent('.preview .plan')) && /10% During Final Delivery\s*₹17,700/.test(await o.textContent('.preview .plan')) && await o.$$eval('.preview .tr:not(.th):not(.tf)', x => x.length) === 2 && /HOURS/.test(await o.textContent('.preview .tr.th')) && !/Signature|signatory/i.test(await o.textContent('.preview')),
+    'design G: one row per event with hours, payment terms with each instalment (30% of 1,77,000 = 53,100), no signature');
   await shot(o, 'sales-quote.png');
 
   // booked → bill

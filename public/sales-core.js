@@ -76,60 +76,130 @@
   }
   const day = d => { if (!d) return ''; const x = new Date(d + 'T00:00:00'); return isNaN(x) ? String(d) : x.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); };
 
-  const CSS = '.mdoc{background:#fff;color:#2a1e22;max-width:820px;margin:0 auto;border-radius:6px;overflow:hidden;font:13px/1.45 "Open Sans",system-ui,sans-serif;box-shadow:0 4px 24px rgba(42,30,34,.12)}' +
-    '.mdoc .mh{background:#F1E7CF;padding:22px 26px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:3px solid #CD9D23}' +
-    '.mdoc .mh h1{margin:0;font-size:22px;letter-spacing:.02em}.mdoc .mh .co{font-size:12px;color:#5a4a4e;max-width:360px}.mdoc .mh .ttl{text-align:right}' +
-    '.mdoc .mh .ttl b{display:block;font-size:15px;letter-spacing:.12em;color:#8a6510}.mdoc .mh .ttl span{display:block;font-size:12px;color:#5a4a4e}' +
-    '.mdoc .mb{padding:18px 26px}.mdoc .to{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}.mdoc .to small{display:block;color:#8a7a7e;text-transform:uppercase;font-size:10.5px;letter-spacing:.08em}' +
-    '.mdoc table{width:100%;border-collapse:collapse}.mdoc th{background:#CD9D23;color:#fff;font-size:11px;text-transform:uppercase;letter-spacing:.05em;text-align:left;padding:7px 8px}' +
-    '.mdoc td{padding:8px;border-bottom:1px solid #efe6d6;vertical-align:top}.mdoc td.n,.mdoc th.n{text-align:right;white-space:nowrap}' +
-    '.mdoc .ev{font-size:11.5px;color:#8a6510;margin-top:2px}.mdoc .sm{font-size:11.5px;color:#6f5f63;margin-top:2px;white-space:pre-line}' +
-    '.mdoc .tot{margin-left:auto;max-width:320px;margin-top:10px}.mdoc .tot div{display:flex;justify-content:space-between;padding:3px 0}.mdoc .tot .big{border-top:2px solid #CD9D23;margin-top:4px;padding-top:6px;font-weight:800;font-size:15px}' +
-    '.mdoc .words{font-size:12px;color:#5a4a4e;margin-top:6px;text-align:right}.mdoc h4{margin:16px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#8a6510}' +
-    '.mdoc .terms{white-space:pre-line;font-size:11px;color:#5a4a4e}.mdoc .sign{text-align:right;margin-top:26px;font-size:12px}.mdoc .stamp{display:inline-block;border:2px solid #b23b3b;color:#b23b3b;border-radius:6px;padding:2px 10px;font-weight:800;letter-spacing:.1em;transform:rotate(-4deg)}' +
-    '.mdoc .dlv{margin:2px 0 0;padding-left:18px;font-size:12.5px}.mdoc .dlv li{margin:2px 0}.mdoc .dlv span{color:#8a6510;font-size:11.5px}' +
-    '.mdoc .mob{display:none;font-size:12px;font-weight:600;margin-top:2px}' +
-    '@media (max-width:600px){.mdoc .dsk{display:none}.mdoc .mob{display:block}.mdoc .mh,.mdoc .mb{padding:14px}.mdoc td,.mdoc th{padding:7px 5px}.mdoc .mh .ttl{text-align:left}}' +
-    '@media print{.mdoc .dsk{display:table-cell!important}.mdoc .mob{display:none!important}}' +
-    '@media print{body{background:#fff!important}.mdoc{box-shadow:none;max-width:none}.noprint{display:none!important}}';
+  // The printed quotation / bill — design "G" finalised by Ravi on 3 Dec 2026 (canvas "Muto's quotation designs"):
+  // page 1 = arched champagne page, Muto's Studio logo, kind, client · phone, number / date / valid until / place of supply,
+  // ONE ROW PER EVENT (# · event & coverage · date · location · hours · rate · disc · amount; hours instead of quantity),
+  // subtotal row, Deliveries (merged), Notes, Payment terms with each instalment's amount, totals and words;
+  // page 2 = terms in full, bank details + UPI QR, Instagram, the company's details. No signature.
+  const CSS = "@import url('https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,500;0,600;1,400&family=Nunito+Sans:wght@400;600;700&display=swap');" +
+    '.mdoc{--ro:#A9786F;--mu:#8B7A6E;--ink:#3A302C;--gd:#D9C29A;--ln:#E5D3BF;--ln2:#EFE3D5;--soft:#F7EEE6;max-width:820px;margin:0 auto;color:var(--ink);font:11.5px/1.5 "Nunito Sans",system-ui,sans-serif;display:flex;flex-direction:column;gap:18px}' +
+    '.mdoc *{box-sizing:border-box}.mdoc .leaf{background:#F4ECE2;padding:28px;border-radius:8px}' +
+    '.mdoc .pg{background:#FFFDF9;border:1px solid var(--gd);border-radius:180px 180px 6px 6px;padding:50px 46px 28px;display:flex;flex-direction:column;gap:20px}.mdoc .p2 .pg{border-radius:6px;padding:40px 46px 28px}' +
+    '.mdoc .sf{font-family:"EB Garamond",Georgia,serif}.mdoc .mu{color:var(--mu)}.mdoc .rose{color:var(--ro)}' +
+    '.mdoc .hd{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}.mdoc .hd img{width:240px;max-width:70%;height:auto;opacity:.9}' +
+    '.mdoc .kind{font-family:"EB Garamond",serif;letter-spacing:.3em;color:var(--ro);font-size:13px;margin-top:12px}.mdoc .who{font-family:"EB Garamond",serif;font-size:18px;font-weight:600}' +
+    '.mdoc .meta{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 14px;font-size:10.5px;color:var(--mu)}' +
+    '.mdoc .stamp{display:inline-block;border:2px solid #b23b3b;color:#b23b3b;border-radius:6px;padding:2px 10px;font-weight:800;letter-spacing:.1em;transform:rotate(-4deg)}' +
+    '.mdoc .tr{display:grid;grid-template-columns:18px minmax(0,1fr) 72px 74px 52px 62px 60px 70px;gap:8px;padding:9px 8px;border-bottom:1px solid var(--ln2);align-items:baseline;break-inside:avoid}' +
+    '.mdoc .tr.th,.mdoc .tr.tf{background:var(--soft);border:0;font-weight:700}.mdoc .tr.th{font-size:9.5px;letter-spacing:.08em;color:#8B6A60;padding:8px}.mdoc .tr.tf .l{font-size:10px;letter-spacing:.08em;color:#8B6A60}' +
+    '.mdoc .tr .n{font-family:"EB Garamond",serif;font-size:16px;font-weight:600;line-height:1.2}.mdoc .tr .x{font-size:10px;color:var(--mu)}.mdoc .tr .r{text-align:right}.mdoc .tr .c{text-align:center}.mdoc .tr .b{font-weight:700}' +
+    '.mdoc .tr .dp{color:var(--ro)}.mdoc .tr .dp small{display:block;font-size:9px}.mdoc .tr .mob{display:none}' +
+    '.mdoc .two{display:flex;gap:28px;align-items:flex-start}.mdoc .two>*{min-width:0}.mdoc .two>:first-child{flex:1.15;display:flex;flex-direction:column;gap:12px}.mdoc .two>:last-child{flex:1}' +
+    '.mdoc .h{font-family:"EB Garamond",serif;font-weight:600;color:var(--ro);font-size:17px;line-height:1.2;margin-bottom:2px}.mdoc .h.s{font-size:15px}' +
+    '.mdoc .dlv{margin:0;padding:0;list-style:none;line-height:1.65}.mdoc .dlv span{color:var(--mu)}' +
+    '.mdoc .plan{max-width:300px;line-height:1.6}.mdoc .plan div{display:flex;justify-content:space-between;gap:12px}.mdoc .plan b{font-weight:600;white-space:nowrap}' +
+    '.mdoc .tot{display:flex;flex-direction:column;gap:3px;font-size:11.5px}.mdoc .tot div{display:flex;justify-content:space-between;gap:10px}.mdoc .tot .dis{color:var(--ro)}' +
+    '.mdoc .tot .big{border-top:1px solid var(--gd);border-bottom:1px solid var(--gd);padding:8px 0;margin-top:4px;align-items:baseline}.mdoc .tot .big span{font-family:"EB Garamond",serif;font-size:17px;font-weight:600}' +
+    '.mdoc .tot .big b{font-family:"EB Garamond",serif;font-size:26px;font-weight:600}.mdoc .tot .bal b{font-size:20px}' +
+    '.mdoc .wl{font-size:9.5px;color:var(--ro);letter-spacing:.08em;margin-top:4px;display:block!important}.mdoc .words{font-size:10.5px;color:#6E5F57;display:block!important}' +
+    '.mdoc .note{display:flex;justify-content:space-between;gap:10px;font-size:9.5px;color:var(--mu);border-top:1px solid var(--ln2);padding-top:8px;margin-top:auto}' +
+    '.mdoc .p2h{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--ln);padding-bottom:12px}.mdoc .p2h img{width:150px;height:auto}.mdoc .p2h div{text-align:right;font-size:10.5px;color:#6E5F57}' +
+    '.mdoc .terms{columns:2;column-gap:28px;font-size:9.5px;line-height:1.55;color:#4E423C}.mdoc .terms div{break-inside:avoid;margin-bottom:4px}' +
+    '.mdoc .pay{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px}.mdoc .pay>div{background:var(--soft);border-radius:4px;padding:14px 18px}' +
+    '.mdoc .bk{display:grid;grid-template-columns:86px minmax(0,1fr);gap:4px 10px;font-size:11px}.mdoc .bk span:nth-child(odd){color:var(--mu)}' +
+    '.mdoc .upi{display:flex;gap:14px;align-items:center}.mdoc .upiqr{width:92px;height:92px;flex:none;background:#fff;padding:4px;border:1px solid var(--gd);border-radius:4px}.mdoc .upiqr img,.mdoc .upiqr svg{width:100%;height:100%;display:block}' +
+    '.mdoc .bye{text-align:center;display:flex;flex-direction:column;gap:4px;margin-top:auto}.mdoc .bye .sf{font-style:italic;font-size:16px;color:var(--mu)}' +
+    '.mdoc .co{border-top:1px solid var(--ln);padding-top:12px;font-size:10px;line-height:1.7;color:#6E5F57}.mdoc .co b{font-family:"EB Garamond",serif;font-size:15px;font-weight:600;color:var(--ink);display:block}' +
+    '@media (max-width:640px){.mdoc .leaf{padding:8px}.mdoc .pg{border-radius:90px 90px 6px 6px;padding:32px 14px 18px;gap:16px}.mdoc .p2 .pg{padding:22px 14px 18px}' +
+    '.mdoc .tr{grid-template-columns:18px minmax(0,1fr) auto;row-gap:2px}.mdoc .tr.th{display:none}.mdoc .tr .hide{display:none}.mdoc .tr .mob{display:block;font-size:10.5px;color:#6E5F57;grid-column:2/4}' +
+    '.mdoc .two{flex-direction:column;gap:16px}.mdoc .two>*{width:100%}.mdoc .terms{columns:1}.mdoc .pay{grid-template-columns:1fr}.mdoc .p2h{flex-direction:column;align-items:flex-start}.mdoc .p2h div{text-align:left}}' +
+    '@media print{@page{size:A4;margin:8mm}body{background:#fff!important;padding:0!important}.mdoc{max-width:none;gap:0}.mdoc .leaf{border-radius:0;padding:10px}.mdoc .pg{padding:36px 30px 20px;gap:16px}.mdoc .note{margin-top:8px}.mdoc .bye{margin-top:8px}' +
+    '.mdoc .p2{break-before:page}.noprint{display:none!important}.mdoc .two,.mdoc .pay,.mdoc .co{break-inside:avoid}}';
 
+  const TITLE2 = { quotation: 'QUOTATION', invoice: 'BILL OF SUPPLY', gst_invoice: 'TAX INVOICE', purchase: 'PURCHASE' };
+  const LOGO = '/logo-studio.png';
+  const m2 = n => inr(n, Math.round(Number(n) * 100) % 100 !== 0);   // paise only when there are some
+  // "30% Booking Amount; 60% Before Event; 10% During Final Delivery" + total → [{ label, pct, amount }] (the last % takes what is left)
+  function payPlan(text, total) {
+    const parts = String(text || '').split(/[;\n]+/).map(x => x.trim()).filter(Boolean);
+    const rows = parts.map(p => { const m = p.match(/(\d+(?:\.\d+)?)\s*%/); return m ? { pct: Number(m[1]), label: p.replace(m[0], '').replace(/^[\s,:–-]+|[\s,:–-]+$/g, '') } : null; });
+    if (!rows.length || rows.some(x => !x)) return null;
+    const sum = rows.reduce((a, x) => a + x.pct, 0); let used = 0;
+    rows.forEach((x, i) => { x.amount = i === rows.length - 1 && Math.abs(sum - 100) < 0.01 ? Math.round(total) - used : Math.round(total * x.pct / 100); used += x.amount; x.label = x.label ? x.label.charAt(0).toUpperCase() + x.label.slice(1) : ''; });
+    return rows;
+  }
+  // the UPI QR on page 2: drawn after the page is on screen (public/vendor/qrcode-generator-1.4.4.js, MIT, loaded once)
+  let qrLib = null;
+  function fillQr(root) {
+    const els = [...(root || document).querySelectorAll('.upiqr[data-upi]')]; if (!els.length) return Promise.resolve();
+    qrLib = qrLib || new Promise((ok, no) => { if (window.qrcode) return ok(window.qrcode); const sc = document.createElement('script'); sc.src = '/vendor/qrcode-generator-1.4.4.js'; sc.onload = () => ok(window.qrcode); sc.onerror = no; document.head.appendChild(sc); });
+    return qrLib.then(q => els.forEach(el => { try { const qr = q(0, 'M'); qr.addData(el.dataset.upi); qr.make(); el.innerHTML = qr.createSvgTag({ cellSize: 3, margin: 0, scalable: true }); } catch (e) { el.remove(); } })).catch(() => els.forEach(el => el.remove()));
+  }
   // the printable bill (d = a sales_docs row or sales_doc_view(); party = { name, phone, gstin, address, state }; co = settings)
   function docHtml(d, party, co, banks) {
-    co = co || {}; party = party || {}; const gst = d.kind === 'gst_invoice';
+    co = co || {}; party = party || {}; const gst = d.kind === 'gst_invoice', pur = d.kind === 'purchase', q = d.kind === 'quotation';
     const lines = d.lines || [];
-    const merged = lines.filter(l => String(l.deliverables || '').trim()).length > 1, dl = merged ? mergeDeliverables(lines) : [];   // several functions: one list (053)
+    const nm = l => String((String(l.event || '').trim()) || l.name || '').replace(/\s*\((standard|premium)\)\s*$/i, '').trim();
+    const isFn = l => !!(String(l.event || '').trim() || l.date);
+    const nFn = lines.filter(isFn).length, nIt = lines.length - nFn;
+    const tierOf = l => { const t = (String(l.name || '').match(/\((standard|premium)\)\s*$/i) || [])[1] || l.tier || ''; return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : ''; };
+    const hoursOf = l => { const c = lineCalc(l, d.kind); if (!isFn(l)) return c.qty + (l.unit ? ' ' + l.unit : ''); const h = Number(l.hours) || 0; const days = c.qty !== 1 ? ' × ' + c.qty : '';
+      if (h) return h + ' hrs' + days; if (l.type === 'full' || /wedding/i.test(nm(l) + ' ' + (l.name || ''))) return 'Full day' + days; return days ? c.qty + ' ' + (l.unit || '') : '–'; };
+    const sub = l => { const parts = []; const t = tierOf(l); if (isFn(l) && t) parts.push(t); else if (isFn(l) && l.name && nm({ name: l.name }) !== nm(l)) parts.push(String(l.name).trim());
+      if (l.desc) parts.push(String(l.desc).replace(/\s*\n\s*/g, ', ')); if (gst) parts.push('GST ' + lineCalc(l, d.kind).gst + '%'); return esc(parts.join(' · ')); };
+    let ld = 0;
     const rows = lines.map((l, i) => {
-      const c = lineCalc(l, d.kind);
-      const ev = [l.event, l.date ? day(l.date) : '', l.place, l.hours ? l.hours + ' hrs' : ''].filter(Boolean).join(' · ');
-      return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(l.name) + '</b>' + (ev ? '<div class="ev">' + esc(ev) + '</div>' : '') +
-        '<div class="mob">' + c.qty + (l.unit ? ' ' + esc(l.unit) : '') + ' × ' + inr(l.rate) + (Number(l.disc) ? ' · ' + Number(l.disc) + '% off' : '') + (gst ? ' · GST ' + c.gst + '%' : '') + '</div>' +
-        (l.desc ? '<div class="sm">' + esc(l.desc) + '</div>' : '') + (l.deliverables && !merged ? '<div class="sm"><b>Deliverables:</b> ' + esc(l.deliverables) + '</div>' : '') + '</td>' +
-        '<td class="n dsk">' + c.qty + (l.unit ? ' ' + esc(l.unit) : '') + '</td><td class="n dsk">' + inr(l.rate) + '</td><td class="n dsk">' + (Number(l.disc) ? Number(l.disc) + '%' : '') + '</td>' +
-        (gst ? '<td class="n dsk">' + c.gst + '%</td>' : '') + '<td class="n">' + inr(c.taxable + c.tax, true) + '</td></tr>';
+      const c = lineCalc(l, d.kind); ld += c.disc;
+      const dsc = c.disc ? '<span class="r dp hide">' + m2(c.disc) + '<small>(' + Number(l.disc) + '%)</small></span>' : '<span class="r mu hide">–</span>';
+      const mob = [l.date ? day(l.date) : '', l.place, hoursOf(l), m2(c.amt) + (c.disc ? ' − ' + Number(l.disc) + '%' : '')].filter(x => x && x !== '–').map(esc).join(' · ');
+      return '<div class="tr"><span class="mu">' + (i + 1) + '</span><div><div class="n">' + esc(nm(l)) + '</div><div class="x">' + sub(l) + '</div></div>' +
+        '<span class="hide">' + esc(l.date ? day(l.date) : '') + '</span><span class="hide">' + esc(l.place || '') + '</span><span class="c hide">' + esc(hoursOf(l)) + '</span>' +
+        '<span class="r hide">' + m2(Number(l.rate) || 0) + '</span>' + dsc + '<span class="r b">' + m2(c.taxable) + '</span><div class="mob">' + mob + '</div></div>';
     }).join('');
-    const row = (k, v, cls) => '<div' + (cls ? ' class="' + cls + '"' : '') + '><span>' + k + '</span><span>' + v + '</span></div>';
-    const bal = r2(d.total - (d.paid || 0));
-    return '<div class="mdoc"><div class="mh"><div><h1>' + esc(co.name || "Muto's Films") + '</h1><div class="co">' + esc(co.address || '') +
-      (co.phone ? '<br>' + esc(co.phone) : '') + (co.email ? ' · ' + esc(co.email) : '') + (co.website ? '<br>' + esc(co.website) : '') + (co.udyam ? ' · UDYAM ' + esc(co.udyam) : '') +
-      (gst && co.gstin ? '<br><b>GSTIN ' + esc(co.gstin) + '</b>' : '') + '</div></div>' +
-      '<div class="ttl"><b>' + TITLE[d.kind] + '</b><span>No. ' + esc(d.number) + '</span><span>Date ' + day(d.doc_date) + '</span>' +
-      (d.due_date ? '<span>' + (d.kind === 'quotation' ? 'Valid till ' : 'Due ') + day(d.due_date) + '</span>' : '') + (d.status === 'cancelled' ? '<span class="stamp">CANCELLED</span>' : '') + '</div></div>' +
-      '<div class="mb"><div class="to"><div><small>' + (d.kind === 'purchase' ? 'From' : 'Bill to') + '</small><b>' + esc(party.name) + '</b>' + (party.address ? '<br>' + esc(party.address) : '') +
-      (party.phone ? '<br>' + esc(party.phone) : '') + (party.gstin ? '<br>GSTIN ' + esc(party.gstin) : '') + '</div>' +
-      (gst ? '<div style="text-align:right"><small>Place of supply</small>' + esc(d.supply_state || '') + '</div>' : '') + (d.title ? '<div><small>For</small>' + esc(d.title) + '</div>' : '') + '</div>' +
-      '<table><thead><tr><th>#</th><th>Service</th><th class="n dsk">Qty</th><th class="n dsk">Rate</th><th class="n dsk">Disc</th>' + (gst ? '<th class="n dsk">GST</th>' : '') + '<th class="n">Amount</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-      '<div class="tot">' + row('Sub total', inr(d.subtotal, true)) + (r2(Number(d.discount) - (Number(d.extra_disc_amt) || 0)) > 0 ? row(Number(d.extra_disc_amt) ? 'Line discounts' : 'Discount', '− ' + inr(r2(Number(d.discount) - (Number(d.extra_disc_amt) || 0)), true)) : '') +
-      (Number(d.extra_disc_amt) ? row(xdLabel(d), '− ' + inr(d.extra_disc_amt, true)) : '') +
-      (gst ? row('Taxable value', inr(d.taxable, true)) + (Number(d.igst) ? row('IGST', inr(d.igst, true)) : row('CGST', inr(d.cgst, true)) + row('SGST', inr(d.sgst, true))) : '') +
-      (Number(d.round_off) ? row('Round off', inr(d.round_off, true)) : '') + row('Total', inr(d.total), 'big') +
-      (d.kind !== 'quotation' && Number(d.paid) ? row('Received', inr(d.paid)) + row('Balance', inr(bal), 'big') : '') + '</div>' +
-      '<div class="words">' + words(d.total) + '</div>' +
-      (dl.length ? '<h4>Deliverables</h4><ul class="dlv">' + dl.map(x => '<li>' + esc(x.text) + (x.fns.length ? ' <span>· ' + esc(x.fns.join(', ')) + '</span>' : '') + '</li>').join('') + '</ul>' : '') +
-      ((d.pay_terms || (d.kind !== 'purchase' && co.pay_terms)) ? '<h4>Payment terms</h4><div>' + esc(d.pay_terms || co.pay_terms) + '</div>' : '') +
-      ((banks || []).length && d.kind !== 'purchase' ? '<h4>Pay to</h4><div>' + banks.map(b => esc([b.bank || b.name, b.acc_no ? 'A/c ' + b.acc_no : '', b.ifsc ? 'IFSC ' + b.ifsc : '', b.upi ? 'UPI ' + b.upi : ''].filter(Boolean).join(' · '))).join('<br>') + '</div>' : '') +
-      (d.notes ? '<h4>Notes</h4><div class="terms">' + esc(d.notes) + '</div>' : '') +
-      ((d.terms || (d.kind !== 'purchase' && co.terms)) ? '<h4>Terms &amp; conditions</h4><div class="terms">' + esc(d.terms || co.terms) + '</div>' : '') +
-      '<div class="sign">For <b>' + esc(co.name || "Muto's Films") + '</b><br><br><span style="color:#8a7a7e">Authorised signatory</span></div></div></div>';
+    ld = r2(ld);
+    const xa = Number(d.extra_disc_amt) || 0, afterLines = r2(Number(d.subtotal) - ld), bal = r2(d.total - (d.paid || 0));
+    const countWord = [nFn ? nFn + (nFn === 1 ? ' EVENT' : ' EVENTS') : '', nIt ? nIt + (nIt === 1 ? ' ITEM' : ' ITEMS') : ''].filter(Boolean).join(' + ');
+    const table = '<div><div class="tr th"><span>#</span><span>' + (nFn ? 'EVENT &amp; COVERAGE' : 'ITEM') + '</span><span>DATE</span><span>LOCATION</span><span class="c">HOURS</span><span class="r">RATE</span><span class="r">DISC.</span><span class="r">AMOUNT</span></div>' + rows +
+      '<div class="tr tf"><span></span><span class="l">SUBTOTAL' + (countWord ? ' · ' + countWord : '') + '</span><span class="hide"></span><span class="hide"></span><span class="hide"></span><span class="hide"></span><span class="r rose hide">' + (ld ? m2(ld) : '') + '</span><span class="r">' + m2(afterLines) + '</span></div></div>';
+    const dl = mergeDeliverables(lines), nNames = new Set(lines.filter(isFn).map(nm)).size;
+    const fnsOf = x => x.fns.length > 3 && x.fns.length === nNames ? 'all ' + nNames + ' events' : x.fns.join(', ');
+    const terms = pur ? (d.terms || '') : (d.terms || co.terms || ''), payTxt = pur ? (d.pay_terms || '') : (d.pay_terms || co.pay_terms || '');
+    const plan = !pur && payTxt ? payPlan(payTxt, d.total) : null;
+    const trow = (k, v, cls) => '<div' + (cls ? ' class="' + cls + '"' : '') + '><span>' + k + '</span>' + (cls && /big/.test(cls) ? '<b>' + v + '</b>' : '<span>' + v + '</span>') + '</div>';
+    const left = (dl.length ? '<div><div class="h">Deliveries</div><ul class="dlv">' + dl.map(x => '<li>' + esc(x.text) + (x.fns.length ? ' <span>· ' + esc(fnsOf(x)) + '</span>' : '') + '</li>').join('') + '</ul></div>' : '') +
+      (d.notes ? '<div><div class="h s">Notes</div><div style="white-space:pre-line">' + esc(d.notes) + '</div></div>' : '') +
+      (payTxt ? '<div><div class="h s">Payment terms</div>' + (plan ? '<div class="plan">' + plan.map(x => '<div><span>' + x.pct + '% ' + esc(x.label) + '</span><b>' + inr(x.amount) + '</b></div>').join('') + '</div>' : '<div>' + esc(payTxt) + '</div>') + '</div>' : '');
+    const totals = '<div class="tot">' + trow('Subtotal', m2(afterLines)) +
+      (xa ? '<div class="dis"><span>' + xdLabel(d) + '</span><span>− ' + m2(xa) + '</span></div>' : '') +
+      (gst ? trow('Taxable value', m2(d.taxable)) + (Number(d.igst) ? trow('IGST', m2(d.igst)) : trow('CGST', m2(d.cgst)) + trow('SGST', m2(d.sgst))) : '') +
+      (Number(d.round_off) ? trow('Round off', m2(d.round_off)) : '') + trow('Total Amount', m2(d.total), 'big') +
+      '<span class="wl">TOTAL AMOUNT (IN WORDS)</span><span class="words">' + words(d.total) + '</span>' +
+      (!q && Number(d.paid) ? trow('Received', m2(d.paid)) + trow('Balance', m2(bal), 'big bal') : '') + '</div>';
+    const page1 = '<div class="leaf p1"><div class="pg">' +
+      '<div class="hd"><img src="' + LOGO + '" alt="Muto\'s Studio"><div class="kind">' + TITLE2[d.kind] + '</div>' +
+        '<div class="who">' + esc(party.name || '') + (party.phone ? ' · ' + esc(party.phone) : '') + '</div>' +
+        ((party.address || party.gstin) ? '<div class="meta">' + [party.address, party.gstin ? 'GSTIN ' + party.gstin : ''].filter(Boolean).map(esc).join(' · ') + '</div>' : '') +
+        '<div class="meta"><span>No. ' + esc(d.number) + '</span><span>' + day(d.doc_date) + '</span>' + (d.due_date ? '<span>' + (q ? 'Valid until ' : 'Due ') + day(d.due_date) + '</span>' : '') +
+        (!pur && (d.supply_state || co.state) ? '<span>Place of supply ' + esc(d.supply_state || co.state) + '</span>' : '') + (d.title ? '<span>' + esc(d.title) + '</span>' : '') + '</div>' +
+        (d.status === 'cancelled' ? '<div><span class="stamp">CANCELLED</span></div>' : '') + '</div>' +
+      table + '<div class="two"><div>' + left + '</div>' + totals + '</div>' +
+      '<div class="note"><span>' + (pur ? '' : 'Terms, bank details &amp; our details overleaf') + (co.instagram ? ' · ' + esc(String(co.instagram).replace(/^https?:\/\/(www\.)?/, '')) : '') + '</span></div>' +
+      '</div></div>';
+    const tl = String(terms).split(/\n+/).map(x => x.trim()).filter(Boolean);
+    const bk = (banks || []).filter(Boolean), upi = (bk.find(b => b.upi) || {}).upi || co.upi || '';
+    const ig = co.instagram ? String(co.instagram).replace(/^https?:\/\/(www\.)?/, '') : '';
+    const page2 = '<div class="leaf p2"><div class="pg">' +
+      '<div class="p2h"><img src="' + LOGO + '" alt="Muto\'s Studio"><div>' + (TITLE2[d.kind].charAt(0) + TITLE2[d.kind].slice(1).toLowerCase()) + ' <b>' + esc(d.number) + '</b> · ' + esc(party.name || '') + (party.phone ? ' · ' + esc(party.phone) : '') + '</div></div>' +
+      (tl.length ? '<div><div class="h" style="font-size:20px;margin-bottom:8px">Terms &amp; Conditions</div><div class="terms">' + tl.map(t => '<div>' + esc(t.replace(/^(\d+)\s*[-.)]\s*/, '$1. ')) + '</div>').join('') + '</div></div>' : '') +
+      (!pur && (bk.length || upi) ? '<div class="pay">' + (bk.length ? '<div><div class="h">Bank Details</div>' + bk.map(b => '<div class="bk">' + (b.bank ? '<span>Bank</span><span>' + esc(b.bank) + '</span>' : '') + (b.acc_no ? '<span>Account No.</span><span>' + esc(b.acc_no) + '</span>' : '') +
+          (b.ifsc ? '<span>IFSC</span><span>' + esc(b.ifsc) + '</span>' : '') + '</div>').join('<div style="height:8px"></div>') + '</div>' : '<div></div>') +
+        (upi ? '<div class="upi"><div class="upiqr" data-upi="' + esc('upi://pay?pa=' + upi + '&pn=' + (co.name || 'Mutos') + '&cu=INR') + '"></div><div><div class="h">Scan to pay</div><div>UPI ID <b>' + esc(upi) + '</b></div><div class="mu" style="font-size:10px">PhonePe · Google Pay · Paytm · any UPI app</div></div></div>' : '<div></div>') + '</div>' : '') +
+      (pur ? '' : '<div class="bye"><div class="sf">Thank you for trusting us with your story.</div>' + (ig ? '<div style="font-size:10.5px;color:#6E5F57">Follow our work on Instagram <b class="rose">' + esc(ig) + '</b></div>' : '') + '</div>') +
+      '<div class="co"><b>' + esc(co.name || "Muto's Films") + '</b>' + (co.address ? '<div>' + esc(co.address) + '</div>' : '') +
+        '<div>' + [co.phone, co.email, co.website, ig].filter(Boolean).map(esc).join(' · ') + '</div>' +
+        '<div>' + [co.pan ? 'PAN ' + co.pan : '', co.gstin && d.kind !== 'invoice' ? 'GSTIN ' + co.gstin : '', co.udyam ? (/udyam/i.test(co.udyam) ? co.udyam : 'UDYAM ' + co.udyam) : ''].filter(Boolean).map(esc).join(' · ') + '</div></div>' +
+      '</div></div>';
+    return '<div class="mdoc">' + page1 + page2 + '</div>';
   }
-  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, mergeDeliverables, words, day, CSS, docHtml };
+  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, mergeDeliverables, payPlan, fillQr, words, day, CSS, docHtml };
 })();

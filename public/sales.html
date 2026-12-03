@@ -533,7 +533,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       (q && d.booked_at && live(d) ? boardPart(d) : '') +
       (pays.length ? '<h4>Payments</h4><div class="lst">' + pays.map(txnRow).join('') + '</div>' : '') +
       '<div class="preview">' + S.docHtml(d, p, Object.assign({}, settings, { gstin: settings.gstin }), banks.filter(b => b.on_bills && b.active && b.kind === 'bank')) + '</div>', true);
-    wire(bg);
+    wire(bg); S.fillQr(bg);
     const on = (id, f) => { const b = bg.querySelector('#' + id); if (b) b.addEventListener('click', f); };
     on('dv-wa', () => {
       const msg = 'Hi ' + p.name + ',\n\n' + (q ? 'Here is your quotation' : 'Here is your bill') + ' ' + d.number + ' of ' + inr(d.total) + ' from ' + (settings.name || "Muto's Films") + (isBill(d) && d.paid > 0 ? ' (received ' + inr(d.paid) + ', balance ' + inr(bal(d)) + ')' : '') + ':\n' + shareUrl(d) + '\n\nThank you,\n' + (settings.name || "Muto's Films");
@@ -1240,7 +1240,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
   }
   function settingsSheet() {
     const s = settings, f = (k, label, ph, wide) => '<label' + (wide ? ' class="wide"' : '') + '>' + label + '<input class="in" data-s="' + k + '" value="' + esc(s[k] || '') + '" placeholder="' + esc(ph || '') + '"></label>';
-    const bg = sheet('<h3>Sales settings</h3><h4>On every bill</h4><div class="form-grid">' + f('name', 'Business name', "Muto's Films", true) + f('address', 'Address', '', true) + f('phone', 'Phone') + f('email', 'Email') + f('website', 'Website') + f('udyam', 'UDYAM') +
+    const bg = sheet('<h3>Sales settings</h3><h4>On every bill</h4><div class="form-grid">' + f('name', 'Business name', "Muto's Films", true) + f('address', 'Address', '', true) + f('phone', 'Phone') + f('email', 'Email') + f('website', 'Website') + f('pan', 'PAN') + f('instagram', 'Instagram', 'www.instagram.com/mutosstudio') + f('upi', 'UPI ID (QR on bills)', 'MUTOS@YBL') + f('udyam', 'UDYAM') +
       f('gstin', 'GSTIN (GST invoices only)', '09…') + '<label>Home state<input class="in" data-s="state" list="dl-states" value="' + esc(s.state || 'Uttar Pradesh') + '"></label>' +
       '<label>Quotations valid for (days)<input class="in" data-s="quote_days" inputmode="numeric" value="' + esc(s.quote_days || 15) + '"></label></div>' +
       '<h4>Payment terms</h4><input class="in" data-s="pay_terms" value="' + esc(s.pay_terms || '') + '">' +
