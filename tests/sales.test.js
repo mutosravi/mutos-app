@@ -200,6 +200,8 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   ok([...T.parties.values()].some(p => p.name === 'Mr Sharma' && p.phone === '9876543210' && p.wedding_key === 'w:sharma'), 'the new party is added with phone and client link');
   await o.waitForSelector('.preview .mdoc');
   ok(/QUOTATION/.test(await o.textContent('.preview')) && /50200012344521/.test(await o.textContent('.preview')) && /One Lakh Seventy Seven Thousand Rupees Only/.test(await o.textContent('.preview')), 'the preview shows the quotation, the bank to pay and the amount in words');
+  ok(await o.$$eval('.preview .dlv li', x => x.map(li => li.textContent).join('|')) === '50 Edited photographs · Haldi, Wedding' && !/Deliverables:/.test(await o.textContent('.preview')),
+    'two functions: one Deliverables list, items added up (25 + 25 = 50 Edited photographs · Haldi, Wedding) (053)');
   await shot(o, 'sales-quote.png');
 
   // booked → bill

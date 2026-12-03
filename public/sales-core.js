@@ -37,6 +37,32 @@
   }
   // the overall discount's words on a bill: "Overall discount (10 %)"
   const xdLabel = d => 'Overall discount' + (d.extra_disc_mode === 'pct' ? ' (' + Number(d.extra_disc) + ' %)' : '');
+
+  // deliverables of all lines, merged (053's sales_deliv_titles does the same for the client's After shoot list):
+  // the same item on several functions = one row, numbers added up, functions named → [{ text, fns, title }]
+  const dKey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/([a-z]{3,})s\b/g, '$1').trim();
+  function mergeDeliverables(lines) {
+    const parts = [];
+    (lines || []).forEach((l, li) => {
+      const pre = String((String(l.event || '').trim()) || l.name || '').replace(/\s*\((standard|premium)\)\s*$/i, '').trim();
+      String(l.deliverables || '').split(/\s*(?:[,;\n·]|\s-\s)\s*(?![^(]*\))/).forEach((raw, m) => {
+        const part = String(raw || '').trim().replace(/^\.+|\.+$/g, ''); if (!part) return;
+        const mm = part.match(/^(\d{1,6})\s/), num = mm ? Number(mm[1]) : null, rest = mm ? part.replace(/^\d{1,6}\s+/, '').trim() : part;
+        parts.push({ pre, part, num, rest, k: dKey(rest), n: (li + 1) * 100 + m + 1 });
+      });
+    });
+    const groups = new Map();
+    parts.forEach(p => { if (!groups.has(p.k)) groups.set(p.k, []); groups.get(p.k).push(p); });
+    return [...groups.values()].map(g => {
+      const n = Math.min(...g.map(p => p.n)), allNum = g.every(p => p.num != null);
+      const big = g.slice().sort((a, b) => (b.num == null ? -1 : b.num) - (a.num == null ? -1 : a.num) || a.n - b.n)[0];
+      const text = g.length === 1 ? g[0].part : allNum ? g.reduce((a, p) => a + p.num, 0) + ' ' + big.rest : big.rest;
+      const fns = []; g.slice().sort((a, b) => a.n - b.n).forEach(p => { if (p.pre && !fns.includes(p.pre)) fns.push(p.pre); });
+      const title = (!fns.length ? text : fns.length === 1 ? fns[0] + ': ' + text
+        : (text + ' (' + fns.join(', ') + ')').length <= 80 ? text + ' (' + fns.join(', ') + ')' : text + ' (' + fns.length + ' functions)').slice(0, 80);
+      return { text, fns, title, n };
+    }).sort((a, b) => a.n - b.n);
+  }
   // ₹ in words, Indian style: "Two Lakh Forty Eight Thousand Rupees Only"
   function words(n) {
     n = Math.round(Number(n) || 0); if (!n) return 'Zero Rupees Only';
@@ -61,6 +87,7 @@
     '.mdoc .tot{margin-left:auto;max-width:320px;margin-top:10px}.mdoc .tot div{display:flex;justify-content:space-between;padding:3px 0}.mdoc .tot .big{border-top:2px solid #CD9D23;margin-top:4px;padding-top:6px;font-weight:800;font-size:15px}' +
     '.mdoc .words{font-size:12px;color:#5a4a4e;margin-top:6px;text-align:right}.mdoc h4{margin:16px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#8a6510}' +
     '.mdoc .terms{white-space:pre-line;font-size:11px;color:#5a4a4e}.mdoc .sign{text-align:right;margin-top:26px;font-size:12px}.mdoc .stamp{display:inline-block;border:2px solid #b23b3b;color:#b23b3b;border-radius:6px;padding:2px 10px;font-weight:800;letter-spacing:.1em;transform:rotate(-4deg)}' +
+    '.mdoc .dlv{margin:2px 0 0;padding-left:18px;font-size:12.5px}.mdoc .dlv li{margin:2px 0}.mdoc .dlv span{color:#8a6510;font-size:11.5px}' +
     '.mdoc .mob{display:none;font-size:12px;font-weight:600;margin-top:2px}' +
     '@media (max-width:600px){.mdoc .dsk{display:none}.mdoc .mob{display:block}.mdoc .mh,.mdoc .mb{padding:14px}.mdoc td,.mdoc th{padding:7px 5px}.mdoc .mh .ttl{text-align:left}}' +
     '@media print{.mdoc .dsk{display:table-cell!important}.mdoc .mob{display:none!important}}' +
@@ -70,12 +97,13 @@
   function docHtml(d, party, co, banks) {
     co = co || {}; party = party || {}; const gst = d.kind === 'gst_invoice';
     const lines = d.lines || [];
+    const merged = lines.filter(l => String(l.deliverables || '').trim()).length > 1, dl = merged ? mergeDeliverables(lines) : [];   // several functions: one list (053)
     const rows = lines.map((l, i) => {
       const c = lineCalc(l, d.kind);
       const ev = [l.event, l.date ? day(l.date) : '', l.place, l.hours ? l.hours + ' hrs' : ''].filter(Boolean).join(' · ');
       return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(l.name) + '</b>' + (ev ? '<div class="ev">' + esc(ev) + '</div>' : '') +
         '<div class="mob">' + c.qty + (l.unit ? ' ' + esc(l.unit) : '') + ' × ' + inr(l.rate) + (Number(l.disc) ? ' · ' + Number(l.disc) + '% off' : '') + (gst ? ' · GST ' + c.gst + '%' : '') + '</div>' +
-        (l.desc ? '<div class="sm">' + esc(l.desc) + '</div>' : '') + (l.deliverables ? '<div class="sm"><b>Deliverables:</b> ' + esc(l.deliverables) + '</div>' : '') + '</td>' +
+        (l.desc ? '<div class="sm">' + esc(l.desc) + '</div>' : '') + (l.deliverables && !merged ? '<div class="sm"><b>Deliverables:</b> ' + esc(l.deliverables) + '</div>' : '') + '</td>' +
         '<td class="n dsk">' + c.qty + (l.unit ? ' ' + esc(l.unit) : '') + '</td><td class="n dsk">' + inr(l.rate) + '</td><td class="n dsk">' + (Number(l.disc) ? Number(l.disc) + '%' : '') + '</td>' +
         (gst ? '<td class="n dsk">' + c.gst + '%</td>' : '') + '<td class="n">' + inr(c.taxable + c.tax, true) + '</td></tr>';
     }).join('');
@@ -96,11 +124,12 @@
       (Number(d.round_off) ? row('Round off', inr(d.round_off, true)) : '') + row('Total', inr(d.total), 'big') +
       (d.kind !== 'quotation' && Number(d.paid) ? row('Received', inr(d.paid)) + row('Balance', inr(bal), 'big') : '') + '</div>' +
       '<div class="words">' + words(d.total) + '</div>' +
+      (dl.length ? '<h4>Deliverables</h4><ul class="dlv">' + dl.map(x => '<li>' + esc(x.text) + (x.fns.length ? ' <span>· ' + esc(x.fns.join(', ')) + '</span>' : '') + '</li>').join('') + '</ul>' : '') +
       (d.pay_terms ? '<h4>Payment terms</h4><div>' + esc(d.pay_terms) + '</div>' : '') +
       ((banks || []).length && d.kind !== 'purchase' ? '<h4>Pay to</h4><div>' + banks.map(b => esc([b.bank || b.name, b.acc_no ? 'A/c ' + b.acc_no : '', b.ifsc ? 'IFSC ' + b.ifsc : '', b.upi ? 'UPI ' + b.upi : ''].filter(Boolean).join(' · '))).join('<br>') + '</div>' : '') +
       (d.notes ? '<h4>Notes</h4><div class="terms">' + esc(d.notes) + '</div>' : '') +
       (d.terms ? '<h4>Terms &amp; conditions</h4><div class="terms">' + esc(d.terms) + '</div>' : '') +
       '<div class="sign">For <b>' + esc(co.name || "Muto's Films") + '</b><br><br><span style="color:#8a7a7e">Authorised signatory</span></div></div></div>';
   }
-  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, words, day, CSS, docHtml };
+  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, mergeDeliverables, words, day, CSS, docHtml };
 })();
