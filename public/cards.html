@@ -589,14 +589,20 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
       if (seen.has(t)) return; seen.add(t); lines.push({ title: t, wedding_key: w ? w.key : '' });
     });
     const others = drives.filter(d => !first || d.id !== first.drive);
-    const both = used.some(u => u.media === 'both') || !!(first && first.photos != null);   // only cards whose notes say photo AND video
+    // photos + videos: on by itself when the team's notes say both (or the first copy was split); a tick turns it on or off by hand
+    // (3 Dec 2026, Ravi: "they mark only one but I find both")
+    const autoBoth = used.some(u => u.media === 'both') || !!(first && first.photos != null);
+    const media = [...new Set(used.map(u => u.media).filter(Boolean))];
+    let both = autoBoth;
     const bg = W.sheet('<h3>' + (backup ? 'Backup of ' : 'Copied ') + esc(k.code) + '</h3><p class="sub">' + (backup ? 'First copy: ' + esc(first ? first.drive_name + ' / ' + (first.folder || '') + ' (' + filesText(first) + ')' : '?') + '. The backup must go on a different drive.' : 'Count the files on the drive after copying and write the number: it is the proof that everything came across.') + '</p>' +
       '<div class="form-grid"><label class="wide">Drive<input class="in" id="cp-drive" list="dl-drv" placeholder="Type the drive name (e.g. M 5)" autocomplete="off"></label>' +
       '<label class="wide">Folder on the drive<input class="in" id="cp-folder" list="dl-fold" maxlength="200" value="' + esc(backup && first ? first.folder || '' : '') + '" placeholder="e.g. Sharma/Haldi/Candid"><span class="hint">Folder/subfolder, as in Finder. The drive shows its folders the same way.</span></label>' +
-      (both ? '<label>Photos (files)<input class="in" id="cp-ph" type="number" inputmode="numeric" min="1" value="' + (backup && first && first.photos != null ? first.photos : '') + '"></label><label>Photos size<input class="in" id="cp-phs" maxlength="20" placeholder="e.g. 64 GB" value="' + esc(backup && first && first.photo_size || '') + '"></label>' +
+      '<label class="sub wide" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="cp-both"' + (autoBoth ? ' checked' : '') + '> Photos AND videos on this card' +
+        (!autoBoth && media.length ? ' <span class="hint">(the team noted ' + esc(media.map(m => m === 'photo' ? 'photos' : m === 'video' ? 'videos' : m).join(' / ')) + ' only)</span>' : '') + '</label>' +
+      '<div class="form-grid wide" id="cp-two" style="margin:0;padding:0"' + (autoBoth ? '' : ' hidden') + '>' + ('<label>Photos (files)<input class="in" id="cp-ph" type="number" inputmode="numeric" min="1" value="' + (backup && first && first.photos != null ? first.photos : '') + '"></label><label>Photos size<input class="in" id="cp-phs" maxlength="20" placeholder="e.g. 64 GB" value="' + esc(backup && first && first.photo_size || '') + '"></label>' +
         '<label>Videos (files)<input class="in" id="cp-vd" type="number" inputmode="numeric" min="1" value="' + (backup && first && first.videos != null ? first.videos : '') + '"></label><label>Videos size<input class="in" id="cp-vds" maxlength="20" placeholder="e.g. 210 GB" value="' + esc(backup && first && first.video_size || '') + '"></label>' +
-        '<p class="hint wide" id="cp-tot" style="margin:0">This card has photos and videos: write both.</p>'
-      : '<label>Number of files<input class="in" id="cp-files" type="number" inputmode="numeric" min="1" value="' + (backup && first ? first.files : '') + '"></label><label>Size<input class="in" id="cp-size" maxlength="20" placeholder="e.g. 120 GB"></label>') + '</div>' +
+        '<p class="hint wide" id="cp-tot" style="margin:0">This card has photos and videos: write both.</p>') + '</div>' +
+      '<div class="form-grid wide" id="cp-one" style="margin:0;padding:0"' + (autoBoth ? ' hidden' : '') + '><label>Number of files<input class="in" id="cp-files" type="number" inputmode="numeric" min="1" value="' + (backup && first ? first.files : '') + '"></label><label>Size<input class="in" id="cp-size" maxlength="20" placeholder="e.g. 120 GB"></label></div></div>' +
       // photos in 2+ camera folders (100CANON, 101CANON … when the camera's file numbers run out; 051)
       '<label class="sub" style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input type="checkbox" id="cp-multi"' + (backup && first && Array.isArray(first.parts) && first.parts.length ? ' checked' : '') + '> Photos are in 2 or more camera folders (100CANON, 101CANON…)</label>' +
       '<div id="cp-parts" hidden></div>' +
@@ -634,7 +640,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     const splitNow = () => { const ph = parseInt(g('#cp-ph').value, 10), vd = parseInt(g('#cp-vd').value, 10), phs = g('#cp-phs').value.trim(), vds = g('#cp-vds').value.trim();
       const a = gbIn(phs), b = gbIn(vds), size = a != null && b != null ? gbOut(a + b) : (phs && vds ? (phs + ' + ' + vds).slice(0, 20) : phs || vds || '');
       return { ph, vd, phs, vds, size, files: (isNaN(ph) ? 0 : ph) + (isNaN(vd) ? 0 : vd) }; };
-    if (both) { const tot = () => { const x = splitNow(); g('#cp-tot').textContent = x.files ? 'Total ' + x.files + ' files' + (x.size ? ' · ' + x.size : '') : 'This card has photos and videos: write both.'; };
+    { const tot = () => { const x = splitNow(); g('#cp-tot').textContent = x.files ? 'Total ' + x.files + ' files' + (x.size ? ' · ' + x.size : '') : 'This card has photos and videos: write both.'; };
       ['#cp-ph', '#cp-vd', '#cp-phs', '#cp-vds'].forEach(id => g(id).addEventListener('input', tot)); tot(); }
     // camera folders: one row each (name, files, size); the photos (or files) box and its size become their sum
     let parts = backup && first && Array.isArray(first.parts) && first.parts.length ? first.parts.map(p => ({ name: p.name, files: p.files, size: p.size || '' })) : [{ name: '', files: '', size: '' }, { name: '', files: '', size: '' }];
@@ -658,6 +664,15 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
       fillSum();
     };
     g('#cp-multi').addEventListener('change', () => { if (!g('#cp-multi').checked) { pBox().readOnly = false; } drawParts(); });
+    g('#cp-both').addEventListener('change', () => {
+      pBox().readOnly = false; both = g('#cp-both').checked;
+      g('#cp-two').hidden = !both; g('#cp-one').hidden = both;
+      // carry what was typed across, so nothing is lost when the tick changes
+      if (both && !g('#cp-ph').value && g('#cp-files').value) { g('#cp-ph').value = g('#cp-files').value; g('#cp-phs').value = g('#cp-phs').value || g('#cp-size').value; }
+      if (!both && !g('#cp-files').value && g('#cp-ph').value) { const x = splitNow(); g('#cp-files').value = x.files || ''; g('#cp-size').value = g('#cp-size').value || x.size; }
+      g('#cp-ph').dispatchEvent(new Event('input')); drawParts();
+      (both ? g('#cp-vd') : g('#cp-files')).focus();
+    });
     drawParts();
     const partsArg = () => g('#cp-multi').checked ? parts.map((p, i) => ({ name: String(p.name || '').trim() || (100 + i) + 'CANON', files: parseInt(p.files, 10) || 0, size: String(p.size || '').trim() || null })) : null;
     g('#cp-go').addEventListener('click', async () => {

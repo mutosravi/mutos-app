@@ -315,6 +315,13 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   ok(await o.inputValue('#cp-folder') === 'Sharma/Haldi/Candid', 'again with the drive already typed: still only the folders');
   await o.click('#cp-go');
   ok(/how many files/.test(await o.textContent('#toast')), 'copied needs the number of files');
+  // the team noted photos only, but the card also has videos (3 Dec 2026, Ravi): tick "Photos AND videos" to write both
+  ok(!(await o.isChecked('#cp-both')) && await o.isVisible('#cp-files') && !(await o.isVisible('#cp-ph')) && /team noted photos only/.test(await o.textContent('.sheet')), 'a photo-only card: one number, with the tick "Photos AND videos on this card" (team noted photos only)');
+  await o.fill('#cp-files', '812'); await o.fill('#cp-size', '120 GB'); await o.check('#cp-both');
+  ok(await o.isVisible('#cp-ph') && await o.isVisible('#cp-vd') && !(await o.isVisible('#cp-files')) && await o.inputValue('#cp-ph') === '812' && await o.inputValue('#cp-phs') === '120 GB', 'ticked: photos + videos boxes show, what was typed moves to photos');
+  await o.click('#cp-go'); ok(/photos AND how many videos/.test(await o.textContent('#toast')), 'ticked: the videos count is needed too');
+  await o.uncheck('#cp-both');
+  ok(await o.isVisible('#cp-files') && !(await o.isVisible('#cp-ph')) && await o.inputValue('#cp-files') === '812', 'untick: back to one number');
   await o.fill('#cp-files', '812'); await o.fill('#cp-size', '120 GB'); await o.click('#cp-go'); await o.waitForFunction(() => !document.querySelector('.sheet-bg'));
   const m5 = [...T.drives.values()].find(d => d.name === 'M 5'), d2 = [...T.drives.values()].find(d => d.name === 'Dibba 2');
   ok(K('C01').data === 'single' && [...T.drive_items.values()].some(i => i.drive === m5.id && i.wedding_key === 'w:sharma' && i.title === 'Sharma · Haldi (Photo candid)' && /812 files/.test(i.note)), 'C01 copied: amber, and M 5\'s list got "Sharma · Haldi" by itself');
@@ -370,7 +377,7 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   // a card with photos AND videos (28 Nov 2026, Ravi): both counts and both sizes, only for "Both" cards
   [...T.card_uses.values()].filter(u => u.card === K('C02').id && u.cycle === K('C02').cycle).forEach(u => { u.media = 'both'; });
   await open(o, 'copy'); await o.click('[data-c="' + K('C02').id + '"]'); await o.click('#k-copy');
-  ok(await o.$('#cp-ph') && await o.$('#cp-vd') && await o.$('#cp-phs') && await o.$('#cp-vds') && !(await o.$('#cp-files')), 'a "Both" card: the copy form asks photos (files + size) and videos (files + size) instead of one number');
+  ok(await o.isChecked('#cp-both') && await o.isVisible('#cp-ph') && await o.isVisible('#cp-vd') && await o.isVisible('#cp-phs') && await o.isVisible('#cp-vds') && !(await o.isVisible('#cp-files')), 'a "Both" card: the copy form asks photos (files + size) and videos (files + size) instead of one number');
   await o.fill('#cp-drive', 'M 5'); await o.fill('#cp-folder', 'Sharma/Haldi/Cine');
   // the photos are in two camera folders (1 Dec 2026, Ravi): tick it, write each folder, the photos box adds them up
   await o.check('#cp-multi'); await o.waitForSelector('#cp-parts .cp-part');
