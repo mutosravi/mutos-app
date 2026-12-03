@@ -16,9 +16,9 @@ const OWNER = 'o@x.com', MGR = 'm@x.com', SUP = 's@x.com';
 [[OWNER, 'owner'], [MGR, 'manager'], [SUP, 'supervisor']].forEach(([email, role]) => T.members.set(email, { email, role }));
 T.sales_settings.set(1, { id: 1, data: { name: "Muto's Films", state: 'Uttar Pradesh', address: 'Gomti Nagar, Lucknow', pay_terms: '30% Booking Amount; 60% Before Event; 10% During Final Delivery', quote_days: 15, terms: '4- Short Event … maximum 5 hours' } });
 [['quotation', 'MTF2026-', 27245], ['invoice', 'MF/SL/26-27/', 157], ['gst_invoice', 'MF/G/26-27/', 21], ['purchase', 'PUR-', 1], ['in', 'IN-', 231], ['out', 'OUT-', 82], ['expense', 'EXP-', 341], ['transfer', 'TR-', 1]].forEach(([kind, prefix, next]) => T.sales_series.set(kind, { kind, prefix, next }));
-[['Wedding (Standard)', 'standard', 'Wedding', 180000, null], ['Engagement/Sangeet/Reception (Standard)', 'standard', 'Function', 55000, null], ['Short Event (Standard)', 'standard', 'Short event', 15000, 5],
- ['Wedding (Premium)', 'premium', 'Wedding', 260000, null], ['Short Event (Premium)', 'premium', 'Short event', 24000, 5], ['Album 50 Sheets', null, 'Album', 20000, null], ['Corporate event', null, 'Event', 10000, null]].forEach(([name, tier, category, price, hours], i) => {
-  const id = uid(); T.sale_items.set(id, { id, name, tier, category, price, hours, unit: 'SSN', gst_rate: 18, team: tier ? '1 Candid Photographer, 1 Cinematographer' : null, deliverables: tier ? '25 Edited photographs' : null, active: true, sort: i });
+[['Wedding (Standard)', 'standard', 'Wedding', 180000, null], ['Engagement/Sangeet/Reception (Standard)', 'standard', 'Function', 55000, null, 50], ['Short Event (Standard)', 'standard', 'Short event', 15000, 5],
+ ['Wedding (Premium)', 'premium', 'Wedding', 260000, null], ['Short Event (Premium)', 'premium', 'Short event', 24000, 5], ['Album 50 Sheets', null, 'Album', 20000, null], ['Corporate event', null, 'Event', 10000, null]].forEach(([name, tier, category, price, hours, club], i) => {
+  const id = uid(); T.sale_items.set(id, { id, name, tier, category, price, hours, club_disc: club == null ? null : club, unit: 'SSN', gst_rate: 18, team: tier ? '1 Candid Photographer, 1 Cinematographer' : null, deliverables: tier ? '25 Edited photographs' : null, active: true, sort: i });
 });
 [{ id: 'ev-haldi', name: 'Sharma Haldi', wedding: 'Sharma', date: istDay(30), slot: 'Morning', eventType: 'short', location: 'Home, Gomti Nagar' },
  { id: 'ev-wed', name: 'Sharma Wedding', wedding: 'Sharma', date: istDay(31), slot: 'Evening', location: 'Taj, Lucknow' }].forEach(x => T.docs.set('events/' + x.id, { collection: 'events', id: x.id, data: Object.assign({ status: 'confirmed', assignments: [] }, x) }));
@@ -470,6 +470,30 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   ok(await L.inputValue('#de-xd') === '170000' && await L.inputValue('#de-xdm') === 'total', 'Make bill carries the overall discount');
   await L.click('#de-save'); await toastHas(L, /Made bill/);
   ok([...T.sales_docs.values()].filter(x => x.kind === 'invoice').pop().total === 170000, 'the bill is 1,70,000 too');
+
+  // ── clubbed bookings (054): Engagement/Sangeet/Reception gets its % with a Wedding on the bill; one trailer ──
+  await L.goto(B + '/sales.html?tab=quotation'); await L.waitForSelector('#tab-bills [data-new="quotation"]');
+  await L.click('#tab-bills [data-new="quotation"]'); await L.waitForSelector('#de-party');
+  await L.fill('#de-party', 'Mr Sharma');
+  await L.fill('#de-lines [data-i="0"] [data-k="name"]', 'Engagement/Sangeet/Reception (Standard)'); await L.dispatchEvent('#de-lines [data-i="0"] [data-k="name"]', 'change');
+  await L.waitForFunction(() => /55,000/.test(document.getElementById('de-tot').textContent));
+  ok(await L.inputValue('#de-lines [data-i="0"] [data-k="disc"]') === '', 'Sangeet alone: no clubbing discount');
+  await L.click('#de-add'); await L.fill('#de-lines [data-i="1"] [data-k="name"]', 'Wedding (Standard)'); await L.dispatchEvent('#de-lines [data-i="1"] [data-k="name"]', 'change');
+  await L.waitForFunction(() => /2,07,500/.test(document.getElementById('de-tot').textContent));
+  ok(await L.inputValue('#de-lines [data-i="0"] [data-k="disc"]') === '50' && /clubbed with Wedding/.test(await L.textContent('#de-lines [data-i="0"]')), 'with a Wedding line the Sangeet gets 50% by itself (55,000 → 27,500; total 2,07,500)');
+  await L.click('#de-lines [data-rm="1"]');
+  await L.waitForFunction(() => /55,000/.test(document.getElementById('de-tot').textContent) && !/2,07,500/.test(document.getElementById('de-tot').textContent));
+  ok(await L.inputValue('#de-lines [data-i="0"] [data-k="disc"]') === '', 'Wedding removed: the clubbing discount comes off');
+  await L.click('#de-add'); await L.fill('#de-lines [data-i="1"] [data-k="name"]', 'Wedding (Standard)'); await L.dispatchEvent('#de-lines [data-i="1"] [data-k="name"]', 'change');
+  await L.waitForFunction(() => /2,07,500/.test(document.getElementById('de-tot').textContent));
+  await L.fill('#de-lines [data-i="0"] [data-k="disc"]', '40'); await L.fill('#de-lines [data-i="0"] [data-k="deliverables"]', '1 Trailer video, 50 Edited photographs');
+  await L.fill('#de-lines [data-i="1"] [data-k="deliverables"]', '1 Trailer video, 100 Edited photographs');
+  await L.click('#de-save'); await toastHas(L, /Made quotation/);
+  const cq = [...T.sales_docs.values()].filter(x => x.kind === 'quotation').pop();
+  ok(cq.lines[0].disc === 40 && !cq.lines[0].club && cq.total === 213000, 'a % typed by hand stays (40% → total 2,13,000)');
+  await L.waitForSelector('.preview .dlv');
+  const dlv = await L.$$eval('.preview .dlv li', x => x.map(li => li.textContent));
+  ok(dlv.includes('1 Trailer video') && dlv.some(t => /150 Edited photographs/.test(t)), 'one trailer for the booking, photos added up (' + dlv.join(' | ') + ')');
 
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await b.close(); server.close();

@@ -41,7 +41,10 @@
   // deliverables of all lines, merged (053's sales_deliv_titles does the same for the client's After shoot list):
   // the same item on several functions = one row, numbers added up, functions named → [{ text, fns, title }]
   const dKey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/([a-z]{3,})s\b/g, '$1').trim();
-  function mergeDeliverables(lines) {
+  // onceText = Sales settings `once_deliv` ("Trailer"): such an item on several functions counts once (the biggest count, no functions named)
+  const onceKeys = t => String(t == null ? 'Trailer' : t).split(/\s*[,;\n]\s*/).map(dKey).filter(Boolean);
+  function mergeDeliverables(lines, onceText) {
+    const once = onceKeys(onceText);
     const parts = [];
     (lines || []).forEach((l, li) => {
       const pre = String((String(l.event || '').trim()) || l.name || '').replace(/\s*\((standard|premium)\)\s*$/i, '').trim();
@@ -56,8 +59,11 @@
     return [...groups.values()].map(g => {
       const n = Math.min(...g.map(p => p.n)), allNum = g.every(p => p.num != null);
       const big = g.slice().sort((a, b) => (b.num == null ? -1 : b.num) - (a.num == null ? -1 : a.num) || a.n - b.n)[0];
-      const text = g.length === 1 ? g[0].part : allNum ? g.reduce((a, p) => a + p.num, 0) + ' ' + big.rest : big.rest;
-      const fns = []; g.slice().sort((a, b) => a.n - b.n).forEach(p => { if (p.pre && !fns.includes(p.pre)) fns.push(p.pre); });
+      const isOnce = once.some(o => (' ' + g[0].k + ' ').includes(' ' + o + ' '));
+      const most = g.reduce((a, p) => p.num != null && (a == null || p.num > a) ? p.num : a, null);
+      const text = g.length === 1 ? g[0].part : isOnce ? (most != null ? most + ' ' : '') + big.rest : allNum ? g.reduce((a, p) => a + p.num, 0) + ' ' + big.rest : big.rest;
+      let fns = []; g.slice().sort((a, b) => a.n - b.n).forEach(p => { if (p.pre && !fns.includes(p.pre)) fns.push(p.pre); });
+      if (isOnce && fns.length > 1) fns = [];   // one for the whole booking
       const title = (!fns.length ? text : fns.length === 1 ? fns[0] + ': ' + text
         : (text + ' (' + fns.join(', ') + ')').length <= 80 ? text + ' (' + fns.join(', ') + ')' : text + ' (' + fns.length + ' functions)').slice(0, 80);
       return { text, fns, title, n };
@@ -146,7 +152,7 @@
     const hoursOf = l => { const c = lineCalc(l, d.kind); if (!isFn(l)) return c.qty + (l.unit ? ' ' + l.unit : ''); const h = Number(l.hours) || 0; const days = c.qty !== 1 ? ' × ' + c.qty : '';
       if (h) return h + ' hrs' + days; if (l.type === 'full' || /wedding/i.test(nm(l) + ' ' + (l.name || ''))) return 'Full day' + days; return days ? c.qty + ' ' + (l.unit || '') : '–'; };
     const sub = l => { const parts = []; const t = tierOf(l); if (isFn(l) && t) parts.push(t); else if (isFn(l) && l.name && nm({ name: l.name }) !== nm(l)) parts.push(String(l.name).trim());
-      if (l.desc) parts.push(String(l.desc).replace(/\s*\n\s*/g, ', ')); if (gst) parts.push('GST ' + lineCalc(l, d.kind).gst + '%'); return esc(parts.join(' · ')); };
+      if (l.desc) parts.push(String(l.desc).replace(/\s*\n\s*/g, ', ')); if (Number(l.club) && Number(l.disc) === Number(l.club)) parts.push('Clubbed with Wedding · ' + Number(l.club) + '% off'); if (gst) parts.push('GST ' + lineCalc(l, d.kind).gst + '%'); return esc(parts.join(' · ')); };
     let ld = 0;
     const rows = lines.map((l, i) => {
       const c = lineCalc(l, d.kind); ld += c.disc;
@@ -161,7 +167,7 @@
     const countWord = [nFn ? nFn + (nFn === 1 ? ' EVENT' : ' EVENTS') : '', nIt ? nIt + (nIt === 1 ? ' ITEM' : ' ITEMS') : ''].filter(Boolean).join(' + ');
     const table = '<div><div class="tr th"><span>#</span><span>' + (nFn ? 'EVENT &amp; COVERAGE' : 'ITEM') + '</span><span>DATE</span><span>LOCATION</span><span class="c">HOURS</span><span class="r">RATE</span><span class="r">DISC.</span><span class="r">AMOUNT</span></div>' + rows +
       '<div class="tr tf"><span></span><span class="l">SUBTOTAL' + (countWord ? ' · ' + countWord : '') + '</span><span class="hide"></span><span class="hide"></span><span class="hide"></span><span class="hide"></span><span class="r rose hide">' + (ld ? m2(ld) : '') + '</span><span class="r">' + m2(afterLines) + '</span></div></div>';
-    const dl = mergeDeliverables(lines), nNames = new Set(lines.filter(isFn).map(nm)).size;
+    const dl = mergeDeliverables(lines, co.once_deliv), nNames = new Set(lines.filter(isFn).map(nm)).size;
     const fnsOf = x => x.fns.length > 3 && x.fns.length === nNames ? 'all ' + nNames + ' events' : x.fns.join(', ');
     const terms = pur ? (d.terms || '') : (d.terms || co.terms || ''), payTxt = pur ? (d.pay_terms || '') : (d.pay_terms || co.pay_terms || '');
     const plan = !pur && payTxt ? payPlan(payTxt, d.total) : null;

@@ -346,7 +346,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
   // redraw only when something really changed: a redraw under the finger loses the tap (24 Nov 2026, Ravi: "a single click does not work")
   const dataSig = () => JSON.stringify([settings, series, items, parties, docs, txns, banks, leads]);
   async function refresh(always) { const before = dataSig(); try { await load(); } catch (e) { toast('Could not reload: ' + (e.message || e), true); } if (always !== false || dataSig() !== before) render(); }
-  const errMsg = e => { const m = (e && (e.message || e.details)) || String(e); return /extra_disc/.test(m) ? 'The overall discount needs supabase/052_overall_discount.sql run first.' : m; };
+  const errMsg = e => { const m = (e && (e.message || e.details)) || String(e); return /extra_disc/.test(m) ? 'The overall discount needs supabase/052_overall_discount.sql run first.' : /club_disc/.test(m) ? 'The clubbing discount needs supabase/054_clubbed_bookings.sql run first.' : m; };
   const phone10 = p => { const d = String(p || '').replace(/\D/g, ''); return d.length === 10 ? '91' + d : d; };
   const shareUrl = d => location.origin + '/bill.html?t=' + d.token;
   const docRow = d => { const p = partyOf(d.party); return '<button type="button" class="lrow" data-doc="' + d.id + '"><span class="nm">' + esc(p.name) + '</span><span class="amt">' + inr(d.total) + '</span>' +
@@ -714,7 +714,20 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       const tiers = [...new Set(lines.map(l => l.tier).filter(Boolean))];
       if (tiers.length > 1) $b('de-tot').insertAdjacentHTML('afterbegin', '<p class="warnbox" style="margin:0 0 6px">Standard and Premium packages cannot be on one bill.</p>');
     }
+    // clubbing discount (054): an item's club_disc % goes on its line while the bill has a Wedding line, and comes off when it goes
+    const itemOf = l => (l.item && items.find(i => i.id === l.item)) || itemByName(l.name);
+    const isWed = l => { const it = itemOf(l); return /wedding/i.test((it && it.category) || '') || /wedding/i.test(String(l.event || '') + ' ' + String(l.name || '')) && !/reception|engagement|sangeet/i.test(String(l.event || '')); };
+    function applyClub() {
+      if (pur) return;
+      const hasW = lines.some(l => String(l.name || '').trim() && isWed(l));
+      lines.forEach(l => {
+        const it = itemOf(l), pct = Number(it && it.club_disc) || 0;
+        if (hasW && pct > 0 && !isWed(l)) { if (!Number(l.disc) || Number(l.disc) === Number(l.club)) { l.disc = pct; l.club = pct; } }
+        else if (l.club) { if (Number(l.disc) === Number(l.club)) l.disc = ''; delete l.club; }
+      });
+    }
     function drawLines() {
+      applyClub();
       $b('de-lines').innerHTML = lines.map((l, i) => {
         const cc = S.lineCalc(l, kind);
         return '<div class="line" data-i="' + i + '"><div class="line-h"><span>Line ' + (i + 1) + (l.tier ? ' <span class="pill mute">' + esc(l.tier) + '</span>' : '') + '</span><span class="line-amt">' + inr(cc.total, true) + '</span></div>' +
@@ -727,7 +740,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
             '<label>Day<select class="in" data-k="type"><option value=""' + (!l.type ? ' selected' : '') + '>auto</option><option value="full"' + (l.type === 'full' ? ' selected' : '') + '>Full day</option><option value="short"' + (l.type === 'short' ? ' selected' : '') + '>Short event</option></select></label>' +
             '<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-k="tbc"' + (l.tbc ? ' checked' : '') + ' style="width:20px;height:20px"> Date not fixed yet</label></div></details>' : '') +
           '<label>Qty<input class="in" data-k="qty" inputmode="decimal" value="' + esc(l.qty == null ? 1 : l.qty) + '"></label><label>Rate ₹<input class="in" data-k="rate" inputmode="decimal" value="' + esc(l.rate == null ? '' : l.rate) + '"></label>' +
-          '<label>Discount %<input class="in" data-k="disc" inputmode="decimal" value="' + esc(l.disc || '') + '"></label>' +
+          '<label>Discount %' + (l.club && Number(l.disc) === Number(l.club) ? ' <span class="meta">(clubbed with Wedding)</span>' : '') + '<input class="in" data-k="disc" inputmode="decimal" value="' + esc(l.disc || '') + '"></label>' +
           (gst || pur ? '<label>GST %<select class="in" data-k="gst">' + (pur ? [0, 5, 12, 18, 28] : [0, 5, 12, 18, 28]).map(g => '<option' + (Number(l.gst == null ? (pur ? 0 : 18) : l.gst) === g ? ' selected' : '') + '>' + g + '</option>').join('') + '</select></label>' : '') +
           '<label class="wide">Team / description<textarea class="in" data-k="desc" rows="2">' + esc(l.desc || '') + '</textarea></label>' +
           (!pur ? '<label class="wide">Deliverables <span class="meta">(split by commas; on a bill each one goes on the client\'s After shoot list; the same item on several functions is added up into one)</span><textarea class="in" data-k="deliverables" rows="2">' + esc(l.deliverables || '') + '</textarea></label>' : '') + '</div>' +
@@ -736,7 +749,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       $b('de-lines').querySelectorAll('[data-k]').forEach(inp => {
         const i = +inp.closest('[data-i]').dataset.i, k = inp.dataset.k;
         if (inp.type === 'checkbox') { inp.addEventListener('change', () => { lines[i][k] = inp.checked || undefined; }); return; }
-        inp.addEventListener('input', () => { lines[i][k] = inp.value; if (['qty', 'rate', 'disc', 'gst'].includes(k)) { inp.closest('.line').querySelector('.line-amt').textContent = inr(S.lineCalc(lines[i], kind).total, true); drawTot(); } });
+        inp.addEventListener('input', () => { lines[i][k] = inp.value; if (k === 'disc' && lines[i].club && Number(inp.value) !== Number(lines[i].club)) delete lines[i].club; if (['qty', 'rate', 'disc', 'gst'].includes(k)) { inp.closest('.line').querySelector('.line-amt').textContent = inr(S.lineCalc(lines[i], kind).total, true); drawTot(); } });
         if (k === 'name') inp.addEventListener('change', () => {
           const it = itemByName(inp.value); if (!it) return;
           Object.assign(lines[i], { item: it.id, name: it.name, rate: it.price, unit: it.unit, tier: it.tier || undefined, desc: it.team || lines[i].desc || '', deliverables: it.deliverables || lines[i].deliverables || '' });
@@ -772,7 +785,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     $b('de-save').addEventListener('click', async () => {
       const btn = $b('de-save'); if (btn.disabled) return;
       const name = $b('de-party').value.trim(); if (!name) { toast('Who is it for?', true); return; }
-      const clean = lines.filter(l => String(l.name || '').trim()).map(l => { const o = {}; Object.entries(l).forEach(([k, x]) => { if (x !== '' && x != null) o[k] = ['qty', 'rate', 'disc', 'gst', 'hours'].includes(k) ? Number(x) : x; }); if (o.qty == null) o.qty = 1; if (o.rate == null) o.rate = 0; return o; });
+      const clean = lines.filter(l => String(l.name || '').trim()).map(l => { const o = {}; Object.entries(l).forEach(([k, x]) => { if (x !== '' && x != null) o[k] = ['qty', 'rate', 'disc', 'gst', 'hours', 'club'].includes(k) ? Number(x) : x; }); if (o.qty == null) o.qty = 1; if (o.rate == null) o.rate = 0; return o; });
       if (!clean.length) { toast('Add at least one line', true); return; }
       if (clean.some(l => !(l.qty > 0) || isNaN(l.rate))) { toast('Each line needs a quantity and a price', true); return; }
       const xd = xdNow(), xt = S.calc(clean, kind, sameState(), xd);
@@ -1027,7 +1040,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       '<p class="sub" style="margin-top:0">Prices before GST. Pick these on quotations and bills; you can still change the price on a bill.</p>' +
       '<div class="mb-filters"><input class="in" id="itq" type="search" placeholder="Search items" value="' + esc(itf.q) + '"><select class="in" id="itc"><option value="">All categories</option>' + cats.map(c => '<option' + (itf.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>' +
       (l.length ? '<div class="mt-wrap"><table class="mt"><thead><tr><th>Item Name</th><th>Category</th><th>Team / Hours</th><th class="n">Price</th><th>Unit</th></tr></thead><tbody>' +
-        l.map(i => '<tr data-it="' + i.id + '"' + (i.active ? '' : ' class="off"') + '><td class="c-main"><b>' + esc(i.name) + '</b>' + (i.tier ? ' <span class="pill mute">' + esc(i.tier) + '</span>' : '') + (i.active ? '' : ' <span class="meta">not in use</span>') + '</td>' +
+        l.map(i => '<tr data-it="' + i.id + '"' + (i.active ? '' : ' class="off"') + '><td class="c-main"><b>' + esc(i.name) + '</b>' + (i.tier ? ' <span class="pill mute">' + esc(i.tier) + '</span>' : '') + (Number(i.club_disc) ? ' <span class="pill wait">' + Number(i.club_disc) + '% with a Wedding</span>' : '') + (i.active ? '' : ' <span class="meta">not in use</span>') + '</td>' +
           '<td class="c-cat">' + esc(i.category || 'Other') + '</td><td class="c-acc">' + esc([i.team, i.hours ? i.hours + ' hrs' : ''].filter(Boolean).join(' · ') || '–') + '</td><td class="n c-amt"><b>' + inr(i.price) + '</b></td><td class="c-type">' + esc(i.unit) + '</td>' +
           '<td class="c-ph">' + esc([i.category, i.hours ? i.hours + ' hrs' : ''].filter(Boolean).join(' · ')) + ' / ' + esc(i.unit) + '</td></tr>').join('') + '</tbody></table></div>'
         : '<div class="empty mb-empty">Nothing.</div>');
@@ -1220,6 +1233,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       '<label>Category<input class="in" id="ei-cat" value="' + esc(it.category || '') + '" list="dl-icats"></label>' +
       '<label>Package tier<select class="in" id="ei-tier"><option value="">—</option><option value="standard"' + (it.tier === 'standard' ? ' selected' : '') + '>Standard</option><option value="premium"' + (it.tier === 'premium' ? ' selected' : '') + '>Premium</option></select></label>' +
       '<label>GST % (GST invoices)<select class="in" id="ei-gst">' + [0, 5, 12, 18, 28].map(g => '<option' + (Number(it.gst_rate == null ? 18 : it.gst_rate) === g ? ' selected' : '') + '>' + g + '</option>').join('') + '</select></label>' +
+      '<label>Discount when booked with a Wedding %<input class="in" id="ei-club" inputmode="decimal" value="' + esc(it.club_disc == null ? '' : it.club_disc) + '" placeholder="e.g. 50"></label>' +
       '<label>SAC / HSN<input class="in" id="ei-sac" value="' + esc(it.sac || '') + '" placeholder="998383"></label><label>Hours<input class="in" id="ei-hours" inputmode="decimal" value="' + esc(it.hours || '') + '"></label>' +
       '<label class="wide">Team<textarea class="in" id="ei-team" rows="2">' + esc(it.team || '') + '</textarea></label>' +
       '<label class="wide">Deliverables<textarea class="in" id="ei-del" rows="3">' + esc(it.deliverables || '') + '</textarea></label>' +
@@ -1232,6 +1246,8 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       const row = { name: $b('ei-name').value.trim(), price: Number($b('ei-price').value) || 0, unit: $b('ei-unit').value.trim() || 'SSN', category: $b('ei-cat').value.trim() || null, tier: $b('ei-tier').value || null,
         gst_rate: Number($b('ei-gst').value), sac: $b('ei-sac').value.trim() || null, hours: Number($b('ei-hours').value) || null, team: $b('ei-team').value.trim() || null, deliverables: $b('ei-del').value.trim() || null };
       if (it.id) row.active = $b('ei-active').checked;
+      const club = $b('ei-club').value.trim();
+      if (club !== '' || it.club_disc != null) { const n = club === '' ? null : Number(club); if (n != null && !(n >= 0 && n <= 100)) { toast('Discount % should be 0 to 100', true); return; } row.club_disc = n; }   // only sent when used: a database without 054 still saves items
       if (!row.name) { toast('Name?', true); return; }
       const r = it.id ? await c.from('sale_items').update(row).eq('id', it.id).select().single() : await c.from('sale_items').insert(row).select().single();
       if (r.error) { toast(/unique|duplicate/.test(r.error.message) ? 'An item with this name already exists' : errMsg(r.error), true); return; }
@@ -1240,7 +1256,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
   }
   function settingsSheet() {
     const s = settings, f = (k, label, ph, wide) => '<label' + (wide ? ' class="wide"' : '') + '>' + label + '<input class="in" data-s="' + k + '" value="' + esc(s[k] || '') + '" placeholder="' + esc(ph || '') + '"></label>';
-    const bg = sheet('<h3>Sales settings</h3><h4>On every bill</h4><div class="form-grid">' + f('name', 'Business name', "Muto's Films", true) + f('address', 'Address', '', true) + f('phone', 'Phone') + f('email', 'Email') + f('website', 'Website') + f('pan', 'PAN') + f('instagram', 'Instagram', 'www.instagram.com/mutosstudio') + f('upi', 'UPI ID (QR on bills)', 'MUTOS@YBL') + f('udyam', 'UDYAM') +
+    const bg = sheet('<h3>Sales settings</h3><h4>On every bill</h4><div class="form-grid">' + f('name', 'Business name', "Muto's Films", true) + f('address', 'Address', '', true) + f('phone', 'Phone') + f('email', 'Email') + f('website', 'Website') + f('pan', 'PAN') + f('instagram', 'Instagram', 'www.instagram.com/mutosstudio') + f('upi', 'UPI ID (QR on bills)', 'MUTOS@YBL') + f('once_deliv', 'Deliverables given once per booking', 'Trailer', true) + f('udyam', 'UDYAM') +
       f('gstin', 'GSTIN (GST invoices only)', '09…') + '<label>Home state<input class="in" data-s="state" list="dl-states" value="' + esc(s.state || 'Uttar Pradesh') + '"></label>' +
       '<label>Quotations valid for (days)<input class="in" data-s="quote_days" inputmode="numeric" value="' + esc(s.quote_days || 15) + '"></label></div>' +
       '<h4>Payment terms</h4><input class="in" data-s="pay_terms" value="' + esc(s.pay_terms || '') + '">' +
