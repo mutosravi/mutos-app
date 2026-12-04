@@ -82,6 +82,16 @@
 .pk-row .me { font-size: 10.5px; font-weight: 700; background: var(--honey); color: var(--warn-ink); border-radius: 999px; padding: 2px 7px; margin-left: 6px; vertical-align: 1px; }
 .pk-pick { background: var(--ok-bg); color: var(--ok-ink); border-radius: 14px; padding: 9px 12px; font-size: 13.5px; margin: 6px 0; }
 /* several events on one card (3 Dec 2026, Ravi): a switch the team turns on on purpose; ticks + removable tokens */
+.tally { border: 1px solid var(--line, #e3d9d2); border-radius: 12px; padding: 10px 12px; margin: 12px 0 0; font-size: 13.5px; }
+.tally.ok { border-color: #a9d3b2; background: #eef7f0; }
+.tally.no { border-color: #e6b3a8; background: #fbefec; }
+.tally .tl-h { font-weight: 700; margin-bottom: 4px; }
+.tally.ok .tl-h { color: #2f5d3a; } .tally.no .tl-h { color: #8a2f1f; }
+.tally .tl-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.tally .tl-row span { color: var(--muted); }
+.tally .tl-row.bad b { color: #8a2f1f; } .tally .tl-row i { font-style: normal; font-weight: 400; color: var(--muted); }
+.tally .tl-p { margin: 6px 0 0; color: var(--muted); }
+.pillbtn:disabled { opacity: .45; cursor: not-allowed; }
 .n-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 6px; }
 .sheet .n-head h4 { margin: 0; }
 .sw { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; -webkit-user-select: none; }
@@ -436,6 +446,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
         (staff && (k.data === 'hold' || k.data === 'single') ? '<button type="button" class="pillbtn wide" id="k-copy">' + (k.data === 'hold' ? 'Mark copied' : 'Mark backup copied') + '</button>' : '') +
         (staff && k.data === 'hold' && !now.some(u => u.used) ? '<button type="button" class="pillbtn light wide" id="k-clear">Checked: nothing on it</button>' : '') +
         (staff && k.data === 'single' ? '<button type="button" class="pillbtn light wide" id="k-nobk">No backup needed</button>' : '') +
+        ((staff || (k.holder && k.holder === myId)) && (k.data === 'single' || k.data === 'copied') && k.condition === 'ok' ? '<button type="button" class="pillbtn light wide" id="k-reuse" title="Shot more on it after it was copied">Used again</button>' : '') +
       '</div>' +
       '<h4>This round' + (k.cycle > 1 ? ' (round ' + k.cycle + ')' : '') + '</h4>' + (now.length ? now.map(u => '<div class="rep"><b>' + esc(useText(u)) + '</b><br><span class="meta" style="display:inline">by ' + esc(u.by_person ? nameOf(u.by_person) : u.by_email) + ' · ' + esc(when(u.at)) + '</span>' + ((u.by_email === me.email || staff) && !copies.some(x => x.card === k.id && x.cycle === k.cycle) ? ' <button type="button" class="x" data-rmu="' + u.id + '">remove</button>' : '') + (staff && u.used ? ' <button type="button" class="x" data-mvu="' + u.id + '">change shoot</button>' : '') + '</div>').join('') : '<p class="sub">No notes yet.</p>') +
       (staff && uses.some(u => u.card === k.id && u.cycle < k.cycle && u.used) ? '<h4>Earlier rounds</h4>' + uses.filter(u => u.card === k.id && u.cycle < k.cycle && u.used).slice(0, 12).map(u => '<div class="rep"><b>' + esc(useText(u)) + '</b><br><span class="meta" style="display:inline">round ' + u.cycle + ' · by ' + esc(u.by_person ? nameOf(u.by_person) : u.by_email) + ' · ' + esc(when(u.at)) + '</span> <button type="button" class="x" data-mvu="' + u.id + '">change shoot</button></div>').join('') : '') +
@@ -460,6 +471,11 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     on('#k-clear', async () => { const why = prompt('What did you check? (e.g. "card is empty")', 'Checked: card is empty'); if (!why) return; if (await rpc('card_mark_empty', { p_card: k.id, p_why: why }, 'Hold cleared.')) { bg.remove(); await refresh(); } });
     on('#k-prob', () => { bg.remove(); problem(k); });
     on('#k-nobk', () => { bg.remove(); noBackup(k); });
+    // used again after being copied, with no handover or new note (4 Dec 2026, Ravi): red until the new footage is copied
+    on('#k-reuse', async () => {
+      if (!confirm(k.code + ' was used again after it was copied?\n\nIt turns red (do not format) until the new footage is copied. The same shoot is noted; change it with "Write what is on it" if needed.')) return;
+      if (await rpc('card_reused', { p_card: k.id, p_why: null }, k.code + ' is red: new footage, do not format.')) { bg.remove(); await refresh(); }
+    });
     on('#k-ok', async () => { if (await rpc('card_problem', { p_card: k.id, p_kind: k.condition === 'lost' ? 'found' : 'ok', p_note: null }, 'Back in use.')) { bg.remove(); await refresh(); } });
     on('#k-edit', () => { bg.remove(); editCard(k); });
     on('#k-fix', () => { bg.remove(); fix(k); });
@@ -620,6 +636,11 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
   const partsText = x => Array.isArray(x.parts) && x.parts.length ? ' · folders ' + x.parts.map(p => p.name + ' ' + p.files + (p.size ? ' (' + p.size + ')' : '')).join(' + ') : '';
   const filesText = x => (x.photos != null && x.videos != null ? x.photos + ' photos' + (x.photo_size ? ' (' + x.photo_size + ')' : '') + ' + ' + x.videos + ' videos' + (x.video_size ? ' (' + x.video_size + ')' : '') : x.files + ' files') + partsText(x);
   const gbIn = t => { const m = String(t || '').replace(',', '.').match(/(\d+(?:\.\d+)?)\s*(tb|gb|mb)/i); return m ? Number(m[1]) * (m[2].toLowerCase() === 'tb' ? 1000 : m[2].toLowerCase() === 'mb' ? 0.001 : 1) : null; };
+  // sizes tally to the precision typed: "100 GB" = "100.3 GB", "1.2 TB" = "1180 GB", "100 GB" ≠ "101 GB" (same rule as 058 card_size_same)
+  const gbStep = t => { const m = String(t || '').match(/(\d+(?:[.,](\d+))?)\s*(tb|gb|mb)/i); if (!m) return null; const u = m[3].toLowerCase(); return Math.pow(10, -((m[2] || '').length)) * (u === 'tb' ? 1000 : u === 'mb' ? 0.001 : 1); };
+  const gbAny = t => { const m = String(t || '').replace(',', '.').match(/(\d+(?:\.\d+)?)\s*(tb|gb|mb)/i); return m ? Number(m[1]) * (m[2].toLowerCase() === 'tb' ? 1000 : m[2].toLowerCase() === 'mb' ? 0.001 : 1) : null; };
+  const sizeOk = t => gbAny(t) != null;
+  const sizeSame = (a, b) => { const x = gbAny(a), y = gbAny(b); return x != null && y != null && Math.abs(x - y) <= Math.max(gbStep(a), gbStep(b)) / 2 + 1e-6; };
   const gbOut = n => n >= 1000 ? (Math.round(n / 100) / 10) + ' TB' : (Math.round(n * 10) / 10) + ' GB';
   // ---------- copying (owner, manager) ----------
   function copyForm(k) {
@@ -636,22 +657,25 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     const autoBoth = used.some(u => u.media === 'both') || !!(first && first.photos != null);
     const media = [...new Set(used.map(u => u.media).filter(Boolean))];
     let both = autoBoth;
-    const bg = W.sheet('<h3>' + (backup ? 'Backup of ' : 'Copied ') + esc(k.code) + '</h3><p class="sub">' + (backup ? 'First copy: ' + esc(first ? first.drive_name + ' / ' + (first.folder || '') + ' (' + filesText(first) + ')' : '?') + '. The backup must go on a different drive.' : 'Count the files on the drive after copying and write the number: it is the proof that everything came across.') + '</p>' +
+    const bg = W.sheet('<h3>' + (backup ? 'Backup of ' : 'Copied ') + esc(k.code) + '</h3><p class="sub">' + (backup ? 'First copy: ' + esc(first ? first.drive_name + ' / ' + (first.folder || '') + ' (' + filesText(first) + ')' : '?') + '. The backup must go on a different drive. Count the files and read the size on the backup drive: it is marked a backup only when both tally with the first copy.' : 'Count the files on the drive after copying and write the number: it is the proof that everything came across.') + '</p>' +
       '<div class="form-grid"><label class="wide">Drive<input class="in" id="cp-drive" list="dl-drv" placeholder="Type the drive name (e.g. M 5)" autocomplete="off"></label>' +
       '<label class="wide">Folder on the drive<input class="in" id="cp-folder" list="dl-fold" maxlength="200" value="' + esc(backup && first ? first.folder || '' : '') + '" placeholder="e.g. Sharma/Haldi/Candid"><span class="hint">Folder/subfolder, as in Finder. The drive shows its folders the same way.</span></label>' +
       '<label class="sub wide" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="cp-both"' + (autoBoth ? ' checked' : '') + '> Photos AND videos on this card' +
         (!autoBoth && media.length ? ' <span class="hint">(the team noted ' + esc(media.map(m => m === 'photo' ? 'photos' : m === 'video' ? 'videos' : m).join(' / ')) + ' only)</span>' : '') + '</label>' +
-      '<div class="form-grid wide" id="cp-two" style="margin:0;padding:0"' + (autoBoth ? '' : ' hidden') + '>' + ('<label>Photos (files)<input class="in" id="cp-ph" type="number" inputmode="numeric" min="1" value="' + (backup && first && first.photos != null ? first.photos : '') + '"></label><label>Photos size<input class="in" id="cp-phs" maxlength="20" placeholder="e.g. 64 GB" value="' + esc(backup && first && first.photo_size || '') + '"></label>' +
-        '<label>Videos (files)<input class="in" id="cp-vd" type="number" inputmode="numeric" min="1" value="' + (backup && first && first.videos != null ? first.videos : '') + '"></label><label>Videos size<input class="in" id="cp-vds" maxlength="20" placeholder="e.g. 210 GB" value="' + esc(backup && first && first.video_size || '') + '"></label>' +
+      '<div class="form-grid wide" id="cp-two" style="margin:0;padding:0"' + (autoBoth ? '' : ' hidden') + '>' + ('<label>Photos (files)<input class="in" id="cp-ph" type="number" inputmode="numeric" min="1" value=""></label><label>Photos size<input class="in" id="cp-phs" maxlength="20" placeholder="e.g. 64 GB" value=""></label>' +
+        '<label>Videos (files)<input class="in" id="cp-vd" type="number" inputmode="numeric" min="1" value=""></label><label>Videos size<input class="in" id="cp-vds" maxlength="20" placeholder="e.g. 210 GB" value=""></label>' +
         '<p class="hint wide" id="cp-tot" style="margin:0">This card has photos and videos: write both.</p>') + '</div>' +
-      '<div class="form-grid wide" id="cp-one" style="margin:0;padding:0"' + (autoBoth ? ' hidden' : '') + '><label>Number of files<input class="in" id="cp-files" type="number" inputmode="numeric" min="1" value="' + (backup && first ? first.files : '') + '"></label><label>Size<input class="in" id="cp-size" maxlength="20" placeholder="e.g. 120 GB"></label></div></div>' +
+      '<div class="form-grid wide" id="cp-one" style="margin:0;padding:0"' + (autoBoth ? ' hidden' : '') + '><label>Number of files<input class="in" id="cp-files" type="number" inputmode="numeric" min="1" value=""></label><label>Size<input class="in" id="cp-size" maxlength="20" placeholder="e.g. 120 GB"></label></div></div>' +
       // photos in 2+ camera folders (100CANON, 101CANON … when the camera's file numbers run out; 051)
       '<label class="sub" style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input type="checkbox" id="cp-multi"' + (backup && first && Array.isArray(first.parts) && first.parts.length ? ' checked' : '') + '> Photos are in 2 or more camera folders (100CANON, 101CANON…)</label>' +
       '<div id="cp-parts" hidden></div>' +
       '<datalist id="dl-drv">' + others.map(d => '<option value="' + esc(d.name) + '">').join('') + '</datalist><datalist id="dl-fold"></datalist>' +
       (backup ? '' : '<label class="sub" style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input type="checkbox" id="cp-nobk"> No backup needed for this card <select class="in" id="cp-nbmode" style="width:auto;padding:4px 8px"><option value="copied">mark Copied ✓</option><option value="free">mark Free</option></select></label>') +
       '<h4>Goes on the drive\'s list as</h4>' + (lines.length ? lines.map(l => '<div class="rep">' + esc(l.title) + ' · ' + (backup ? 'Backup copy' : 'Raw') + '</div>').join('') : '<div class="rep">Card ' + esc(k.code) + ' (no notes from the team)</div>') +
-      '<div class="pillrow" style="margin-top:12px"><button type="button" class="pillbtn light" id="cp-cx">Cancel</button><button type="button" class="pillbtn" id="cp-go">' + (backup ? 'Backup done' : 'Copied') + '</button></div>');
+      (backup && first ? '<div class="tally" id="cp-tally" aria-live="polite"></div>' : '') +
+      '<div class="pillrow" style="margin-top:12px"><button type="button" class="pillbtn light" id="cp-cx">Cancel</button>' +
+        (backup && first ? '<button type="button" class="pillbtn light" id="cp-new" hidden>New footage</button>' : '') +
+        '<button type="button" class="pillbtn" id="cp-go">' + (backup ? 'Backup done' : 'Copied') + '</button></div>');
     const g = s2 => bg.querySelector(s2);
     g('#cp-cx').addEventListener('click', () => bg.remove());
     // the folders already on the picked drive (and their parents) as suggestions (029)
@@ -685,7 +709,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     { const tot = () => { const x = splitNow(); g('#cp-tot').textContent = x.files ? 'Total ' + x.files + ' files' + (x.size ? ' · ' + x.size : '') : 'This card has photos and videos: write both.'; };
       ['#cp-ph', '#cp-vd', '#cp-phs', '#cp-vds'].forEach(id => g(id).addEventListener('input', tot)); tot(); }
     // camera folders: one row each (name, files, size); the photos (or files) box and its size become their sum
-    let parts = backup && first && Array.isArray(first.parts) && first.parts.length ? first.parts.map(p => ({ name: p.name, files: p.files, size: p.size || '' })) : [{ name: '', files: '', size: '' }, { name: '', files: '', size: '' }];
+    let parts = backup && first && Array.isArray(first.parts) && first.parts.length ? first.parts.map(p => ({ name: p.name, files: '', size: '' })) : [{ name: '', files: '', size: '' }, { name: '', files: '', size: '' }];
     const pBox = () => g(both ? '#cp-ph' : '#cp-files'), sBox = () => g(both ? '#cp-phs' : '#cp-size');
     const partSum = () => { const n = parts.reduce((a, p) => a + (parseInt(p.files, 10) || 0), 0), gs = parts.map(p => gbIn(p.size)); return { n, size: parts.every(p => p.size) && gs.every(x => x != null) ? gbOut(gs.reduce((a, b) => a + b, 0)) : '' }; };
     const fillSum = () => { const x = partSum(); pBox().value = x.n || ''; if (x.size) sBox().value = x.size; pBox().dispatchEvent(new Event('input')); sBox().dispatchEvent(new Event('input'));
@@ -716,12 +740,63 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
       (both ? g('#cp-vd') : g('#cp-files')).focus();
     });
     drawParts();
+    // 4 Dec 2026 (Ravi: "never mark backup until both tallies"): the backup's files and size must match the first copy (058 checks it too)
+    const now = () => { if (both) { const x = splitNow(); return { files: x.files, size: x.size, ph: x.ph, vd: x.vd, phs: x.phs, vds: x.vds }; }
+      return { files: parseInt(g('#cp-files').value, 10) || 0, size: g('#cp-size').value.trim() }; };
+    let isBk = backup;
+    const tallyMiss = () => {
+      if (!(isBk && first)) return [];
+      const x = now(), m = [], split = first.photos != null && first.videos != null && both;
+      if (split) {
+        if (x.ph !== first.photos) m.push(['Photos', first.photos, x.ph || '–']);
+        if (x.vd !== first.videos) m.push(['Videos', first.videos, x.vd || '–']);
+        if (first.photo_size && first.video_size) { if (!sizeSame(first.photo_size, x.phs)) m.push(['Photos size', first.photo_size, x.phs || '–']); if (!sizeSame(first.video_size, x.vds)) m.push(['Videos size', first.video_size, x.vds || '–']); }
+        else if (first.size_label && !sizeSame(first.size_label, x.size)) m.push(['Size', first.size_label, x.size || '–']);
+      } else {
+        if (x.files !== first.files) m.push(['Files', first.files, x.files || '–']);
+        if (first.size_label && !sizeSame(first.size_label, x.size)) m.push(['Size', first.size_label, x.size || '–']);
+      }
+      return m;
+    };
+    const drawTally = () => {
+      const box = g('#cp-tally'); if (!box || !isBk) return;
+      const m = tallyMiss(), x = now(), typed = x.files > 0 || x.size, ok = !m.length;
+      const firstTxt = (first.photos != null && first.videos != null && both ? first.photos + ' photos + ' + first.videos + ' videos' : first.files + ' files') + (first.size_label ? ' · ' + first.size_label : '');
+      box.className = 'tally ' + (ok ? 'ok' : typed ? 'no' : '');
+      box.innerHTML = '<div class="tl-h">' + (ok ? '✓ Tallies with the first copy' : typed ? '✗ Does not tally with the first copy' : 'Must tally with the first copy') + '</div>' +
+        '<div class="tl-row"><span>First copy</span><b>' + esc(firstTxt) + '</b></div>' +
+        (typed && !ok ? m.map(r => '<div class="tl-row bad"><span>' + esc(r[0]) + '</span><b>' + esc(String(r[2])) + ' <i>vs ' + esc(String(r[1])) + '</i></b></div>').join('') : '') +
+        (!first.size_label ? '<div class="tl-row"><span></span><i>The first copy has no size, so only the files are checked.</i></div>' : '') +
+        (typed && !ok ? '<p class="tl-p">Count again on the backup drive. If the card was used again after the first copy, this is <b>new footage</b>, not a backup.</p>' : '');
+      g('#cp-go').disabled = !ok; g('#cp-go').title = ok ? '' : 'Files and size must tally with the first copy';
+      const nb = g('#cp-new'); if (nb) nb.hidden = !(typed && !ok);
+    };
+    if (backup && first) { bg.addEventListener('input', drawTally); bg.addEventListener('change', drawTally); drawTally(); }
     const partsArg = () => g('#cp-multi').checked ? parts.map((p, i) => ({ name: String(p.name || '').trim() || (100 + i) + 'CANON', files: parseInt(p.files, 10) || 0, size: String(p.size || '').trim() || null })) : null;
     g('#cp-go').addEventListener('click', async () => {
       const t = g('#cp-drive').value.trim().toLowerCase(), d = others.find(x => x.name.toLowerCase() === t);
       const pa = partsArg();
       if (pa && pa.some(p => !(p.files >= 1))) { toast('Write the number of files in each camera folder.', true); return; }
       if (!d) { toast(first && first.drive_name.toLowerCase() === t ? 'The backup must go on a different drive from the first copy.' : 'Pick a drive from the list (add it in Drives first if it is new).', true); return; }
+      if (isBk && first && tallyMiss().length) { toast('Not a backup: files and size must tally with the first copy.', true); drawTally(); return; }
+      await saveCopy(d, pa);
+    });
+    // "New footage": the card was used again after the first copy → a new round (red), then this copy is that round's first copy
+    const nbtn = g('#cp-new');
+    if (nbtn) nbtn.addEventListener('click', async () => {
+      const t = g('#cp-drive').value.trim().toLowerCase(), d = drives.find(x => x.name.toLowerCase() === t);
+      const pa = partsArg();
+      if (!d) { toast('Pick a drive from the list.', true); return; }
+      if (!(now().files > 0)) { toast('Write how many files were copied (count them on the drive).', true); return; }
+      if (!sizeOk(now().size)) { toast('Write the size as the drive shows it (e.g. 120 GB).', true); return; }
+      if (!confirm(k.code + ' was used again after its first copy?\n\nThis starts a new round: this copy is saved as NEW footage (single copy, backup still needed), not as a backup of the first copy.')) return;
+      if (!await rpc('card_reused', { p_card: k.id, p_why: 'used again after the first copy; found when copying' })) return;
+      // from here this form records the new round's FIRST copy (if saving fails, "Copied" tries again)
+      isBk = false; g('#cp-tally').remove(); nbtn.remove(); g('#cp-go').disabled = false; g('#cp-go').textContent = 'Copied'; g('h3').textContent = 'Copied ' + k.code + ' (new footage)';
+      others.splice(0, others.length, ...drives);
+      await saveCopy(d, pa, true);
+    });
+    async function saveCopy(d, pa, fresh) {
       let r;
       if (both) {
         const x = splitNow();
@@ -734,8 +809,8 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
       if (!r) return;
       const nb = g('#cp-nobk') && g('#cp-nobk').checked, free = nb && g('#cp-nbmode').value === 'free';
       if (nb && !r.backup) { const r2 = await rpc('card_no_backup', { p_card: k.id, p_why: 'one copy is enough (marked when copying)', p_free: free }); if (r2) { bg.remove(); await refresh(); toast(k.code + ' copied to ' + d.name + ', no backup needed: ' + (free ? 'free.' : 'Copied ✓.')); return; } }
-      bg.remove(); await refresh(); toast(r.backup ? k.code + ' is green: copied with a backup.' : k.code + ' copied to ' + d.name + '. Amber until the backup is done.');
-    });
+      bg.remove(); await refresh(); toast(r.backup ? k.code + ' is green: copied with a backup (files and size tally).' : (fresh ? 'New footage on ' + k.code + ' copied to ' + d.name + '. ' : k.code + ' copied to ' + d.name + '. ') + 'Amber until the backup is done.');
+    }
   }
 
   // one copy is enough (20 Nov 2026, Ravi): 032 card_no_backup → copied (green) or free

@@ -30,6 +30,9 @@ const role = e => (T.members.get(e) || {}).role, staff = e => ['owner', 'manager
 const personOf = e => { const p = [...T.people.values()].find(x => x.email === e && x.active); return p ? p.id : null; };
 const pname = id => id ? T.people.get(id).name : 'the office';
 const isDeskPerson = id => { const p = T.people.get(id); return !!(p && ['owner', 'manager', 'supervisor'].includes(role(p.email))); };
+const gbAny = t => { const m = String(t || '').replace(',', '.').match(/(\d+(?:\.\d+)?)\s*(tb|gb|mb)/i); return m ? Number(m[1]) * (m[2].toLowerCase() === 'tb' ? 1000 : m[2].toLowerCase() === 'mb' ? 0.001 : 1) : null; };
+const gbStep = t => { const m = String(t || '').match(/(\d+(?:[.,](\d+))?)\s*(tb|gb|mb)/i); if (!m) return null; const u = m[3].toLowerCase(); return Math.pow(10, -((m[2] || '').length)) * (u === 'tb' ? 1000 : u === 'mb' ? 0.001 : 1); };
+const sizeSame = (a, b) => { const x = gbAny(a), y = gbAny(b); return x != null && y != null && Math.abs(x - y) <= Math.max(gbStep(a), gbStep(b)) / 2 + 1e-6; };
 const log = (card, by, what) => { const id = uid(); T.card_log.set(id, { id, card, at: now(), by_email: by, what });
   // 022: the line also goes to the client history of every shoot on the card this round
   const k = T.cards.get(card); if (!k) return; const seen = new Set();
@@ -107,13 +110,22 @@ function rpc(fn, a, e) {
       parts = a.p_parts.map(p => ({ name: String(p.name).trim(), files: +p.files, size: p.size || null })); const n = parts.reduce((x, p) => x + p.files, 0); if (a.p_split) a.p_split.photos = n; else a.p_files = n; }
     if (a.p_split) { const ph = +a.p_split.photos || 0, vd = +a.p_split.videos || 0; if (ph < 1 || vd < 1) return err('Write how many photos AND how many videos were copied (count them on the drive).'); a.p_files = ph + vd; sp = { photos: ph, videos: vd, photo_size: a.p_split.photo_size || null, video_size: a.p_split.video_size || null }; }
     if (!(a.p_files >= 1)) return err('Write how many files were copied (count them on the drive).');
+    if (!gbAny(a.p_size)) return err('Write the size as the drive shows it (e.g. 120 GB).');
     if (!String(a.p_folder || '').trim()) return err('Write the folder on the drive.');
     const backup = k.data === 'single';
-    if (backup) { const f = [...T.card_copies.values()].find(x => x.card === k.id && x.cycle === k.cycle && !x.backup); if (f && f.drive === d.id) return err('The backup must be on a different drive from the first copy.'); }
+    if (backup) { const f = [...T.card_copies.values()].find(x => x.card === k.id && x.cycle === k.cycle && !x.backup); if (f && f.drive === d.id) return err('The backup must be on a different drive from the first copy.');
+      // 058: a backup only when files and size tally with the first copy
+      if (f) { const m = []; if (f.photos != null && sp) { if (f.photos !== sp.photos) m.push('photos'); if (f.videos !== sp.videos) m.push('videos'); } else if (f.files !== a.p_files) m.push('files ' + a.p_files + ' here, ' + f.files + ' in the first copy');
+        if (f.size_label && !sizeSame(f.size_label, a.p_size)) m.push('size ' + a.p_size + ' here, ' + f.size_label + ' in the first copy');
+        if (m.length) return { data: { error: 'Not marked as backup: ' + m.join('; '), mismatch: true }, error: null }; } }
     const items = (a.p_items && a.p_items.length ? a.p_items : [{ title: 'Card ' + k.code }]).map(it => { const id = uid(); T.drive_items.set(id, { id, drive: d.id, wedding_key: it.wedding_key || null, title: it.title, what: backup ? 'backup' : 'raw', note: 'from card ' + k.code + ' · ' + a.p_folder + ' · ' + a.p_files + ' files' }); return id; });
     const id = uid(); T.card_copies.set(id, { parts, id, card: k.id, cycle: k.cycle, backup, drive: d.id, drive_name: d.name, folder: a.p_folder, files: a.p_files, size_label: a.p_size, items, by_email: e, at: now(), photos: sp ? sp.photos : null, videos: sp ? sp.videos : null, photo_size: sp ? sp.photo_size : null, video_size: sp ? sp.video_size : null });
     Object.assign(k, { data: backup ? 'copied' : 'single', data_since: null }); log(k.id, e, (backup ? 'Backup copied to ' : 'Copied to ') + d.name); return { ok: true, backup };
   }
+  if (fn === 'card_reused') { const k = T.cards.get(a.p_card); if (!((k.holder && k.holder === me) || staff(e))) return err('Only whoever has ' + k.code + ' can say it was used again.');
+    if (!['single', 'copied'].includes(k.data)) return err(k.code + ' has nothing copied.'); const old = k.cycle; Object.assign(k, { data: 'hold', data_since: now(), cycle: old + 1 });
+    let n = 0; [...T.card_uses.values()].filter(u => u.card === k.id && u.cycle === old && u.used).forEach(u => { const id = uid(); T.card_uses.set(id, Object.assign({}, u, { id, cycle: old + 1, note: 'Used again', at: now() })); n++; });
+    log(k.id, e, 'Used again: new footage, not copied yet. Round ' + (old + 1) + ' started; do not format.'); return { ok: true, cycle: old + 1, notes: n }; }
   if (fn === 'card_no_backup') { if (!staff(e)) return err('Only the admin or the manager can decide that no backup is needed.'); const k = T.cards.get(a.p_card); if (k.data !== 'single') return err('not single');
     k.data = a.p_free ? 'empty' : 'copied'; log(k.id, e, 'No backup needed (' + (a.p_why || 'No backup needed') + ')'); return { ok: true, data: k.data }; }
   if (fn === 'card_mark_empty') { if (!staff(e)) return err('no'); Object.assign(T.cards.get(a.p_card), { data: 'empty' }); return { ok: true }; }
@@ -339,12 +351,18 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   await open(o, 'copy');
   ok(/Backup pending \(1\)/.test(await o.textContent('#tab-copy')) && (await o.$$('#tab-copy .crow.amber')).length === 1, 'it moves to "Backup pending" (amber)');
   await o.click('#tab-copy .crow.amber'); await o.click('#k-copy');
-  ok(await o.inputValue('#cp-folder') === 'Sharma/Haldi/Candid' && await o.inputValue('#cp-files') === '812', 'backup form starts from the first copy');
+  ok(await o.inputValue('#cp-folder') === 'Sharma/Haldi/Candid' && await o.inputValue('#cp-files') === '' && await o.isDisabled('#cp-go') && /Must tally with the first copy/.test(await o.textContent('#cp-tally')) && /812 files · 120 GB/.test(await o.textContent('#cp-tally')), 'backup form: the folder is filled, the files and size are NOT (count them on the backup drive); "Backup done" waits for a tally');
+  // 4 Dec 2026 (Ravi: "never mark backup until both tallies")
+  await o.fill('#cp-files', '1240'); await o.fill('#cp-size', '160 GB');
+  ok(/✗ Does not tally/.test(await o.textContent('#cp-tally')) && /Files1240vs812/.test((await o.textContent('#cp-tally')).replace(/\s+/g, '')) && await o.isDisabled('#cp-go') && await o.isVisible('#cp-new'), 'other numbers: ✗ with files and size shown against the first copy, "Backup done" stays off, "New footage" appears');
+  await o.fill('#cp-files', '812'); await o.fill('#cp-size', '121 GB');
+  ok(/✗/.test(await o.textContent('#cp-tally')) && await o.isDisabled('#cp-go'), 'files tally but the size does not (121 vs 120 GB): still no');
+  await o.fill('#cp-size', '120.2 GB');
+  ok(/✓ Tallies with the first copy/.test(await o.textContent('#cp-tally')) && !(await o.isDisabled('#cp-go')) && !(await o.isVisible('#cp-new')), '812 files · 120.2 GB (≈ 120 GB as typed): ✓ tallies, "Backup done" on');
   await o.fill('#cp-drive', 'M 5'); await o.click('#cp-go');
   ok(/different drive from the first copy/.test(await o.textContent('#toast')), 'the backup cannot go on the first copy\'s drive');
   await o.fill('#cp-drive', 'Dibba 2'); await o.click('#cp-go'); await o.waitForFunction(() => !document.querySelector('.sheet-bg'));
   ok(K('C01').data === 'copied' && [...T.drive_items.values()].some(i => i.drive === d2.id && i.what === 'backup'), 'backup done: C01 is green');
-
   // search keeps its box while typing (the phone keeps the number keyboard), and the copies link to the drive (23 Nov 2026)
   await open(o, 'all');
   await o.evaluate(() => { window.__cq = document.getElementById('cq'); });
@@ -559,6 +577,23 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   const su = [...T.uploads.values()].find(x => x.cards[0] === sk.id);
   ok(su && su.note === 'Not used' && su.by_person === P.Ravi, 'saving the notes uploads the photo for ' + sk.code + ' too');
   ok(!handleRead(GEARM, 'uploads').length || !!personOf(GEARM), 'card photos are only for the card desk and people on People');
+
+  Object.assign(K('C01'), { data: 'copied', holder: null, data_since: new Date().toISOString() }); // a copied card back in the office
+  { const id = uid(); T.card_uses.set(id, { id, card: K('C01').id, cycle: K('C01').cycle, used: true, shoot: 'Gupta Mehndi', event_id: 'ev-gupta', media: 'photo', style: 'candid', at: new Date().toISOString() }); }
+  // used again after it was copied (no handover, no note): "Used again" → red, new round, same shoot carried over
+  await o.goto(o.url().split('?')[0]); await open(o, 'all'); await o.click('[data-c="' + K('C01').id + '"]'); await o.waitForSelector('#k-reuse');
+  { const c0 = K('C01').cycle; await o.click('#k-reuse'); await o.waitForFunction(() => !document.querySelector('.sheet-bg'));
+    ok(K('C01').data === 'hold' && K('C01').cycle === c0 + 1 && [...T.card_uses.values()].some(u => u.card === K('C01').id && u.cycle === c0 + 1 ), '"Used again": C01 red (do not format), new round, the last note carried over'); }
+  // the copy of the new footage → first copy of the new round; then a "backup" with other numbers offers "New footage"
+  await open(o, 'copy'); await o.click('[data-c="' + K('C01').id + '"]'); await o.click('#k-copy');
+  await o.fill('#cp-drive', 'M 5'); await o.fill('#cp-folder', 'Sharma/Haldi/Candid 2'); await o.fill('#cp-files', '300'); await o.fill('#cp-size', '40 GB'); await o.click('#cp-go'); await o.waitForFunction(() => !document.querySelector('.sheet-bg'));
+  ok(K('C01').data === 'single', 'new footage copied: amber');
+  await o.click('#tab-copy [data-c="' + K('C01').id + '"]').catch(async () => { await open(o, 'copy'); await o.click('[data-c="' + K('C01').id + '"]'); });
+  await o.click('#k-copy'); await o.fill('#cp-drive', 'M 5'); await o.fill('#cp-folder', 'Sharma/Haldi/Candid 3'); await o.fill('#cp-files', '120'); await o.fill('#cp-size', '15 GB');
+  ok(await o.isVisible('#cp-new') && await o.isDisabled('#cp-go'), 'shot even more and copied again: it does not tally, "New footage" is offered');
+  { const c1 = K('C01').cycle; await o.click('#cp-new'); await o.waitForFunction(() => !document.querySelector('.sheet-bg'));
+    const cp = [...T.card_copies.values()].filter(x => x.card === K('C01').id && x.cycle === c1 + 1);
+    ok(K('C01').cycle === c1 + 1 && K('C01').data === 'single' && cp.length === 1 && !cp[0].backup && cp[0].drive === m5.id, '"New footage": a new round, the copy is its FIRST copy (amber, may even be on the same drive), never a backup'); }
 
   ok(errs.length === 0, 'no page errors ' + errs.slice(0, 3).join(' | '));
   await b.close(); server.close();
