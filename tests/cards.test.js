@@ -335,7 +335,7 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   ok(await o.isVisible('#cp-files') && !(await o.isVisible('#cp-ph')) && await o.inputValue('#cp-files') === '812', 'untick: back to one number');
   await o.fill('#cp-files', '812'); await o.fill('#cp-size', '120 GB'); await o.click('#cp-go'); await o.waitForFunction(() => !document.querySelector('.sheet-bg'));
   const m5 = [...T.drives.values()].find(d => d.name === 'M 5'), d2 = [...T.drives.values()].find(d => d.name === 'Dibba 2');
-  ok(K('C01').data === 'single' && [...T.drive_items.values()].some(i => i.drive === m5.id && i.wedding_key === 'w:sharma' && i.title === 'Sharma · Haldi (Photo candid)' && /812 files/.test(i.note)), 'C01 copied: amber, and M 5\'s list got "Sharma · Haldi" by itself');
+  ok(K('C01').data === 'single' && [...T.drive_items.values()].some(i => i.drive === m5.id && i.wedding_key === 'w:sharma' && i.title === 'Sharma · Haldi (Photo candid) · C01' && /812 files/.test(i.note)), 'C01 copied: amber, and M 5\'s list got "Sharma · Haldi (Photo candid) · C01" by itself (the card number in the name, 4 Dec 2026)');
   await open(o, 'copy');
   ok(/Backup pending \(1\)/.test(await o.textContent('#tab-copy')) && (await o.$$('#tab-copy .crow.amber')).length === 1, 'it moves to "Backup pending" (amber)');
   await o.click('#tab-copy .crow.amber'); await o.click('#k-copy');
@@ -496,7 +496,7 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   await o.click('[data-desk="clients"]'); await o.click('[data-tile="clientdata"]'); await o.waitForSelector('#fd-q');
   await o.fill('#fd-q', 'sharma'); await o.click('[data-dw]'); await o.waitForSelector('#dw-sum');
   const dw = await o.textContent('#dw-body');
-  ok(/No backup of Sharma · Haldi \([^)]*candid\) · card C02 \(M 5\)/.test(dw) && !/card C01 \(M 5\)/.test(dw) && !/✓ raw \+ backup/.test(dw) && /needs? attention/.test(dw), 'the cine card (C02) has only one copy: "⚠ No backup" on Haldi');
+  ok(/No backup of Sharma · Haldi \([^)]*candid\) · C02 \(M 5\)/.test(dw) && !/C01 \(M 5\)/.test(dw) && !/✓ raw \+ backup/.test(dw) && /needs? attention/.test(dw), 'the cine card (C02) has only one copy: "⚠ No backup" on Haldi');
   ok(/Haldi/.test(dw) && /Raw · M 5/.test(dw) && /Backup · Dibba 2/.test(dw) && /812 files/.test(dw), 'Client data → Sharma: Haldi has raw on M 5 and a backup on Dibba 2 (with the folder and file count)');
   ok(/Other data for Sharma/.test(dw) && /from the drive sheet/.test(dw), 'lines typed before the app (no wedding link) are found by the name');
   ok(/in the office/.test(dw), '… and it says where each drive is right now');

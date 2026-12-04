@@ -1060,6 +1060,17 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     T.drive_items.delete(srcId); T.drive_items.delete(bkId);
     await owner.click('#dclose').catch(() => {}); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('M 1').id + '"]');
   }
+  // 4 Dec 2026 (Ravi): two lines with the SAME name on two drives but no link (two different cards of the same style) are not backups
+  { const a1 = crypto.randomUUID(), a2 = crypto.randomUUID();
+    T.drive_items.set(a1, { id: a1, drive: DRV('M 1').id, title: 'Jaunpur · Wedding (Video traditional)', what: 'raw', path: 'Jaunpur Events', size_label: '72 GB', files: 852, added_at: '2026-11-20T00:00:00Z', removed_at: null });
+    T.drive_items.set(a2, { id: a2, drive: DRV('Red').id, title: 'Jaunpur · Wedding (Video traditional)', what: 'raw', path: 'Jaunpur/Wedding', size_label: '70 GB', files: 830, added_at: '2026-11-20T00:00:00Z', removed_at: null });
+    await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('M 1').id + '"]');
+    await owner.click('[data-d="' + DRV('M 1').id + '"]'); await owner.waitForSelector('.dsub[data-cd="Jaunpur Events"]');
+    const t = await owner.textContent('.dsub[data-cd="Jaunpur Events"]');
+    ok(/no backup/.test(t) && !/✓/.test(t), 'same name on another drive but no link: "no backup", not "✓ backed up" (' + t.replace(/\s+/g, ' ').trim().slice(-40) + ')');
+    T.drive_items.delete(a1); T.drive_items.delete(a2);
+    await owner.click('#dclose').catch(() => {}); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('M 1').id + '"]');
+  }
   T.drive_items.delete(bkF.id);   // leave the rest of the story as it was
   // a big drive (18 Nov 2026, Ravi: "I cannot see all the cards I copied in M6"): Supabase sends 1000 rows per read, so every line must be read in pages
   { const d6 = crypto.randomUUID(); T.drives.set(d6, { id: d6, name: 'M 6', kind: 'SSD', status: 'in_use', owner_type: 'studio', holder: null, size_label: '4 TB' });

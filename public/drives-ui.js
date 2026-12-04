@@ -24,7 +24,13 @@
     // a folder = one line of the register: its file count (typed, or from the card copy), the cards whose footage is in it, its other copies
     const filesOf = it => it.files != null ? it.files : (copies.filter(x => (x.items || []).includes(it.id)).reduce((n, x) => n + (x.files || 0), 0) || null);
     const cardsIn = it => { const ids = new Set(copies.filter(x => (x.items || []).includes(it.id) || (it.from_item && (x.items || []).includes(it.from_item))).map(x => x.card)); return cardsAll.filter(k => ids.has(k.id)); };
-    const copiesOf = it => items.filter(x => x.id !== it.id && x.drive !== it.drive && (x.from_item === it.id || (it.from_item && (x.id === it.from_item || x.from_item === it.from_item)) || (x.title === it.title && x.wedding_key === it.wedding_key)));
+    // another copy = a real link only (4 Dec 2026, Ravi: two different cards of the same function and style made lines with the same
+    // name, and each showed as the other's backup): a line copied / backed up / moved from this one (from_item), or the other copy of
+    // the SAME card in the SAME round. Two lines that only share a name are NOT copies.
+    const cardSibs = it => { const mine = copies.filter(x => (x.items || []).includes(it.id)); if (!mine.length) return [];
+      const ids = new Set(); copies.forEach(x => { if (mine.some(m => m.card === x.card && m.cycle === x.cycle && m.id !== x.id)) (x.items || []).forEach(i => ids.add(i)); }); return [...ids]; };
+    const copiesOf = it => { const sib = cardSibs(it);
+      return items.filter(x => x.id !== it.id && x.drive !== it.drive && (x.from_item === it.id || (it.from_item && (x.id === it.from_item || x.from_item === it.from_item)) || sib.includes(x.id))); };
     const clientOf = it => { const w = (opts.weddings || []).find(x => x.key === it.wedding_key); return w ? w.title : String(it.title).split(' · ')[0].trim(); };
     const nameOf = id => id ? ((dir.find(p => p.id === id) || {}).name || 'someone') : 'the office';
     const holderText = d => d.status === 'delivered' ? 'Delivered to client' : d.holder ? 'With ' + nameOf(d.holder) : 'In the office';

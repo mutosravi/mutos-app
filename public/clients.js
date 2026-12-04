@@ -746,10 +746,10 @@
       let flag = '';
       if (open.length) flag = '<div style="color:#7a2d1e;font-size:12.5px"><b>⚠ Not copied yet:</b> ' + esc(open.map(x => x.k.code + ' (' + (x.k.holder ? 'with ' + who(x.k.holder) : 'in the office') + ')').join(', ')) + '</div>';
       if (past && !mine.length && !open.length) flag += '<div style="color:#7a2d1e;font-size:12.5px"><b>⚠ Nothing listed on any drive</b> for this function.</div>';
-      // a raw line is safe when a backup of the same thing (same title) is on another drive
-      // (from a card: the same card and round has a backup copy; typed by hand: a backup line with the same title on another drive)
-      const lone = raw.filter(i => !i.no_backup).filter(i => { const cp = itemCopy.get(i.id); return cp ? !copies.some(x => x.card === cp.card && x.cycle === cp.cycle && x.backup) : !bk.some(b => b.title === i.title && b.drive !== i.drive); });
-      const cardOf = i => { const cp = itemCopy.get(i.id), k = cp && cards.find(x => x.id === cp.card); return k ? ' · card ' + k.code : ''; };
+      // a raw line is safe when a real backup of it exists (4 Dec 2026: never by the same name alone)
+      // (from a card: the same card and round has a backup copy; typed by hand: a backup line made from it on another drive)
+      const lone = raw.filter(i => !i.no_backup).filter(i => { const cp = itemCopy.get(i.id); return cp ? !copies.some(x => x.card === cp.card && x.cycle === cp.cycle && x.backup) : !bk.some(b => b.from_item === i.id && b.drive !== i.drive); });
+      const cardOf = i => { const cp = itemCopy.get(i.id), k = cp && cards.find(x => x.id === cp.card); return k && !String(i.title).endsWith(' · ' + k.code) ? ' · card ' + k.code : ''; };   // lines from 4 Dec carry the card number already
       if (lone.length) flag += '<div style="color:#5c4410;font-size:12.5px"><b>⚠ No backup</b> of ' + esc(lone.map(i => i.title + cardOf(i) + ' (' + drv(i.drive).name + ')').join(', ')) + '</div>';
       if (flag) warn++;
       html += '<div class="sb-manage-row" style="display:block;padding:10px 8px' + (flag ? ';border-left:3px solid #b23a26' : mine.length ? ';border-left:3px solid #3d7a6e' : '') + '"><b>' + esc(short(ev)) + '</b> <span class="sb-manage-sub">' + esc(dayName(ev.date) + ' · ' + ev.slot) + (raw.length && !lone.length ? ' · ✓ raw + backup' : '') + '</span>' + flag +

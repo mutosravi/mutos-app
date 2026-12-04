@@ -41,8 +41,11 @@ export async function makeLogs(env, fetchFn = fetch) {
     return 'Typed in' + (i.added_by ? ' by ' + i.added_by : '');
   };
   const live = i => !i.removed_at;
-  const otherCopies = i => items.filter(x => x.id !== i.id && live(x) && x.drive !== i.drive && (x.from_item === i.id || x.id === i.from_item || (i.from_item && x.from_item === i.from_item) ||
-    String(x.title).trim().toLowerCase() === String(i.title).trim().toLowerCase())).map(place);
+  // real links only (4 Dec 2026): copied / backed up / moved from it, or the other copy of the same card in the same round; a line that only shares the name is not a copy
+  const sibsOf = i => { const mine = copiesByLine.get(i.id) || []; const ids = new Set();
+    ccopies.forEach(c => { if (mine.some(m => m.card === c.card && m.cycle === c.cycle && m.id !== c.id)) (c.items || []).forEach(x => ids.add(x)); }); return ids; };
+  const otherCopies = i => { const sib = sibsOf(i); return items.filter(x => x.id !== i.id && live(x) && x.drive !== i.drive && (x.from_item === i.id || x.id === i.from_item || (i.from_item && x.from_item === i.from_item) ||
+    sib.has(x.id))).map(place); };
 
   const sheets = [];
   const add = (name, head, list, row) => sheets.push({ name, rows: [head].concat(list.map(row)) });

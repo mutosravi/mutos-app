@@ -626,7 +626,8 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
     const backup = k.data === 'single', first = copies.find(x => x.card === k.id && x.cycle === k.cycle && !x.backup);
     const used = usesNow(k).filter(u => u.used), seen = new Set(), lines = [];
     used.forEach(u => {
-      const w = u.event_id ? evWed.get(u.event_id) : null, t = lineTitle(u, u.media, u.style);
+      // the card's number goes on the line (4 Dec 2026, Ravi): two cards of the same function and style no longer get the same name
+      const w = u.event_id ? evWed.get(u.event_id) : null, t = (lineTitle(u, u.media, u.style).slice(0, 150) + ' · ' + k.code).slice(0, 160);
       if (seen.has(t)) return; seen.add(t); lines.push({ title: t, wedding_key: w ? w.key : '' });
     });
     const others = drives.filter(d => !first || d.id !== first.drive);
