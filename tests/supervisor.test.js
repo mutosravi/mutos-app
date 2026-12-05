@@ -203,6 +203,7 @@ const srv = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p ===
   // ── clients, without money ──
   await p.evaluate(() => window.MUTOS_CLIENTS.open()); await p.waitForSelector('.sb-modal');
   ok(!(await p.$('#cl-packages')) && !(await p.$('[data-book]')) && !/overdue|to come|Paid in full/.test(await p.textContent('.sb-modal')), 'Clients window: no packages, payments or money');
+  ok(!(await p.$('[data-full]')), 'Clients window: no "All details" for the supervisor (admin and managers only)');
   const make = await p.$('.sb-modal [data-make]'); ok(!!make, 'can add a family Gmail');
   await make.click(); await p.waitForSelector('#cg-mails'); await p.fill('#cg-mails', FAM); await p.click('#cg-save'); await sleep(1200);
   const link = [...T.client_links.values()][0];

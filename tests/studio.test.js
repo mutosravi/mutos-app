@@ -1271,6 +1271,11 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
       'After shoot lists the default services unticked (Raw JPGs with its note about unedited photos)');
     ok(/selfie/.test(await owner.inputValue('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Full access)"] .af-note')) && /guests/.test(await owner.inputValue('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] .af-note')) && !(await owner.isChecked('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] .af-on')),
       'Kwikpic Face Recognition, full and partial access, are listed unticked with a note for the family');
+    { const kp = '#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] '; await owner.check(kp + '.af-on'); await owner.fill(kp + '.af-link', 'https://kwikpic.in/g/partial-123');
+      await owner.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = t => { window.__copied = t; return Promise.resolve(); }; });
+      await owner.click(kp + '.af-copy'); await owner.waitForFunction(() => window.__copied);
+      ok(await owner.evaluate(() => window.__copied) === 'https://kwikpic.in/g/partial-123' && !(await owner.$('#af-svcs .af-svc[data-title="Raw JPGs"] .af-copy')), 'Kwikpic rows have "Copy link" (copies the link typed); other services do not');
+      await owner.fill(kp + '.af-link', ''); await owner.uncheck(kp + '.af-on'); }
     await owner.check(fr + '.af-on'); await owner.fill(fr + '.af-link', 'https://drive.google.com/frames');
     await owner.check(raw + '.af-on'); ok(await owner.isHidden(raw + '.af-expbox'), 'no link yet: no "Download till" row');
     await owner.fill(raw + '.af-link', 'https://drive.google.com/raw');
@@ -1304,6 +1309,13 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   ok(claim.txn === 'IN-231' && T.money_txns.get('IN-231').account === 'acc-cash' && /Sales desk \(IN-231\)/.test(await owner.textContent('#sb-toast')) && await owner.evaluate(() => localStorage.getItem('mutos-pay-account')) === 'acc-cash', '042: … and a Payment In IN-231 into the account picked (Cash), remembered for next time');
   await fam.reload(); await fam.waitForSelector('[data-open="deliv"]'); await fam.click('[data-open="deliv"]');
   ok(await fam.getAttribute('[data-card="deliv"] .dl-go', 'href') === 'https://drive.google.com/reel' && /✓ Received/.test(await fam.textContent('#sec-pay')), 'family: the Reel link is open and the payment shows "✓ Received"');
+  { // Kwikpic galleries on the family's page have "Copy link" next to Open (5 Dec 2026, Ravi)
+    const kd = crypto.randomUUID(); T.client_deliveries.set(kd, { id: kd, wedding_key: wed.key, title: 'Kwikpic Face Recognition (Partial access)', status: 'ready', sort: 8, link: 'https://kwikpic.in/g/guests-1', note: 'For your guests' });
+    await fam.reload(); await fam.waitForSelector('[data-open="deliv"]'); await fam.click('[data-open="deliv"]');
+    await fam.evaluate(() => { window.__copied = null; try { Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__copied = t; return Promise.resolve(); } }, configurable: true }); } catch (e) { navigator.clipboard.writeText = t => { window.__copied = t; return Promise.resolve(); }; } });
+    await fam.click('[data-card="deliv"] .dl-copy'); await fam.waitForFunction(() => window.__copied);
+    ok(await fam.evaluate(() => window.__copied) === 'https://kwikpic.in/g/guests-1' && (await fam.$$('[data-card="deliv"] .dl-copy')).length === 1, 'family: the Kwikpic gallery has Open and "Copy link" (copies the gallery link); the Reel has no copy button');
+    T.client_deliveries.delete(kd); }
   if (process.env.SHOTS) await fam.screenshot({ path: path.join(SHOTS, 'client-after.png'), fullPage: true });
   { // 046: a download link has a last day; after it the family no longer gets the link and Home lists it for deleting
     const reel = [...T.client_deliveries.values()].find(d => d.link === 'https://drive.google.com/reel');
