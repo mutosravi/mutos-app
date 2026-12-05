@@ -785,7 +785,7 @@
       row('Contact', esc([x.contact, x.phone].filter(Boolean).join(' '))) + row('Guests', esc(x.guests)) + row('Notes', esc(x.notes)) + (x.changed ? '<div class="fd-warn">The family said the date or time changed</div>' : '');
     const c = a.couple || {}, couple = c.bride || c.groom ? '<div class="fd-couple" id="fd-couple">' + (c.bride ? '<div><span>' + two[0] + '</span><b>' + esc(c.bride) + '</b></div>' : '') + (c.groom ? '<div><span>' + two[1] + '</span><b>' + esc(c.groom) + '</b></div>' : '') + '</div>' : '';
     const today = api.todayStr(), past = w.last < today;
-    let h = '<div class="fd" id="fd-body">';
+    let h = '<div class="sb-modal-list"><div class="fd" id="fd-body">';
     h += '<div class="fd-top"><div class="fd-kind">' + occ[1] + ' ' + occ[0] + ' · ' + (past ? 'Past client' : 'Coming up') + '</div>' +
       '<div class="fd-when">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' ' + String(w.last).slice(0, 4) + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '')) + '</div>' +
       (w.phone ? '<div class="fd-when">📞 <a href="tel:' + esc(w.phone) + '">' + esc(w.phone) + '</a></div>' : '') + '</div>';
@@ -820,7 +820,7 @@
       const rs = reqs.filter(r => r.wedding_key === w.key);
       h += sec('Requests from the family', rs.map(r => row(dShort(String(r.at).slice(0, 10)), esc(r.what) + (r.note ? ' · ' + esc(r.note) : '') + ' <i>(' + esc(r.status) + (r.reply ? ': ' + esc(r.reply) : '') + ')</i>')).join(''));
     }
-    h += '</div>';
+    h += '</div></div>';
     const css = '<style>.fd{padding:0 8px 8px}.fd-top{padding:4px 0 10px}.fd-kind{font-weight:700;font-size:13px}.fd-when{font-size:13px;color:var(--muted,#6f5f63);margin-top:2px}' +
       '.fd-sec{border-top:1px solid var(--line,#eadfdc);padding:12px 0}.fd-sec h4{margin:0 0 8px;font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted,#6f5f63)}' +
       '.fd-couple{display:flex;gap:10px;flex-wrap:wrap}.fd-couple>div{flex:1 1 140px;background:#fbf1ee;border-radius:12px;padding:10px 12px}.fd-couple span{display:block;font-size:11.5px;color:var(--muted,#6f5f63)}.fd-couple b{font-size:16px}' +
