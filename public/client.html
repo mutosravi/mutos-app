@@ -30,7 +30,8 @@
 .dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--bg); }
 .dl .dl-go, .dl .dl-lock, .dl .dl-acts { grid-column: 1 / -1; justify-self: start; }
 .dl .dl-acts { display: flex; gap: 8px; flex-wrap: wrap; }
-.dl .dl-copy { min-height: 38px; padding: 0 16px; border: 1px solid var(--line, #e4d6d2); }
+.dl .dl-copy, .dl .dl-wa { min-height: 38px; padding: 0 16px; border: 1px solid var(--line, #e4d6d2); }
+.dl .dl-code { grid-column: 1 / -1; font-size: 14px; letter-spacing: .02em; } .dl .dl-code b { font-size: 17px; letter-spacing: .08em; user-select: all; }
 .dl .dl-exp { grid-column: 1 / -1; } .dl .dl-exp.soon { color: #9a5a00; font-weight: 600; }
 .dl .dl-go { min-height: 38px; padding: 0 16px; text-decoration: none; display: inline-flex; align-items: center; }
 .dst { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 9px; white-space: nowrap; background: #eee6e3; color: var(--ink); }
@@ -126,12 +127,18 @@
   const dblock = s => { const d = new Date(s + 'T12:00:00'); return '<span class="dblock"><b>' + d.getDate() + '</b><span>' + d.toLocaleDateString('en-IN', { month: 'short' }) + '</span></span>'; };
   let toastT = null;
   const toast = (m, bad) => { const t = $('toast'); t.textContent = m; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4000); };
+  // Kwikpic gallery link + code, as the family copies or shares it (5 Dec 2026, Ravi): partial access is for their guests
+  function kwikShare(d) {
+    const guests = /partial/i.test(d.title), ev = (got && (coupleTitle() || got.title)) || '';
+    return (guests ? 'Find your photos' + (ev ? ' from ' + ev : '') + ' on Kwikpic' : 'Our full photo gallery' + (ev ? ' · ' + ev : '') + ' (Kwikpic)') + '\nLink: ' + d.link + (d.code ? '\nCode: ' + d.code : '') +
+      (guests ? '\nOpen the link' + (d.code ? ', enter the code' : '') + ' and take a selfie: you will see the photos you are in.' : '\nOpen the link' + (d.code ? ' and enter the code' : '') + '.');
+  }
   // Copy link on Kwikpic galleries (5 Dec 2026, Ravi): the partial link is the one families send to their guests
   document.addEventListener('click', async e => {
     const b = e.target.closest && e.target.closest('.dl-copy'); if (!b) return;
     const v = b.dataset.copy; let ok = false;
     try { await navigator.clipboard.writeText(v); ok = true; } catch (er) { const x = document.createElement('textarea'); x.value = v; x.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(x); x.select(); try { ok = document.execCommand('copy'); } catch (e2) {} x.remove(); }
-    if (ok) { b.textContent = '✓ Copied'; setTimeout(() => { b.textContent = 'Copy link'; }, 2000); toast('Link copied. Paste it in WhatsApp to share.'); } else toast('Could not copy. Open the link and copy it from there.', true);
+    if (ok) { const t0 = b._t || (b._t = b.textContent); b.textContent = '✓ Copied'; setTimeout(() => { b.textContent = t0; }, 2000); toast(/Code:/.test(v) ? 'Link and code copied. Paste them in WhatsApp to share.' : 'Link copied. Paste it in WhatsApp to share.'); } else toast('Could not copy. Open the link and copy it from there.', true);
   });
   const card = html => { $('top').innerHTML = '<div class="hero">' + html + '</div>'; };
   const fail = m => card('<h2>Something is not right</h2><p>' + esc(m) + '</p>');
@@ -391,7 +398,8 @@
         (after.open ? '' : '<div class="lock">🔒 Your download links open once 90% is paid' + (after.need ? ' (' + inr(after.need) + ' more)' : '') + '. Paid already? Tell us under <b>' + (bk ? 'Your package' : 'Your payments') + ' → We paid</b>.</div>') +
         '<div class="dls">' + D.map(d => '<div class="dl"><div><b>' + esc(d.title) + '</b>' + (d.note ? '<div class="meta">' + esc(d.note) + '</div>' : '') + '</div><span class="dst ' + esc(d.status) + '">' + esc(SW[d.status] || d.status) + '</span>' +
           (d.expired && d.has_link ? '<span class="meta dl-lock dl-exp">This download link ended on ' + esc(expDay(d.expires_on)) + '. Call Muto\'s if you still need it.</span>'
-            : d.link ? (/kwikpic/i.test(d.title) ? '<span class="dl-acts"><a class="pillbtn dl-go" href="' + esc(d.link) + '" target="_blank" rel="noopener">Open ›</a><button type="button" class="pillbtn light dl-copy" data-copy="' + esc(d.link) + '">Copy link</button></span>' : '<a class="pillbtn dl-go" href="' + esc(d.link) + '" target="_blank" rel="noopener">Open ›</a>') + expNote(d.expires_on)
+            : d.link ? (/kwikpic/i.test(d.title) ? (d.code ? '<span class="dl-code">Code: <b>' + esc(d.code) + '</b></span>' : '') + '<span class="dl-acts"><a class="pillbtn dl-go" href="' + esc(d.link) + '" target="_blank" rel="noopener">Open ›</a><button type="button" class="pillbtn light dl-copy" data-copy="' + esc(kwikShare(d)) + '">' + (d.code ? 'Copy link + code' : 'Copy link') + '</button>' +
+              '<a class="pillbtn light dl-wa" href="https://wa.me/?text=' + encodeURIComponent(kwikShare(d)) + '" target="_blank" rel="noopener">Share on WhatsApp</a></span>' : '<a class="pillbtn dl-go" href="' + esc(d.link) + '" target="_blank" rel="noopener">Open ›</a>') + expNote(d.expires_on)
             : d.has_link ? '<span class="meta dl-lock">🔒 Opens at 90% paid</span>' + expNote(d.expires_on) : '') + '</div>').join('') + '</div>' + doneBtn);
     }
     if (bk) afH += '<div class="sechead2">Your package</div>' + fcard('pkg', ' sec', '<span class="txt"><h2>' + (bk.package && bk.package !== 'Custom' ? esc(bk.package) : 'Package') + '</h2><span class="meta">Paid ' + inr(bk.paid) + ' of ' + inr(bk.total) + (bk.pending > 0 ? ' · ' + inr(bk.pending) + ' pending' : '') + '</span></span><span class="go ok">View</span>',

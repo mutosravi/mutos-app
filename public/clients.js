@@ -279,11 +279,23 @@
   const showExp = row => { const box = row.querySelector('.af-expbox'); if (box) box.style.display = !isPhysical(row.dataset.title) && (row.querySelector('.af-link').value.trim() || row.querySelector('.af-exp').value) ? 'flex' : 'none'; };
   // Kwikpic links get a Copy link button (5 Dec 2026, Ravi): here and on the family's page
   const isKwik = t => /kwikpic/i.test(String(t || ''));
+  // the words sent with a Kwikpic gallery (5 Dec 2026, Ravi: link AND code, for the family and for their guests)
+  function kwikText(title, link, code, wTitle) {
+    const guests = /partial/i.test(title);
+    return (guests ? 'Photos for your guests' : 'Your full photo gallery') + (wTitle ? ' · ' + wTitle : '') + ' (Kwikpic)\nLink: ' + link + (code ? '\nCode: ' + code : '') +
+      (guests ? '\nOpen the link' + (code ? ', enter the code' : '') + ' and take a selfie: each guest sees only the photos they are in. Please share it with your guests.'
+        : '\nOpen the link' + (code ? ' and enter the code' : '') + '. Take a selfie to find every photo you are in. For the family only; please do not forward it.');
+  }
   async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch (e) { const x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(x); x.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {} x.remove(); return ok; } }
   function wireExp(root) {
     root.querySelectorAll('.af-copy').forEach(b => { if (b._wc) return; b._wc = 1; b.addEventListener('click', async () => {
-      const v = b.closest('.af-svc').querySelector('.af-link').value.trim(); if (!v) { api.toast('Paste the Kwikpic link first.'); return; }
-      api.toast(await copyText(v) ? 'Link copied.' : 'Could not copy: select the link and copy it.'); }); });
+      const row = b.closest('.af-svc'), v = row.querySelector('.af-link').value.trim(), cd = (row.querySelector('.af-code') || {}).value || ''; if (!v) { api.toast('Paste the Kwikpic link first.'); return; }
+      api.toast(await copyText(kwikText(row.dataset.title, v, cd.trim(), root.dataset.wtitle || '')) ? (cd.trim() ? 'Link and code copied.' : 'Link copied (no code typed).') : 'Could not copy: select the link and copy it.'); }); });
+    root.querySelectorAll('.af-wa1').forEach(a => { if (a._ww) return; a._ww = 1; a.addEventListener('click', e => {
+      const row = a.closest('.af-svc'), v = row.querySelector('.af-link').value.trim(), cd = (row.querySelector('.af-code') || {}).value.trim();
+      if (!v) { e.preventDefault(); api.toast('Paste the Kwikpic link first.'); return; }
+      if (!cd && !confirm('No code typed. Send the link without a code?')) { e.preventDefault(); return; }
+      a.href = 'https://wa.me/' + (root.dataset.wphone || '') + '?text=' + encodeURIComponent('Namaste! This is Muto\'s.\n' + kwikText(row.dataset.title, v, cd, root.dataset.wtitle || '') + '\nThank you!'); }); });
     root.querySelectorAll('.af-svc').forEach(row => { const l = row.querySelector('.af-link'); if (!l || l._we) return; l._we = 1; l.addEventListener('input', () => showExp(row)); showExp(row); });
     root.querySelectorAll('.af-expq').forEach(b => { if (b._w) return; b._w = 1; b.addEventListener('click', () => {
       const box = b.closest('.af-expbox'), inp = box.querySelector('.af-exp'), n = +b.dataset.days;
@@ -307,15 +319,16 @@
     const mine = dels.filter(d => d.wedding_key === w.key), cl = claims.filter(x => x.wedding_key === w.key);
     // services: what is already listed, then the package items not listed yet (unticked)
     const fromPkg = ((bk && bk.items) || []).map(it => ({ kind: it.kind, title: (kindLabel(it.kind) + (it.per === 'function' ? ' (each function)' : '') + (it.note ? ' · ' + it.note : '')).slice(0, 80) }));
-    const rows = mine.map(d => ({ id: d.id, on: true, kind: d.kind, title: d.title, status: d.status, link: d.link || '', note: d.note || '', exp: d.expires_on || '' }))
+    const rows = mine.map(d => ({ id: d.id, on: true, kind: d.kind, title: d.title, status: d.status, link: d.link || '', code: d.code || '', note: d.note || '', exp: d.expires_on || '' }))
       .concat(fromPkg.filter(f => !mine.some(d => d.title.toLowerCase() === f.title.toLowerCase())).map(f => ({ on: false, kind: f.kind, title: f.title, status: 'waiting', link: '', note: '' })));
     DEFAULT_SVCS.forEach(([t, n]) => { if (!rows.some(r => r.title.toLowerCase() === t.toLowerCase())) rows.push({ on: false, kind: null, title: t, status: 'waiting', link: '', note: n || '' }); });
     rows.forEach(r => { if (!r.note && /^raw jpg/i.test(r.title)) r.note = RAW_NOTE; if (!r.note && /kwikpic.*full/i.test(r.title)) r.note = KWIK_FULL; if (!r.note && /kwikpic.*partial/i.test(r.title)) r.note = KWIK_PART; });
     const svc = (r, i) => '<div class="sb-manage-row af-svc" data-i="' + i + '" data-title="' + esc(r.title) + '" style="display:block;padding:8px">' +
       '<label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" class="af-on" ' + (r.on ? 'checked' : '') + ' style="width:18px;height:18px"><b>' + esc(r.title) + '</b>' + (r.kind === 'bill' ? ' <span class="sb-manage-sub" style="display:inline">· from the bill</span>' : '') + '</label>' +
-      '<div class="af-more" style="display:' + (r.on ? 'grid' : 'none') + ';grid-template-columns:auto 1fr' + (isKwik(r.title) ? ' auto' : '') + ';gap:6px;margin-top:6px"><select class="sb-field af-st">' + DSTAT.map(([k, t]) => '<option value="' + k + '"' + (r.status === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
+      '<div class="af-more" style="display:' + (r.on ? 'grid' : 'none') + ';grid-template-columns:auto 1fr;gap:6px;margin-top:6px"><select class="sb-field af-st">' + DSTAT.map(([k, t]) => '<option value="' + k + '"' + (r.status === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
       '<input class="sb-field af-link" type="url" placeholder="Link (Drive, gallery…) when ready" value="' + esc(r.link) + '" data-nosuggest>' +
-      (isKwik(r.title) ? '<button type="button" class="sb-btn-sm secondary af-copy" title="Copy the Kwikpic link">Copy link</button>' : '') +
+      (isKwik(r.title) ? '<div class="af-kwik" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input class="sb-field af-code" placeholder="Kwikpic code" maxlength="40" value="' + esc(r.code || '') + '" style="flex:0 1 150px;width:auto" data-nosuggest autocomplete="off">' +
+        '<button type="button" class="sb-btn-sm secondary af-copy" title="Copy the link and the code">Copy link + code</button><a class="sb-btn-sm wa af-wa1" href="#" target="_blank" rel="noopener">WhatsApp to the family</a></div>' : '') +
       '<input class="sb-field af-note" placeholder="Note for the family (optional)" maxlength="300" value="' + esc(r.note) + '" style="grid-column:1/-1" data-nosuggest>' +
       '<div class="af-expbox" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="sb-manage-sub" style="display:inline">Download till</span>' +
         '<input class="sb-field af-exp" type="date" value="' + esc(r.exp || '') + '" style="width:auto;flex:0 1 160px">' +
@@ -337,6 +350,7 @@
       '<div class="sb-btn-row" style="padding:4px 8px"><input class="sb-field" id="af-new" placeholder="Another service, e.g. Pendrive" maxlength="80" style="flex:1 1 160px" data-nosuggest><button type="button" class="sb-btn-sm secondary" id="af-add">＋ Add</button></div>' +
       '</div><div class="sb-modal-foot"><button type="button" class="secondary" id="af-back">Back</button>' + (l && (l.emails || []).length ? '<a class="sb-btn-sm wa" id="af-wa" href="#" style="align-self:center">WhatsApp</a>' : '') + '<button type="button" id="af-save">Save</button></div>', true);
     const q = x => modal.querySelector(x);
+    modal.dataset.wtitle = w.title; modal.dataset.wphone = digits(w.phone) || '';
     modal.querySelectorAll('.af-on').forEach(cb => cb.addEventListener('change', () => { cb.closest('.af-svc').querySelector('.af-more').style.display = cb.checked ? 'grid' : 'none'; }));
     q('#af-add').addEventListener('click', () => { const t = q('#af-new').value.trim(); if (!t) return; rows.push({ on: true, kind: null, title: t.slice(0, 80), status: 'waiting', link: '', note: '' }); q('#af-svcs').insertAdjacentHTML('beforeend', svc(rows[rows.length - 1], rows.length - 1)); wireExp(modal); const cb = q('#af-svcs .af-svc:last-child .af-on'); cb.addEventListener('change', () => { cb.closest('.af-svc').querySelector('.af-more').style.display = cb.checked ? 'grid' : 'none'; }); q('#af-new').value = ''; const em = q('#af-svcs .sb-modal-empty'); if (em) em.remove(); });
     q('#af-back').addEventListener('click', open);
@@ -353,7 +367,8 @@
       const t0 = todayIST(), ready = mine.filter(d => d.status === 'ready' || d.status === 'delivered').map(d => d.title + (d.link && d.expires_on && d.expires_on >= t0 ? ' (download before ' + dShort(d.expires_on) + ')' : ''));
       const msg = 'Namaste! This is Muto\'s. ' + (ready.length ? 'Ready for ' + w.title + ': ' + ready.join(', ') + '. ' : 'Updates for ' + w.title + ' are on your page. ') +
         (isOpen ? 'Open ' + linkOf() + ' and sign in with ' + l.emails.join(' or ') + ' to see and download them.' : 'They open on your page at ' + linkOf() + ' once ' + (need != null ? inr(need) + ' more is paid' : 'the payment is done') + '. You can tell us there when you pay.') + ' Thank you!';
-      wa.href = 'https://wa.me/' + (digits(w.phone) || '') + '?text=' + encodeURIComponent(msg); wa.target = '_blank'; wa.rel = 'noopener';
+      const kw = isOpen ? mine.filter(d => isKwik(d.title) && d.link && !(d.expires_on && d.expires_on < t0)).map(d => kwikText(d.title, d.link, d.code || '', '')) : [];
+      wa.href = 'https://wa.me/' + (digits(w.phone) || '') + '?text=' + encodeURIComponent(msg + (kw.length ? '\n\n' + kw.join('\n\n') : '')); wa.target = '_blank'; wa.rel = 'noopener';
     }
     q('#af-save').addEventListener('click', async () => {
       const c = await app.client(), btn = q('#af-save'); btn.disabled = true; btn.textContent = 'Saving…';
@@ -363,9 +378,10 @@
         const r = rows[+el.dataset.i], on = el.querySelector('.af-on').checked, link = el.querySelector('.af-link').value.trim();
         if (on && link && !/^https?:\/\//i.test(link)) { errs.push(r.title + ': the link must start with https://'); continue; }
         const row = { wedding_key: w.key, kind: r.kind || null, title: r.title, status: el.querySelector('.af-st').value, link: link || null, note: el.querySelector('.af-note').value.trim() || null, sort: n };
-        const exp = el.querySelector('.af-exp').value || null; if (exp || r.exp) row.expires_on = exp;   // without 046 the column is missing: only sent when a date is used
+        const exp = el.querySelector('.af-exp').value || null; if (exp || r.exp) row.expires_on = exp;
+        const cdEl = el.querySelector('.af-code'), cd = cdEl ? cdEl.value.trim().slice(0, 40) : ''; if (cd || r.code) row.code = cd || null;   // 059; only sent when a code is used   // without 046 the column is missing: only sent when a date is used
         const res = on ? (r.id ? await c.from('client_deliveries').update(row).eq('id', r.id) : await c.from('client_deliveries').insert(row)) : r.id ? await c.from('client_deliveries').delete().eq('id', r.id) : { error: null };
-        if (res.error) errs.push(r.title + ': ' + (/expires_on/.test(res.error.message) ? 'run supabase/046_link_expiry.sql first' : /client_deliveries/.test(res.error.message) ? 'run supabase/035_after_shoot.sql first' : res.error.message));
+        if (res.error) errs.push(r.title + ': ' + (/expires_on/.test(res.error.message) ? 'run supabase/046_link_expiry.sql first' : /\bcode\b/.test(res.error.message) ? 'run supabase/059_delivery_code.sql first (for the Kwikpic code)' : /client_deliveries/.test(res.error.message) ? 'run supabase/035_after_shoot.sql first' : res.error.message));
       }
       if (errs.length) { api.toast(errs[0]); btn.disabled = false; btn.textContent = 'Save'; return; }
       api.toast('Saved. The family sees it on their page.'); afterWin(w);
