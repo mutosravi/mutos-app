@@ -264,6 +264,13 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   ok(!/GSTIN/.test(ft), 'a plain bill shows no GSTIN');
   ok(await fam.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the bill fits a phone screen');
   await shot(fam, 'sales-bill-phone.png');
+  { // printing (5 Dec 2026, Ravi: no browser footer, every page complete): each page is a whole A4 leaf, nothing cut, even from a phone
+    const pp = await fam.evaluate(() => { window.MutosSales.paper(true); const H = 297 * 96 / 25.4, W = 210 * 96 / 25.4;
+      return [...document.querySelectorAll('.mdoc .leaf')].map(l => { const z = +l.style.getPropertyValue('--z') || 1, r = l.getBoundingClientRect(); return { w: r.width * (r.width < W * 0.9 ? z : 1), h: l.offsetHeight * z, fits: l.scrollHeight <= l.clientHeight + 1, z, tr: !!l.querySelector('.tr.th') && getComputedStyle(l.querySelector('.tr.th')).display !== 'none' }; }); });
+    const css = await fam.evaluate(() => [...document.styleSheets].map(x => { try { return [...x.cssRules].map(r => r.cssText).join(' '); } catch (e) { return ''; } }).join(' '));
+    ok(pp.length === 2 && pp.every(x => Math.abs(x.h - 297 * 96 / 25.4) < 3 && x.fits) && pp[0].tr && /size: a4; margin: 0(px)?;/i.test(css),
+      'print: two full A4 pages (page margin 0, so no URL / date / page number lines), each with its whole frame, the A4 table layout even on a phone');
+    await fam.evaluate(() => window.MutosSales.paper(false)); }
   await fam.goto(B + '/bill.html?t=nope'); await fam.waitForSelector('.msg');
   ok(/not valid/.test(await fam.textContent('.msg')), 'a wrong link shows nothing');
 

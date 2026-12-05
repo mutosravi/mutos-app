@@ -116,11 +116,44 @@
     '.mdoc .upi{display:flex;gap:14px;align-items:center}.mdoc .upiqr{width:92px;height:92px;flex:none;background:#fff;padding:4px;border:1px solid var(--gd);border-radius:4px}.mdoc .upiqr img,.mdoc .upiqr svg{width:100%;height:100%;display:block}' +
     '.mdoc .bye{text-align:center;display:flex;flex-direction:column;gap:4px;margin-top:auto}.mdoc .bye .sf{font-style:italic;font-size:16px;color:var(--mu)}' +
     '.mdoc .co{border-top:1px solid var(--ln);padding-top:12px;font-size:10px;line-height:1.7;color:#6E5F57}.mdoc .co b{font-family:"EB Garamond",serif;font-size:15px;font-weight:600;color:var(--ink);display:block}' +
-    '@media (max-width:640px){.mdoc .leaf{padding:8px}.mdoc .pg{border-radius:90px 90px 6px 6px;padding:32px 14px 18px;gap:16px}.mdoc .p2 .pg{padding:22px 14px 18px}' +
-    '.mdoc .tr{grid-template-columns:18px minmax(0,1fr) auto;row-gap:2px}.mdoc .tr.th{display:none}.mdoc .tr .hide{display:none}.mdoc .tr .mob{display:block;font-size:10.5px;color:#6E5F57;grid-column:2/4}' +
-    '.mdoc .two{flex-direction:column;gap:16px}.mdoc .two>*{width:100%}.mdoc .terms{columns:1}.mdoc .pay{grid-template-columns:1fr}.mdoc .p2h{flex-direction:column;align-items:flex-start}.mdoc .p2h div{text-align:left}}' +
-    '@media print{@page{size:A4;margin:8mm}body{background:#fff!important;padding:0!important}.mdoc{max-width:none;gap:0}.mdoc .leaf{border-radius:0;padding:10px}.mdoc .pg{padding:36px 30px 20px;gap:16px}.mdoc .note{margin-top:8px}.mdoc .bye{margin-top:8px}' +
-    '.mdoc .p2{break-before:page}.noprint{display:none!important}.mdoc .two,.mdoc .pay,.mdoc .co{break-inside:avoid}}';
+    '@media screen and (max-width:640px){.mdoc:not(.paper) .leaf{padding:8px}.mdoc:not(.paper) .pg{border-radius:90px 90px 6px 6px;padding:32px 14px 18px;gap:16px}.mdoc:not(.paper) .p2 .pg{padding:22px 14px 18px}' +
+    '.mdoc:not(.paper) .tr{grid-template-columns:18px minmax(0,1fr) auto;row-gap:2px}.mdoc:not(.paper) .tr.th{display:none}.mdoc:not(.paper) .tr .hide{display:none}.mdoc:not(.paper) .tr .mob{display:block;font-size:10.5px;color:#6E5F57;grid-column:2/4}' +
+    '.mdoc:not(.paper) .two{flex-direction:column;gap:16px}.mdoc:not(.paper) .two>*{width:100%}.mdoc:not(.paper) .terms{columns:1}.mdoc:not(.paper) .pay{grid-template-columns:1fr}.mdoc:not(.paper) .p2h{flex-direction:column;align-items:flex-start}.mdoc:not(.paper) .p2h div{text-align:left}}' +
+    // Paper (5 Dec 2026, Ravi: "quotation pdf looks unprofessional with this footer. Complete every page with the design"):
+    // every page is a full A4 leaf (no browser margins, so no URL / date / page-number lines), the frame drawn on each page,
+    // and a page that is too long is scaled down to fit (paper(), below) instead of being cut across two pages.
+    '.mdoc.paper{max-width:none;width:210mm;margin:0;gap:0;display:block}' +
+    '.mdoc.paper .leaf{width:calc(210mm / var(--z,1));height:calc(297mm / var(--z,1));zoom:var(--z,1);padding:9mm;border-radius:0;display:flex;flex-direction:column;overflow:hidden;break-after:page;page-break-after:always}' +
+    '.mdoc.paper .leaf:last-child{break-after:auto;page-break-after:auto}.mdoc.paper .leaf.measure{height:auto!important}.mdoc.paper .leaf.grow{height:auto;min-height:calc(297mm / var(--z,1));overflow:visible}' +
+    '.mdoc.paper .pg{flex:1 1 auto;min-height:0;padding:44px 36px 22px;gap:16px}.mdoc.paper .p2 .pg{padding:32px 36px 22px}' +
+    '@media print{@page{size:A4;margin:0}html,body{margin:0!important;padding:0!important;background:#F4ECE2!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.noprint{display:none!important}' +
+    '.mdoc:not(.paper){max-width:none;gap:0}.mdoc:not(.paper) .leaf{border-radius:0;padding:9mm;min-height:297mm}.mdoc:not(.paper) .pg{padding:36px 30px 20px;gap:16px}' +
+    '.mdoc .p2{break-before:page}.mdoc .two,.mdoc .pay,.mdoc .co{break-inside:avoid}}';
+
+  // Lay the document out as A4 pages before printing; a page taller than A4 is scaled (down to 60 %) so its frame stays whole.
+  function paper(on) {
+    document.querySelectorAll('.mdoc').forEach(m => {
+      const leaves = [...m.querySelectorAll('.leaf')];
+      if (!on) { m.classList.remove('paper'); leaves.forEach(l => { l.style.removeProperty('--z'); l.classList.remove('grow', 'measure'); }); return; }
+      m.classList.add('paper');
+      const H = 297 * 96 / 25.4;
+      leaves.forEach(l => {
+        let z = 1; l.classList.remove('grow');
+        for (let i = 0; i < 4; i++) {
+          l.style.setProperty('--z', String(z)); l.classList.add('measure');
+          const h = l.scrollHeight * z; l.classList.remove('measure');
+          if (h <= H + 1) break;
+          z = Math.floor(z * H / h * 1000) / 1000;
+          if (z < 0.6) { z = 0.6; l.style.setProperty('--z', '0.6'); l.classList.add('grow'); break; }
+        }
+        l.style.setProperty('--z', String(z));
+      });
+    });
+  }
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('beforeprint', () => paper(true));
+    window.addEventListener('afterprint', () => paper(false));
+  }
 
   const TITLE2 = { quotation: 'QUOTATION', invoice: 'BILL OF SUPPLY', gst_invoice: 'TAX INVOICE', purchase: 'PURCHASE' };
   const LOGO = '/logo-studio.png';
@@ -207,5 +240,5 @@
       '</div></div>';
     return '<div class="mdoc">' + page1 + page2 + '</div>';
   }
-  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, mergeDeliverables, payPlan, fillQr, words, day, CSS, docHtml };
+  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, mergeDeliverables, payPlan, fillQr, words, day, CSS, docHtml, paper };
 })();
