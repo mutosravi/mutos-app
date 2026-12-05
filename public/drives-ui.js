@@ -20,7 +20,7 @@
 
   function mount(el, opts) {
     const c = opts.c, toast = opts.toast;
-    let drives = [], items = [], moves = [], dir = [], copies = [], cardsAll = [], view = 'all', q = '';
+    let drives = [], items = [], moves = [], dir = [], copies = [], cardsAll = [], view = 'all', q = '', bkF = 'notfull', bkQ = '';
     // a folder = one line of the register: its file count (typed, or from the card copy), the cards whose footage is in it, its other copies
     const filesOf = it => it.files != null ? it.files : (copies.filter(x => (x.items || []).includes(it.id)).reduce((n, x) => n + (x.files || 0), 0) || null);
     const cardsIn = it => { const ids = new Set(copies.filter(x => (x.items || []).includes(it.id) || (it.from_item && (x.items || []).includes(it.from_item))).map(x => x.card)); return cardsAll.filter(k => ids.has(k.id)); };
@@ -60,9 +60,9 @@
 
     function render() {
       const mine = drives.filter(d => d.holder && d.holder === opts.me);
-      const VIEWS = [['all', 'All'], opts.me ? ['mine', 'With me (' + mine.length + ')'] : null, ['studio', 'Studio'], ['client', 'Client drives'], ['out', 'With someone'], ['waiting', 'Being handed over'], ['delivered', 'Delivered']].filter(Boolean);
+      const VIEWS = [['all', 'All'], opts.me ? ['mine', 'With me (' + mine.length + ')'] : null, ['studio', 'Studio'], ['client', 'Client drives'], ['out', 'With someone'], ['waiting', 'Being handed over'], ['delivered', 'Delivered'], ['backup', 'Backup by client']].filter(Boolean);
       const inView = d => ({ all: d.status !== 'delivered' && d.status !== 'retired', mine: d.holder && d.holder === opts.me, studio: d.owner_type === 'studio' && d.status !== 'retired', client: d.owner_type === 'client' && d.status !== 'delivered',
-        out: !!d.holder, waiting: !!pendingOf(d), delivered: d.status === 'delivered' })[view];
+        out: !!d.holder, waiting: !!pendingOf(d), delivered: d.status === 'delivered', backup: false })[view];
       const s = q.trim().toLowerCase();
       const hitItems = s.length > 1 ? items.filter(it => (it.title + ' ' + (it.note || '') + ' ' + (it.path || '')).toLowerCase().includes(s)) : [];
       // a search lists, in this order (1 Dec 2026, Ravi): drives by their own name (best match first), then the MAIN folders with that
@@ -88,7 +88,7 @@
         '<div class="tools"><input class="in" type="search" id="dq" placeholder="Find a drive or a wedding (e.g. Jyoti)" value="' + esc(q) + '" style="flex:1 1 220px">' + (opts.staff ? '<button type="button" class="pillbtn" id="dadd" style="min-height:40px">＋ Add drive</button>' : '') + '</div>' +
         (s ? '' : '<div class="chips" style="margin:6px 0">' + VIEWS.map(([k, l]) => '<button type="button" class="chip-b' + (view === k ? ' on' : '') + '" data-dv="' + k + '">' + esc(l) + '</button>').join('') + '</div>') +
         (s && list.length ? '<div class="sechead"><h2>Drives</h2></div><div class="dq-badges" id="dq-drives">' + list.map(driveBadge).join('') + '</div>' : '') +
-        (!s && list.length ? list.map(driveRow).join('') : s ? '' : '<div class="empty">' + (drives.length ? 'No drives here.' : 'No drives yet.' + (opts.staff ? ' Run the drive import or tap ＋ Add drive.' : '')) + '</div>') +
+        (!s && view === 'backup' ? clientBackup() : !s && list.length ? list.map(driveRow).join('') : s ? '' : '<div class="empty">' + (drives.length ? 'No drives here.' : 'No drives yet.' + (opts.staff ? ' Run the drive import or tap ＋ Add drive.' : '')) + '</div>') +
         (folders.length ? '<div class="sechead"><h2>Folders</h2></div><div id="dq-folders">' + folders.slice(0, 40).map(f => '<button type="button" class="card jrow dq-fold" data-fd="' + esc(f.drive) + '" data-fp="' + esc(f.path) + '" style="border-top:0;padding:10px 14px"><span class="nm">📁 ' + esc(f.path.split('/').pop()) + '</span><span class="meta" style="grid-column:auto">on <b>' + esc(f.d.name || '?') + '</b></span>' +
           '<span class="meta">💽 ' + esc([f.d.name || '?'].concat(f.path.split('/')).join(' › ')) + ' · ' + f.n + ' item' + (f.n === 1 ? '' : 's') + (f.subs.length ? ' · ' + esc(f.subs.slice(0, 4).join(', ')) + (f.subs.length > 4 ? ' +' + (f.subs.length - 4) : '') : '') + ' · ' + esc(holderText(f.d)) + '</span></button>').join('') + '</div>' : '') +
         (s && hitItems.length ? '<details class="dq-lines"' + (folders.length ? '' : ' open') + '><summary class="meta" style="cursor:pointer;margin:12px 0 4px">' + hitItems.length + ' matching line' + (hitItems.length === 1 ? '' : 's') + '</summary>' + (loose.concat(hitItems.filter(it => !loose.includes(it)))).slice(0, 60).map(it => { const d = drives.find(x => x.id === it.drive) || {}; return '<button type="button" class="card jrow" data-d="' + esc(d.id) + '" data-it="' + esc(it.id) + '" style="border-top:0;padding:10px 14px"><span class="nm">' + esc(it.title) + ' · ' + esc(whatLabel(it.what)) + '</span><span class="meta" style="grid-column:auto">on <b>' + esc(d.name || '?') + '</b></span><span class="meta">' + esc([d.name || '?'].concat(pathOf(it).split('/')).join(' › ')) + ' · ' + esc(holderText(d)) + (it.size_label ? ' · ' + esc(it.size_label) : '') + '</span></button>'; }).join('') + '</details>' : '') +
@@ -96,6 +96,36 @@
         (s && !list.length && !hitItems.length ? '<div class="empty">Nothing found for "' + esc(q.trim()) + '".</div>' : '');
       // a search shows drives as coloured badges (1 Dec 2026, Ravi): green = in the office, blue = with someone, amber = being handed
       // over, red = not in use (full / faulty), grey = delivered or retired; folders and lines stay as rows
+      // Backup by client (5 Dec 2026, Ravi: "A filter to see client's name whose data is not fully backed up … with client's main name and
+      // not his sub folders. Sub folders which are not backed up can be seen after opening his main folder"): one row per client
+      // (clientOf), counting every raw line and backup copy that needs another copy (needsCopy, same rule as the folder badges);
+      // opening a client lists his main folder on each drive with its badge, and a tap opens that folder in the drive.
+      function clientBackup() {
+        const live = drives.filter(d => d.status !== 'retired').map(d => d.id), by = new Map();
+        items.forEach(it => { if (!live.includes(it.drive)) return; const n = clientOf(it) || 'Not in a folder'; if (!by.has(n)) by.set(n, []); by.get(n).push(it); });
+        const rows = [];
+        by.forEach((list, name) => { const need = list.filter(needsCopy); if (!need.length) return; const safe = need.filter(it => copiesOf(it).length).length;
+          rows.push({ name, list, need: need.length, safe, st: safe === need.length ? 'full' : safe ? 'part' : 'none' }); });
+        const cnt = k => rows.filter(r => k === 'all' || (k === 'notfull' ? r.st !== 'full' : r.st === k)).length;
+        const F = [['notfull', 'Not fully backed up'], ['part', 'Partly'], ['none', 'Not backed up'], ['full', 'Fully backed up'], ['all', 'All']];
+        const bq = bkQ.trim().toLowerCase();
+        const show = rows.filter(r => (bkF === 'all' || (bkF === 'notfull' ? r.st !== 'full' : r.st === bkF)) && (!bq || r.name.toLowerCase().includes(bq)))
+          .sort((a, b) => ({ none: 0, part: 1, full: 2 })[a.st] - ({ none: 0, part: 1, full: 2 })[b.st] || (a.safe / a.need) - (b.safe / b.need) || nat(a.name, b.name));
+        const pill = r => r.st === 'full' ? '<span class="pill ok">✓ Fully backed up</span>' : r.st === 'part' ? '<span class="pill wait">⚠ Partly · ' + r.safe + ' of ' + r.need + '</span>' : '<span class="pill no">✗ Not backed up</span>';
+        const mainOf = (it, name) => { const segs = pathOf(it).split('/'), n = name.toLowerCase(); const i = segs.findIndex(g => g.toLowerCase().includes(n) || (g.length > 2 && n.includes(g.toLowerCase()))); return segs.slice(0, (i < 0 ? 0 : i) + 1).join('/'); };
+        const inner = r => { const f = new Map(); r.list.forEach(it => { const k = it.drive + '|' + mainOf(it, r.name); if (!f.has(k)) f.set(k, []); f.get(k).push(it); });
+          return [...f.entries()].map(([k, list]) => { const [dr, path] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)], d = drives.find(x => x.id === dr) || {};
+            return { d, path, list, html: '<button type="button" class="rep bkf" data-fd="' + esc(dr) + '" data-fp="' + esc(path) + '" style="display:flex;width:100%;text-align:left;justify-content:space-between;gap:8px;align-items:center;border:0;border-top:1px solid var(--line,#eee);background:none;font:inherit;color:inherit;cursor:pointer;padding:9px 2px">' +
+              '<span>📁 <b>' + esc(path.split('/').pop()) + '</b><br><span class="meta" style="display:inline">💽 ' + esc([d.name || '?'].concat(path.split('/')).join(' › ')) + ' · ' + list.length + ' item' + (list.length === 1 ? '' : 's') + ' · ' + esc(holderText(d)) + '</span></span>' +
+              '<span style="flex:0 0 auto;display:flex;align-items:center;gap:4px"><span style="display:inline-flex;flex-direction:column;align-items:flex-end">' + backupBadge(list) + '</span> ›</span></button>' }; })
+            .sort((a, b) => nat(a.d.name || '', b.d.name || '') || nat(a.path, b.path)).map(x => x.html).join(''); };
+        return '<div class="chips" id="bk-f" style="margin:2px 0 6px">' + F.map(([k, l]) => '<button type="button" class="chip-b' + (bkF === k ? ' on' : '') + '" data-bkf="' + k + '">' + esc(l) + ' (' + cnt(k) + ')</button>').join('') + '</div>' +
+          '<input class="in" type="search" id="bk-q" placeholder="Find a client" value="' + esc(bkQ) + '" style="width:100%;margin:0 0 8px" data-nosuggest>' +
+          (show.length ? '<div id="bk-list">' + show.map(r => '<details class="card bkc" data-bkc="' + esc(r.name) + '" style="padding:0 14px;margin-bottom:8px"><summary style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:11px 0;cursor:pointer;list-style:none">' +
+            '<span><b>' + esc(r.name) + '</b><br><span class="meta" style="display:inline">' + r.need + ' item' + (r.need === 1 ? '' : 's') + ' to keep twice · ' + (r.need - r.safe ? (r.need - r.safe) + ' without a second copy' : 'all have a second copy') + '</span></span>' + pill(r) + '</summary>' +
+            '<div class="bkc-in" style="padding-bottom:8px">' + inner(r) + '</div></details>').join('') + '</div>'
+            : '<div class="empty">' + (rows.length ? 'No client here.' : 'Nothing on the drives needs a backup yet.') + '</div>');
+      }
       function driveBadge(d) {
         const pm = pendingOf(d), k = pm ? 'wait' : d.status === 'delivered' || d.status === 'retired' ? 'grey' : d.status !== 'in_use' ? 'no' : d.holder ? 'out' : 'ok';
         const where = pm ? '→ ' + nameOf(pm.to_person) : d.status !== 'in_use' ? STATUS[d.status] : d.holder ? nameOf(d.holder) : 'Office';
@@ -108,6 +138,8 @@
             '<span class="meta">' + esc([[d.size_label, d.kind].filter(Boolean).join(' '), d.model, d.free_label ? d.free_label + ' free' : '', d.cleaned_on ? 'cleaned ' + W.dayShort(d.cleaned_on) : '', n ? n + ' item' + (n > 1 ? 's' : '') : 'nothing listed yet', d.client_name && d.client_name !== d.name ? d.client_name : ''].filter(Boolean).join(' · ')) + '</span></button>';
       }
       el.querySelectorAll('[data-dv]').forEach(b => b.addEventListener('click', () => { view = b.dataset.dv; render(); }));
+      el.querySelectorAll('[data-bkf]').forEach(b => b.addEventListener('click', () => { bkF = b.dataset.bkf; render(); }));
+      const bkq = el.querySelector('#bk-q'); if (bkq) bkq.addEventListener('input', () => { bkQ = bkq.value; clearTimeout(render.b); render.b = setTimeout(() => { render(); const x = el.querySelector('#bk-q'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 300); });
       const dq = el.querySelector('#dq'); dq.addEventListener('input', () => { q = dq.value; clearTimeout(render.t); render.t = setTimeout(() => { render(); const x = el.querySelector('#dq'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 300); });
       const add = el.querySelector('#dadd'); if (add) add.addEventListener('click', () => editDrive(null));
       el.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => { if (b.dataset.it) openAt({ drive: b.dataset.d, item: b.dataset.it }); else openDrive(drives.find(d => d.id === b.dataset.d)); }));

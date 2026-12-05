@@ -1072,6 +1072,26 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     await owner.click('#dclose').catch(() => {}); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('M 1').id + '"]');
   }
   T.drive_items.delete(bkF.id);   // leave the rest of the story as it was
+  // Backup by client (5 Dec 2026, Ravi): one row per client, fully / partly / not backed up; open it for his main folder on each drive
+  { const mk = (drive, title, path, what, from) => { const id = crypto.randomUUID(); T.drive_items.set(id, { id, drive, title, what, path, size_label: '10 GB', files: 5, from_item: from || null, added_at: '2026-12-05T00:00:00Z', removed_at: null }); return id; };
+    const m1 = DRV('M 1').id, d2 = DRV('Dibba 2').id, made = [];
+    const zh = mk(m1, 'Zara Kapoor · Haldi', 'Zara Kapoor/Haldi', 'raw'); made.push(zh, mk(d2, 'Zara Kapoor · Haldi', 'Zara Kapoor/Haldi', 'backup', zh), mk(m1, 'Zara Kapoor · Mehndi', 'Zara Kapoor/Mehndi', 'raw'));
+    const yf = mk(m1, 'Yash Full · Wedding', 'Yash Full/Wedding', 'raw'); made.push(yf, mk(d2, 'Yash Full · Wedding', 'Archive/Yash Full/Wedding', 'backup', yf), mk(m1, 'Xavi None · Sangeet', 'Xavi None/Sangeet', 'raw'));
+    await owner.reload(); await owner.waitForSelector('#tab-drives [data-dv="backup"]'); await owner.click('#tab-drives [data-dv="backup"]'); await owner.waitForSelector('#bk-list');
+    const rowTxt = n => owner.textContent('.bkc[data-bkc="' + n + '"] summary').catch(() => '');
+    ok(/Partly · 2 of 3/.test(await rowTxt('Zara Kapoor')) && /Not backed up/.test(await rowTxt('Xavi None')) && !(await owner.$('.bkc[data-bkc="Yash Full"]')) && !(await owner.$('.bkc[data-bkc="Zara Kapoor · Haldi"]')),
+      'Drives → Backup by client: one row per client (not per subfolder); "Not fully backed up" lists Zara (partly, 2 of 3) and Xavi (not backed up), not Yash');
+    await owner.click('[data-bkf="full"]'); await owner.waitForSelector('.bkc[data-bkc="Yash Full"]');
+    ok(/Fully backed up/.test(await rowTxt('Yash Full')) && !(await owner.$('.bkc[data-bkc="Zara Kapoor"]')), '"Fully backed up" lists Yash');
+    await owner.click('[data-bkf="all"]'); await owner.fill('#bk-q', 'zara'); await owner.waitForFunction(() => document.querySelectorAll('.bkc').length === 1);
+    await owner.click('.bkc[data-bkc="Zara Kapoor"] summary');
+    const fz = await owner.$$eval('.bkc[data-bkc="Zara Kapoor"] .bkf', b => b.map(x => x.dataset.fp + '|' + x.textContent));
+    ok(fz.length === 2 && fz.some(t => /^Zara Kapoor\|.*M 1.*Partly backed up · 1 of 2/.test(t)) && fz.some(t => /^Zara Kapoor\|.*Dibba 2.*backed up/.test(t)), 'opening Zara shows his main folder on each drive (M 1: partly, 1 of 2; Dibba 2: backed up), not Haldi / Mehndi');
+    await owner.click('.bkc[data-bkc="Zara Kapoor"] .bkf[data-fd="' + m1 + '"]'); await owner.waitForSelector('.dsub[data-cd="Zara Kapoor/Mehndi"]');
+    ok(/no backup/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Mehndi"]')) && /backed up/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Haldi"]')), '… and a tap opens that folder in M 1, where Mehndi says "no backup"');
+    made.forEach(id => T.drive_items.delete(id)); await owner.fill('#bk-q', '').catch(() => {});
+    await owner.reload(); await owner.waitForSelector('#tab-drives [data-dv="all"]'); await owner.click('#tab-drives [data-dv="all"]');
+  }
   // a big drive (18 Nov 2026, Ravi: "I cannot see all the cards I copied in M6"): Supabase sends 1000 rows per read, so every line must be read in pages
   { const d6 = crypto.randomUUID(); T.drives.set(d6, { id: d6, name: 'M 6', kind: 'SSD', status: 'in_use', owner_type: 'studio', holder: null, size_label: '4 TB' });
     for (let i = 0; i < 1205; i++) { const id = crypto.randomUUID(); T.drive_items.set(id, { id, drive: i < 5 ? d6 : DRV('Dibba 2').id, title: 'Old ' + i, what: 'raw', path: i < 5 ? 'Late/Haldi' : 'Old', size_label: '1 GB', files: 1, added_at: '2026-01-01T00:00:00Z', removed_at: null }); }
