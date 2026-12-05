@@ -526,8 +526,8 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       (from ? '<p class="meta">Made from ' + esc(S.KIND[from.kind]) + ' <button type="button" class="x" data-doc="' + from.id + '">' + esc(from.number) + '</button></p>' : '') +
       (made.length ? '<p class="meta">Made into ' + made.map(m => esc(S.KIND[m.kind]) + ' <button type="button" class="x" data-doc="' + m.id + '">' + esc(m.number) + '</button>').join(', ') + '</p>' : '') +
       (d.status === 'cancelled' ? '<p class="warnbox">Cancelled: ' + esc(d.cancel_why) + '</p>' : '') +
-      '<div class="acts">' + (d.status !== 'cancelled' ? '<button type="button" class="pillbtn" id="dv-wa">Share on WhatsApp</button>' : '') +
-      (d.kind !== 'purchase' ? '<button type="button" class="pillbtn light" id="dv-print">Print / PDF</button><button type="button" class="pillbtn light" id="dv-copy">Copy link</button>' : '') +
+      '<div class="acts">' + (d.status !== 'cancelled' ? '<button type="button" class="pillbtn" id="dv-wa">Share on WhatsApp</button><button type="button" class="pillbtn light" id="dv-team" title="Send the same message to anyone (your team checks it and forwards it to the client)">Share with team</button>' : '') +
+      (d.kind !== 'purchase' ? '<button type="button" class="pillbtn light" id="dv-pdf">⬇ Download PDF</button><button type="button" class="pillbtn light" id="dv-print">Print</button><button type="button" class="pillbtn light" id="dv-copy">Copy link</button>' : '') +
       (d.status === 'open' || (d.status !== 'cancelled' && !q) ? '<button type="button" class="pillbtn light" id="dv-edit">Edit</button>' : '') +
       (q && d.status === 'open' && !d.booked_at ? '<button type="button" class="pillbtn rose" id="dv-book">✓ Booked: put on the board</button>' : '') +
       (q && d.status === 'open' ? '<button type="button" class="pillbtn' + (d.booked_at ? ' rose' : ' light') + '" id="dv-bill">Make bill</button><button type="button" class="pillbtn light" id="dv-gst">Make GST invoice</button>' : '') +
@@ -540,11 +540,22 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       '<div class="preview">' + S.docHtml(d, p, Object.assign({}, settings, { gstin: settings.gstin }), banks.filter(b => b.on_bills && b.active && b.kind === 'bank')) + '</div>', true);
     wire(bg); S.fillQr(bg);
     const on = (id, f) => { const b = bg.querySelector('#' + id); if (b) b.addEventListener('click', f); };
-    on('dv-wa', () => {
-      const msg = 'Hi ' + p.name + ',\n\n' + (q ? 'Here is your quotation' : 'Here is your bill') + ' ' + d.number + ' of ' + inr(d.total) + ' from ' + (settings.name || "Muto's Films") + (isBill(d) && d.paid > 0 ? ' (received ' + inr(d.paid) + ', balance ' + inr(bal(d)) + ')' : '') + ':\n' + shareUrl(d) + '\n\nThank you,\n' + (settings.name || "Muto's Films");
-      window.open('https://wa.me/' + phone10(p.phone) + '?text=' + encodeURIComponent(msg), '_blank');
+    // the client's message; "Share with team" sends the SAME words to any chat (5 Dec 2026, Ravi: "so the same msg can be forwarded to team to check and forward ahead")
+    const clientMsg = () => 'Hi ' + p.name + ',\n\n' + (q ? 'Here is your quotation' : 'Here is your bill') + ' ' + d.number + ' of ' + inr(d.total) + ' from ' + (settings.name || "Muto's Films") + (isBill(d) && d.paid > 0 ? ' (received ' + inr(d.paid) + ', balance ' + inr(bal(d)) + ')' : '') + ':\n' + shareUrl(d) + '\n\nThank you,\n' + (settings.name || "Muto's Films");
+    on('dv-wa', () => window.open('https://wa.me/' + phone10(p.phone) + '?text=' + encodeURIComponent(clientMsg()), '_blank'));
+    on('dv-team', async () => {
+      const msg = clientMsg();
+      if (matchMedia('(hover: none) and (pointer: coarse)').matches && navigator.share) { try { await navigator.share({ text: msg }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+      window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
     });
-    on('dv-print', () => window.open('/bill.html?t=' + d.token + '&print=1', '_blank'));
+    on('dv-print', () => { if (matchMedia('(hover: none) and (pointer: coarse)').matches || !S.printsClean()) bg.querySelector('#dv-pdf').click(); else window.open('/bill.html?t=' + d.token + '&print=1', '_blank'); });
+    on('dv-pdf', async () => {
+      const b = bg.querySelector('#dv-pdf'), t = b.textContent; b.disabled = true; b.textContent = 'Making the PDF…';
+      try { const r = await S.downloadPdf(bg.querySelector('.preview .mdoc'), (q ? 'Quotation ' : d.kind === 'gst_invoice' ? 'Tax invoice ' : 'Bill ') + d.number + ' - ' + (p.name || ''));
+        if (r !== 'cancelled') toast(r === 'shared' ? 'PDF ready' : 'PDF downloaded'); }
+      catch (e) { toast('Could not make the PDF: ' + (e.message || e) + '. Use Print instead.', true); }
+      b.disabled = false; b.textContent = t;
+    });
     on('dv-copy', async () => { try { await navigator.clipboard.writeText(shareUrl(d)); toast('Link copied'); } catch (e) { toast(shareUrl(d)); } });
     on('dv-edit', () => { close(bg); editDoc(d.kind, d); });
     on('dv-bill', () => { close(bg); editDoc('invoice', null, { from: d }); });

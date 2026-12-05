@@ -23,7 +23,7 @@ body { margin: 0; background: #f6f1e7; font-family: "Open Sans", system-ui, sans
 <script src="/sales-core.js"></script>
 </head>
 <body>
-<div class="bar noprint" id="bar" hidden><button type="button" class="light" id="share">Share</button><button type="button" id="print">Download / Print</button></div>
+<div class="bar noprint" id="bar" hidden><button type="button" class="light" id="share">Share</button><button type="button" class="light" id="print">Print</button><button type="button" id="pdf">⬇ Download PDF</button></div>
 <div id="doc"><p class="msg">Loading…</p></div>
 <script>
 (async function () {
@@ -37,10 +37,20 @@ body { margin: 0; background: #f6f1e7; font-family: "Open Sans", system-ui, sans
   document.title = (d.kind === 'quotation' ? 'Quotation' : 'Bill') + ' ' + d.number + ' · ' + (d.company && d.company.name || "Muto's Films");
   $('doc').innerHTML = S.docHtml(d, d.party, d.company, d.banks); S.fillQr($('doc'));
   $('bar').hidden = false;
-  const printNow = async () => { try { await document.fonts.ready; } catch (e) {} await new Promise(r => setTimeout(r, 150)); S.paper(true); window.print(); };
+  // Safari's print (iPhone and Mac) adds its own margins and address / date / page lines and leaves half-empty pages, so on a phone
+  // Print makes the same clean PDF as Download PDF (its share sheet still has Print)
+  const touch = matchMedia('(hover: none) and (pointer: coarse)').matches || !S.printsClean();
+  const printNow = async () => { if (touch) { $('pdf').click(); return; }
+    try { await document.fonts.ready; } catch (e) {} await new Promise(r => setTimeout(r, 150)); S.paper(true); window.print(); };
   $('print').addEventListener('click', printNow);
+  $('pdf').addEventListener('click', async () => {
+    const b = $('pdf'), t = b.textContent; b.disabled = true; b.textContent = 'Making the PDF…';
+    try { await S.downloadPdf(document.querySelector('#doc .mdoc'), (d.kind === 'quotation' ? 'Quotation ' : d.kind === 'gst_invoice' ? 'Tax invoice ' : 'Bill ') + d.number + ' - ' + ((d.party && d.party.name) || '')); }
+    catch (e) { alert('Could not make the PDF. Please use Print and choose "Save as PDF".'); }
+    b.disabled = false; b.textContent = t;
+  });
   $('share').addEventListener('click', async () => { try { if (navigator.share) await navigator.share({ title: document.title, url: location.href }); else { await navigator.clipboard.writeText(location.href); $('share').textContent = 'Link copied'; } } catch (e) {} });
-  if (qs.get('print')) setTimeout(printNow, 1200);
+  if (qs.get('print') && !touch) setTimeout(printNow, 1200);   // a phone needs a tap to share a file
 })();
 </script>
 </body>

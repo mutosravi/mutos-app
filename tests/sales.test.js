@@ -160,7 +160,7 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   await new Promise(r => server.listen(8849, r));
   const B = 'http://localhost:8849', b = await chromium.launch(), errs = [];
   async function as(email, vp) {
-    const ctx = await b.newContext({ viewport: vp || { width: 1280, height: 900 } });
+    const ctx = await b.newContext({ viewport: vp || { width: 1280, height: 900 }, acceptDownloads: true });
     await ctx.route(/fonts\.googleapis|fonts\.gstatic|cdn\.jsdelivr/, r => r.abort());
     await ctx.exposeBinding('__mockCall', (src, d) => handle(email, d));
     await ctx.addInitScript(fs.readFileSync('tests/mock-supabase.js', 'utf8'));
@@ -263,6 +263,7 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   ok(/MF\/SL\/26-27\/157/.test(ft) && /Received/.test(ft) && /₹1,27,000/.test(ft) && /HDFC0001234/.test(ft), 'the family opens the bill link: number, received, balance ₹1,27,000 and the bank to pay');
   ok(!/GSTIN/.test(ft), 'a plain bill shows no GSTIN');
   ok(await fam.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the bill fits a phone screen');
+  ok(await fam.evaluate(() => { const r = x => parseFloat(getComputedStyle(document.querySelector(x)).borderTopLeftRadius); return r('.mdoc .p1 .pg') > 40 && r('.mdoc .p2 .pg') <= 6; }), 'on a phone too, only page 1 has the arched top; page 2 keeps its straight frame');
   await shot(fam, 'sales-bill-phone.png');
   { // printing (5 Dec 2026, Ravi: no browser footer, every page complete): each page is a whole A4 leaf, nothing cut, even from a phone
     const pp = await fam.evaluate(() => { window.MutosSales.paper(true); const H = 297 * 96 / 25.4, W = 210 * 96 / 25.4;
@@ -271,6 +272,11 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
     ok(pp.length === 2 && pp.every(x => Math.abs(x.h - 297 * 96 / 25.4) < 3 && x.fits) && pp[0].tr && /size: a4; margin: 0(px)?;/i.test(css),
       'print: two full A4 pages (page margin 0, so no URL / date / page number lines), each with its whole frame, the A4 table layout even on a phone');
     await fam.evaluate(() => window.MutosSales.paper(false)); }
+  { // Download PDF (5 Dec 2026, Ravi): a real .pdf with the same two A4 pages
+    const [dl] = await Promise.all([fam.waitForEvent('download', { timeout: 30000 }), fam.click('#pdf')]);
+    const fp = await dl.path(); if (process.env.KEEP_PDF) fs.copyFileSync(fp, process.env.KEEP_PDF); const buf = fs.readFileSync(fp), pages = (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+    ok(/^Bill MF-SL-26-27-157 - .+\.pdf$/.test(dl.suggestedFilename()) && buf.slice(0, 5).toString() === '%PDF-' && pages === 2 && buf.length > 30000,
+      '"Download PDF" saves "Bill <number> - <party>.pdf" with the two A4 pages (' + pages + ' pages, ' + Math.round(buf.length / 1024) + ' KB)'); }
   await fam.goto(B + '/bill.html?t=nope'); await fam.waitForSelector('.msg');
   ok(/not valid/.test(await fam.textContent('.msg')), 'a wrong link shows nothing');
 
@@ -354,6 +360,13 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   ok(vq.lines[1].type === 'full' && vq.lines[0].slot === 'Morning' && vq.lines[2].tbc === true, 'saved with slot, full / short and "date not fixed yet"');
   await o.waitForSelector('#dv-book');
   ok(await o.$('#dv-lost') && /Make bill/.test(await o.textContent('#dv-bill')), 'an open quotation: "✓ Booked: put on the board", "Make bill", "Lost…"');
+  { // Share with team (5 Dec 2026, Ravi): the same message as the client's, to any chat; Download PDF and Print are there too
+    await o.evaluate(() => { window.__opened = []; window.open = u => { window.__opened.push(u); return null; }; });
+    await o.click('#dv-wa'); await o.click('#dv-team');
+    const [toC, toT] = await o.evaluate(() => window.__opened);
+    const m = u => decodeURIComponent(u.split('?text=')[1] || '');
+    ok(/^https:\/\/wa\.me\/\d+\?text=/.test(toC) && /^https:\/\/wa\.me\/\?text=/.test(toT) && m(toC) === m(toT) && /quotation/i.test(m(toT)) && await o.$('#dv-pdf') && await o.$('#dv-print'),
+      '"Share with team" opens WhatsApp with the SAME message as the client\'s, with no number (pick any chat); "Download PDF" and "Print" are there'); }
   await o.click('#dv-book'); await o.waitForSelector('#bk-client');
   ok(await o.inputValue('#bk-client') === 'Verma' && /New client on the board/.test(await o.textContent('#bk-match')) && /date to confirm/.test(await o.textContent('.sheet')), 'Book: client "Verma" (from Mrs Verma), new on the board; the Sangeet shows "date to confirm"');
   await o.fill('#bk-client', 'Sharma'); await o.dispatchEvent('#bk-client', 'input');

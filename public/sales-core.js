@@ -116,7 +116,7 @@
     '.mdoc .upi{display:flex;gap:14px;align-items:center}.mdoc .upiqr{width:92px;height:92px;flex:none;background:#fff;padding:4px;border:1px solid var(--gd);border-radius:4px}.mdoc .upiqr img,.mdoc .upiqr svg{width:100%;height:100%;display:block}' +
     '.mdoc .bye{text-align:center;display:flex;flex-direction:column;gap:4px;margin-top:auto}.mdoc .bye .sf{font-style:italic;font-size:16px;color:var(--mu)}' +
     '.mdoc .co{border-top:1px solid var(--ln);padding-top:12px;font-size:10px;line-height:1.7;color:#6E5F57}.mdoc .co b{font-family:"EB Garamond",serif;font-size:15px;font-weight:600;color:var(--ink);display:block}' +
-    '@media screen and (max-width:640px){.mdoc:not(.paper) .leaf{padding:8px}.mdoc:not(.paper) .pg{border-radius:90px 90px 6px 6px;padding:32px 14px 18px;gap:16px}.mdoc:not(.paper) .p2 .pg{padding:22px 14px 18px}' +
+    '@media screen and (max-width:640px){.mdoc:not(.paper) .leaf{padding:8px}.mdoc:not(.paper) .pg{border-radius:90px 90px 6px 6px;padding:32px 14px 18px;gap:16px}.mdoc:not(.paper) .p2 .pg{border-radius:6px;padding:22px 14px 18px}' +
     '.mdoc:not(.paper) .tr{grid-template-columns:18px minmax(0,1fr) auto;row-gap:2px}.mdoc:not(.paper) .tr.th{display:none}.mdoc:not(.paper) .tr .hide{display:none}.mdoc:not(.paper) .tr .mob{display:block;font-size:10.5px;color:#6E5F57;grid-column:2/4}' +
     '.mdoc:not(.paper) .two{flex-direction:column;gap:16px}.mdoc:not(.paper) .two>*{width:100%}.mdoc:not(.paper) .terms{columns:1}.mdoc:not(.paper) .pay{grid-template-columns:1fr}.mdoc:not(.paper) .p2h{flex-direction:column;align-items:flex-start}.mdoc:not(.paper) .p2h div{text-align:left}}' +
     // Paper (5 Dec 2026, Ravi: "quotation pdf looks unprofessional with this footer. Complete every page with the design"):
@@ -131,8 +131,8 @@
     '.mdoc .p2{break-before:page}.mdoc .two,.mdoc .pay,.mdoc .co{break-inside:avoid}}';
 
   // Lay the document out as A4 pages before printing; a page taller than A4 is scaled (down to 60 %) so its frame stays whole.
-  function paper(on) {
-    document.querySelectorAll('.mdoc').forEach(m => {
+  function paper(on, only) {
+    (only ? [only] : [...document.querySelectorAll('.mdoc')]).forEach(m => {
       const leaves = [...m.querySelectorAll('.leaf')];
       if (!on) { m.classList.remove('paper'); leaves.forEach(l => { l.style.removeProperty('--z'); l.classList.remove('grow', 'measure'); }); return; }
       m.classList.add('paper');
@@ -149,6 +149,56 @@
         l.style.setProperty('--z', String(z));
       });
     });
+  }
+  // Download PDF (5 Dec 2026, Ravi: "add download button for quotation"): the same A4 pages as Print, saved as a real .pdf file.
+  // A copy of the document is laid out off screen as paper (paper(), below), each page drawn to an image (html2canvas) and put
+  // on its own A4 page (jsPDF); both libraries are in /vendor and load only when someone downloads. On a phone the file goes to
+  // the share sheet (Save to Files, WhatsApp…) when the phone can share files, otherwise it downloads.
+  const loadJs = src => new Promise((ok, no) => { if (document.querySelector('script[data-src="' + src + '"]')) { const t = setInterval(() => { if (loadJs.done[src]) { clearInterval(t); ok(); } }, 50); return; }
+    const x = document.createElement('script'); x.src = src; x.dataset.src = src; x.onload = () => { loadJs.done[src] = 1; ok(); }; x.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(x); });
+  loadJs.done = {};
+  async function pdfBlob(src) {
+    await Promise.all([window.html2canvas ? 0 : loadJs('/vendor/html2canvas-1.4.1.min.js'), window.jspdf ? 0 : loadJs('/vendor/jspdf-2.5.1.umd.min.js')]);
+    try { await document.fonts.ready; } catch (e) {}
+    const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-12000px;top:0;width:210mm;background:#F4ECE2;z-index:-1';
+    const copy = src.cloneNode(true); box.appendChild(copy); document.body.appendChild(box);
+    try {
+      paper(true, copy);
+      const leaves = [...copy.querySelectorAll('.leaf')];
+      leaves.forEach(l => { const z = +l.style.getPropertyValue('--z') || 1; l.style.zoom = '1'; l.dataset.z = z; });   // drawn unzoomed (html2canvas does not do zoom), A4-shaped, then fitted onto A4
+      const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
+      for (const [i, l] of leaves.entries()) {
+        const cv = await window.html2canvas(l, { scale: Math.min(3, 2 / (+l.dataset.z || 1)), backgroundColor: '#F4ECE2', useCORS: true, logging: false });
+        if (i) pdf.addPage('a4');
+        pdf.addImage(cv.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297);
+      }
+      return pdf.output('blob');
+    } finally { box.remove(); }
+  }
+  // only Chrome / Edge / Firefox print our A4 pages as they are (no margins, no address lines); Safari (Mac and iPhone) adds its own,
+  // so there Print makes the PDF instead
+  const printsClean = () => !!window.chrome || /firefox/i.test(navigator.userAgent || '');
+  async function downloadPdf(src, name) {
+    const blob = await pdfBlob(src), file = name.replace(/[\\/:*?"<>|]+/g, '-') + '.pdf';
+    const f = new File([blob], file, { type: 'application/pdf' });
+    if (matchMedia('(hover: none) and (pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [f] })) {
+      try { await navigator.share({ files: [f], title: name }); return 'shared'; }
+      catch (e) {
+        if (e && e.name === 'AbortError') return 'cancelled';
+        // making the PDF took a few seconds, so the phone no longer counts it as a tap: one more tap opens the share sheet
+        return await new Promise(done => {
+          const ov = document.createElement('div'); ov.className = 'noprint'; ov.id = 'pdf-ready';
+          ov.style.cssText = 'position:fixed;inset:0;z-index:3000;background:rgba(30,20,24,.45);display:flex;align-items:flex-end;justify-content:center;padding:16px';
+          ov.innerHTML = '<div style="background:#fff;border-radius:18px;padding:18px;width:100%;max-width:420px;font:15px/1.4 system-ui,sans-serif;color:#2a1e22;text-align:center"><b style="display:block;font-size:17px;margin-bottom:4px">PDF ready</b>' + esc(file) +
+            '<div style="display:flex;gap:8px;margin-top:14px"><button type="button" data-x style="flex:1;border:1px solid #ddd;background:#fff;border-radius:999px;padding:12px;font:inherit">Close</button><button type="button" data-go style="flex:2;border:0;background:#2a1e22;color:#fff;border-radius:999px;padding:12px;font:inherit;font-weight:600">Save / Share PDF</button></div></div>';
+          document.body.appendChild(ov);
+          ov.querySelector('[data-x]').onclick = () => { ov.remove(); done('cancelled'); };
+          ov.querySelector('[data-go]').onclick = async () => { try { await navigator.share({ files: [f], title: name }); ov.remove(); done('shared'); } catch (e2) { if (e2 && e2.name === 'AbortError') return; ov.remove(); location.href = URL.createObjectURL(blob); done('saved'); } };
+        });
+      }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return 'saved';
   }
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('beforeprint', () => paper(true));
@@ -231,8 +281,8 @@
       '<div class="p2h"><img src="' + LOGO + '" alt="Muto\'s Studio"><div>' + (TITLE2[d.kind].charAt(0) + TITLE2[d.kind].slice(1).toLowerCase()) + ' <b>' + esc(d.number) + '</b> · ' + esc(party.name || '') + (party.phone ? ' · ' + esc(party.phone) : '') + '</div></div>' +
       (tl.length ? '<div><div class="h" style="font-size:20px;margin-bottom:8px">Terms &amp; Conditions</div><div class="terms">' + tl.map(t => '<div>' + esc(t.replace(/^(\d+)\s*[-.)]\s*/, '$1. ')) + '</div>').join('') + '</div></div>' : '') +
       (!pur && (bk.length || upi) ? '<div class="pay">' + (bk.length ? '<div><div class="h">Bank Details</div>' + bk.map(b => '<div class="bk">' + (b.bank ? '<span>Bank</span><span>' + esc(b.bank) + '</span>' : '') + (b.acc_no ? '<span>Account No.</span><span>' + esc(b.acc_no) + '</span>' : '') +
-          (b.ifsc ? '<span>IFSC</span><span>' + esc(b.ifsc) + '</span>' : '') + '</div>').join('<div style="height:8px"></div>') + '</div>' : '<div></div>') +
-        (upi ? '<div class="upi"><div class="upiqr" data-upi="' + esc('upi://pay?pa=' + upi + '&pn=' + (co.name || 'Mutos') + '&cu=INR') + '"></div><div><div class="h">Scan to pay</div><div>UPI ID <b>' + esc(upi) + '</b></div><div class="mu" style="font-size:10px">PhonePe · Google Pay · Paytm · any UPI app</div></div></div>' : '<div></div>') + '</div>' : '') +
+          (b.ifsc ? '<span>IFSC</span><span>' + esc(b.ifsc) + '</span>' : '') + '</div>').join('<div style="height:8px"></div>') + '</div>' : '<span></span>') +
+        (upi ? '<div class="upi"><div class="upiqr" data-upi="' + esc('upi://pay?pa=' + upi + '&pn=' + (co.name || 'Mutos') + '&cu=INR') + '"></div><div><div class="h">Scan to pay</div><div>UPI ID <b>' + esc(upi) + '</b></div><div class="mu" style="font-size:10px">PhonePe · Google Pay · Paytm · any UPI app</div></div></div>' : '<span></span>') + '</div>' : '') +
       (pur ? '' : '<div class="bye"><div class="sf">Thank you for trusting us with your story.</div>' + (ig ? '<div style="font-size:10.5px;color:#6E5F57">Follow our work on Instagram <b class="rose">' + esc(ig) + '</b></div>' : '') + '</div>') +
       '<div class="co"><b>' + esc(co.name || "Muto's Films") + '</b>' + (co.address ? '<div>' + esc(co.address) + '</div>' : '') +
         '<div>' + [co.phone, co.email, co.website, ig].filter(Boolean).map(esc).join(' · ') + '</div>' +
@@ -240,5 +290,5 @@
       '</div></div>';
     return '<div class="mdoc">' + page1 + page2 + '</div>';
   }
-  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, mergeDeliverables, payPlan, fillQr, words, day, CSS, docHtml, paper };
+  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, mergeDeliverables, payPlan, fillQr, words, day, CSS, docHtml, paper, pdfBlob, downloadPdf, printsClean };
 })();
