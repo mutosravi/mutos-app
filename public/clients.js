@@ -152,7 +152,7 @@
     const tabs = '<div class="sb-btn-row" id="cl-tabs" style="padding:0 8px 6px"><button type="button" class="sb-btn-sm' + (past ? ' secondary' : '') + '" data-cltab="coming">Coming up</button><button type="button" class="sb-btn-sm' + (past ? '' : ' secondary') + '" data-cltab="past">Past</button>' +
       '<input class="sb-field" id="cl-q" placeholder="' + (past ? 'Search a past client' : 'Search a client') + '" style="flex:1 1 160px;min-width:0">' + sortSel('cl-sort', sortMode) + '</div>';
     const pastRow = w => '<div class="sb-manage-row cl-past cl-row" data-q="' + esc((w.title + ' ' + w.events.map(e => e.name).join(' ')).toLowerCase()) + '" style="display:block;padding:10px 8px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:14px">' + esc(w.title) + '</b>' + occTag(w) + '<br><span class="sb-manage-sub">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '')) + '</span></div>' + moneyPill(w.key) + '</div>' +
-      '<div class="sb-btn-row" style="margin-top:8px"><button type="button" class="sb-btn-sm" data-data="' + esc(w.key) + '">Data copied</button>' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-ren="' + esc(w.key) + '">Rename</button><button type="button" class="sb-btn-sm secondary" data-hist="' + esc(w.key) + '">History</button><button type="button" class="sb-btn-sm secondary" data-book="' + esc(w.key) + '">' + (bookings.some(b => b.wedding_key === w.key) ? 'Package & payments' : 'Add package') + '</button><button type="button" class="sb-btn-sm secondary" data-after="' + esc(w.key) + '">After shoot' + (claims.some(x => x.wedding_key === w.key && x.status === 'pending') ? ' · ₹ to check' : '') + '</button>') +
+      '<div class="sb-btn-row" style="margin-top:8px"><button type="button" class="sb-btn-sm" data-full="' + esc(w.key) + '">All details</button><button type="button" class="sb-btn-sm secondary" data-data="' + esc(w.key) + '">Data copied</button>' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-ren="' + esc(w.key) + '">Rename</button><button type="button" class="sb-btn-sm secondary" data-hist="' + esc(w.key) + '">History</button><button type="button" class="sb-btn-sm secondary" data-book="' + esc(w.key) + '">' + (bookings.some(b => b.wedding_key === w.key) ? 'Package & payments' : 'Add package') + '</button><button type="button" class="sb-btn-sm secondary" data-after="' + esc(w.key) + '">After shoot' + (claims.some(x => x.wedding_key === w.key && x.status === 'pending') ? ' · ₹ to check' : '') + '</button>') +
       // past clients get Gmails too (24 Nov 2026, Ravi: "No option to add gmail for past clients?"): the family signs in for their photos & films and payments
       (() => { const l = links.find(x => x.wedding_key === w.key); return l ? '<button type="button" class="sb-btn-sm secondary" data-mails="' + esc(w.key) + '">Gmails (' + ((l.emails || []).length) + ')</button>' : '<button type="button" class="sb-btn-sm secondary" data-make="' + esc(w.key) + '">Add client Gmail</button>'; })() + '</div>' +
       (() => { const l = links.find(x => x.wedding_key === w.key); return l && (l.emails || []).length ? '<div class="sb-manage-sub" style="margin-top:4px">Signs in with: ' + esc(l.emails.join(', ')) + '</div>' : ''; })() + '</div>';
@@ -161,7 +161,7 @@
       return '<div class="sb-manage-row cl-row" data-q="' + esc((w.title + ' ' + w.events.map(e => e.name).join(' ')).toLowerCase()) + '" style="display:block;padding:10px 8px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:14px">' + esc(w.title) + '</b>' + occTag(w) + '<br><span class="sb-manage-sub">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '') + (w.phone ? ' · ' + w.phone : '')) + '</span>' +
         (sx.length ? '<div class="cl-stray" style="margin-top:6px;background:#f2dfa7;color:#5c4410;border-radius:10px;padding:6px 8px;font-size:12.5px;line-height:1.4">Same phone, but not under this client (the family will not see them): <b>' + esc(sx.map(e => e.name + ' (' + dayName(e.date) + ')').join(', ')) + '</b>' +
           (w.key.startsWith('w:') && !sup() ? ' <button type="button" class="sb-btn-sm" data-join="' + esc(w.key) + '" style="margin-left:4px">Join them</button>' : '') + '</div>' : '') + '</div>' +
-        '<span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span class="pill ' + s.cls + '" style="font-size:11px;white-space:nowrap">' + esc(s.label) + '</span>' + moneyPill(w.key) + '</span></div><div class="sb-btn-row" style="margin-top:8px"><button type="button" class="sb-btn-sm secondary" data-data="' + esc(w.key) + '">Data</button>' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-ren="' + esc(w.key) + '">Rename</button><button type="button" class="sb-btn-sm secondary" data-hist="' + esc(w.key) + '">History</button>') + '<button type="button" class="sb-btn-sm secondary" data-book="' + esc(w.key) + '">' + (bookings.some(b => b.wedding_key === w.key) ? 'Package & payments' : 'Add package') + '</button><button type="button" class="sb-btn-sm secondary" data-after="' + esc(w.key) + '">After shoot' + (claims.some(x => x.wedding_key === w.key && x.status === 'pending') ? ' · ₹ to check' : '') + '</button>' +
+        '<span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span class="pill ' + s.cls + '" style="font-size:11px;white-space:nowrap">' + esc(s.label) + '</span>' + moneyPill(w.key) + '</span></div><div class="sb-btn-row" style="margin-top:8px"><button type="button" class="sb-btn-sm secondary" data-full="' + esc(w.key) + '">All details</button><button type="button" class="sb-btn-sm secondary" data-data="' + esc(w.key) + '">Data</button>' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-ren="' + esc(w.key) + '">Rename</button><button type="button" class="sb-btn-sm secondary" data-hist="' + esc(w.key) + '">History</button>') + '<button type="button" class="sb-btn-sm secondary" data-book="' + esc(w.key) + '">' + (bookings.some(b => b.wedding_key === w.key) ? 'Package & payments' : 'Add package') + '</button><button type="button" class="sb-btn-sm secondary" data-after="' + esc(w.key) + '">After shoot' + (claims.some(x => x.wedding_key === w.key && x.status === 'pending') ? ' · ₹ to check' : '') + '</button>' +
         (s.l ? (s.l.emails && s.l.emails.length ? '<a class="sb-btn-sm wa" data-wa="' + esc(w.key) + '" href="#">WhatsApp</a>' : '') + '<button type="button" class="sb-btn-sm secondary" data-mails="' + esc(w.key) + '">Gmails (' + ((s.l.emails || []).length) + ')</button><a class="sb-btn-sm secondary" href="' + esc(previewOf(s.l)) + '" target="_blank" rel="noopener">Open &amp; edit</a>' + (s.it && s.it.updated_at ? '<button type="button" class="sb-btn-sm" data-see="' + esc(w.key) + '">See answers</button>' : '')
           : '<button type="button" class="sb-btn-sm" data-make="' + esc(w.key) + '">Add client Gmail</button>') + '</div>' +
         (s.l && !(s.l.emails || []).length ? '<div class="sb-manage-sub" style="color:#7a2d1e;margin-top:4px">No Gmail yet: the family cannot sign in. Tap Gmails.</div>' : s.l ? '<div class="sb-manage-sub" style="margin-top:4px">Signs in with: ' + esc(s.l.emails.join(', ')) + '</div>' : '') + '</div>';
@@ -193,6 +193,7 @@
       a.href = 'https://wa.me/' + (digits(w.phone) || '') + '?text=' + encodeURIComponent(msg); a.target = '_blank'; a.rel = 'noopener';
     });
     modal.querySelectorAll('[data-see]').forEach(b => b.addEventListener('click', () => answers(byKey(b.dataset.see))));
+    modal.querySelectorAll('[data-full]').forEach(b => b.addEventListener('click', () => fullWin(byKey(b.dataset.full), open)));
     modal.querySelectorAll('[data-book]').forEach(b => b.addEventListener('click', () => booking(byKey(b.dataset.book))));
     modal.querySelectorAll('[data-after]').forEach(b => b.addEventListener('click', () => afterWin(byKey(b.dataset.after))));
     modal.querySelectorAll('[data-data]').forEach(b => b.addEventListener('click', () => dataWin(byKey(b.dataset.data), open)));
@@ -268,8 +269,11 @@
   }
   // default services offered (unticked) on every client's After shoot (24 Nov 2026, Ravi); tick the ones this client gets
   const RAW_NOTE = 'These are the original photos straight from our cameras, unedited and unsorted. They may include blinks, blurred or repeated shots, test frames and moments caught mid-movement. Your edited photos are selected and colour-corrected separately. Please keep this folder as a complete backup of your day.';
+  // Kwikpic galleries (5 Dec 2026, Ravi): two links per client, ticked like any other service; the note tells the family what each one is
+  const KWIK_FULL = 'Full access: the complete photo gallery on Kwikpic. For the family only; please do not forward this link. Open it, take a selfie, and Kwikpic also shows every photo you are in. Download any photo in full quality.';
+  const KWIK_PART = 'Partial access: share this link with your guests. Each guest takes a selfie and sees only the photos they appear in, not the full gallery. They can download their own photos.';
   const DEFAULT_SVCS = [['Raw JPGs', RAW_NOTE], ['Edited Photos'], ['Wedding Trailer'], ['Reels'], ['Full Video (Engagement)'], ['Full Video (Haldi)'], ['Full Video (Mehndi)'],
-    ['Full Video (Wedding)'], ['Full Video (Reception)'], ['Photo Frames (16x24)']];
+    ['Full Video (Wedding)'], ['Full Video (Reception)'], ['Photo Frames (16x24)'], ['Kwikpic Face Recognition (Full access)', KWIK_FULL], ['Kwikpic Face Recognition (Partial access)', KWIK_PART]];
   // physical things (frames, albums, pendrives…) have no download date
   const isPhysical = t => /frame|album|pen ?drive|calendar|print|hard ?disk|\bbox\b/i.test(String(t || ''));
   const showExp = row => { const box = row.querySelector('.af-expbox'); if (box) box.style.display = !isPhysical(row.dataset.title) && (row.querySelector('.af-link').value.trim() || row.querySelector('.af-exp').value) ? 'flex' : 'none'; };
@@ -300,7 +304,7 @@
     const rows = mine.map(d => ({ id: d.id, on: true, kind: d.kind, title: d.title, status: d.status, link: d.link || '', note: d.note || '', exp: d.expires_on || '' }))
       .concat(fromPkg.filter(f => !mine.some(d => d.title.toLowerCase() === f.title.toLowerCase())).map(f => ({ on: false, kind: f.kind, title: f.title, status: 'waiting', link: '', note: '' })));
     DEFAULT_SVCS.forEach(([t, n]) => { if (!rows.some(r => r.title.toLowerCase() === t.toLowerCase())) rows.push({ on: false, kind: null, title: t, status: 'waiting', link: '', note: n || '' }); });
-    rows.forEach(r => { if (!r.note && /^raw jpg/i.test(r.title)) r.note = RAW_NOTE; });
+    rows.forEach(r => { if (!r.note && /^raw jpg/i.test(r.title)) r.note = RAW_NOTE; if (!r.note && /kwikpic.*full/i.test(r.title)) r.note = KWIK_FULL; if (!r.note && /kwikpic.*partial/i.test(r.title)) r.note = KWIK_PART; });
     const svc = (r, i) => '<div class="sb-manage-row af-svc" data-i="' + i + '" data-title="' + esc(r.title) + '" style="display:block;padding:8px">' +
       '<label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" class="af-on" ' + (r.on ? 'checked' : '') + ' style="width:18px;height:18px"><b>' + esc(r.title) + '</b>' + (r.kind === 'bill' ? ' <span class="sb-manage-sub" style="display:inline">· from the bill</span>' : '') + '</label>' +
       '<div class="af-more" style="display:' + (r.on ? 'grid' : 'none') + ';grid-template-columns:auto 1fr;gap:6px;margin-top:6px"><select class="sb-field af-st">' + DSTAT.map(([k, t]) => '<option value="' + k + '"' + (r.status === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
@@ -764,6 +768,101 @@
     if (head) head.textContent = 'Every drive line for this wedding, and who has each drive now.';
     modal.querySelector('#dw-body').innerHTML = '<div class="sb-manage-sub" id="dw-sum" style="padding:4px 8px 8px">' + esc(sub) + '</div>' + html;
   }
+  // ---------- All details of one client (5 Dec 2026, Ravi: "I cant see couple details on clients page after shoots are over and
+  // client becomes past one. Give me an option to see all details of history from a button") ----------
+  // One read-only page, for coming and past clients: the couple, the family login, every function as it stands on the board (report
+  // time, venue, map, contact, team, notes) with what the family wrote for it, functions the family added, people to call, important
+  // people, reference photos, and (not for the supervisor) money, services and requests; buttons to Data, History, Package, After shoot.
+  async function fullWin(w, back) {
+    if (!w) return;
+    try { await load(); } catch (e) { api.toast('Could not load: ' + (e.message || e)); return; }
+    const l = links.find(x => x.wedding_key === w.key), it = itin.find(x => x.wedding_key === w.key), a = (it && it.data) || {};
+    const occ = OCC[w.occasion] || OCC.wedding, two = w.occasion === 'anniversary' ? ['Wife', 'Husband'] : ['Bride', 'Groom'];
+    const t12 = v => { const m = /^(\d{1,2}):(\d{2})/.exec(v || ''); if (!m) return v || ''; const h = +m[1]; return (h % 12 || 12) + ':' + m[2] + (h < 12 ? ' am' : ' pm'); };
+    const row = (k, v) => v ? '<div class="fd-l"><span>' + esc(k) + '</span><b>' + v + '</b></div>' : '';
+    const sec = (title, inner, cls) => inner ? '<div class="fd-sec' + (cls ? ' ' + cls : '') + '"><h4>' + esc(title) + '</h4>' + inner + '</div>' : '';
+    const fam = x => !x ? '' : row('Starts', esc(x.time ? t12(x.time) : '')) + row('Venue', esc([x.venue, x.address].filter(Boolean).join(', '))) + (x.map ? row('Map', '<a href="' + esc(x.map) + '" target="_blank" rel="noopener">open</a>') : '') +
+      row('Contact', esc([x.contact, x.phone].filter(Boolean).join(' '))) + row('Guests', esc(x.guests)) + row('Notes', esc(x.notes)) + (x.changed ? '<div class="fd-warn">The family said the date or time changed</div>' : '');
+    const c = a.couple || {}, couple = c.bride || c.groom ? '<div class="fd-couple" id="fd-couple">' + (c.bride ? '<div><span>' + two[0] + '</span><b>' + esc(c.bride) + '</b></div>' : '') + (c.groom ? '<div><span>' + two[1] + '</span><b>' + esc(c.groom) + '</b></div>' : '') + '</div>' : '';
+    const today = api.todayStr(), past = w.last < today;
+    let h = '<div class="fd" id="fd-body">';
+    h += '<div class="fd-top"><div class="fd-kind">' + occ[1] + ' ' + occ[0] + ' · ' + (past ? 'Past client' : 'Coming up') + '</div>' +
+      '<div class="fd-when">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' ' + String(w.last).slice(0, 4) + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '')) + '</div>' +
+      (w.phone ? '<div class="fd-when">📞 <a href="tel:' + esc(w.phone) + '">' + esc(w.phone) + '</a></div>' : '') + '</div>';
+    h += sec(w.occasion && !['wedding', 'engagement', 'anniversary'].includes(w.occasion) ? 'Names' : 'The couple', couple || '<div class="fd-none">The family did not write the couple\'s names.</div>');
+    h += sec('Family login', l ? row('Signs in with', esc((l.emails || []).join(', ') || 'no Gmail yet')) + row('Form', esc(it && it.submitted_at ? 'sent ' + dShort(String(it.submitted_at).slice(0, 10)) : it && it.updated_at ? 'filled, never sent' : 'not filled')) +
+      '<div class="sb-btn-row" style="margin-top:6px"><a class="sb-btn-sm secondary" href="' + esc(previewOf(l)) + '" target="_blank" rel="noopener">Open the family\'s page</a></div>' : '<div class="fd-none">No family login.</div>');
+    // functions as they stand on the board, with the family's answers
+    const fnsHtml = w.events.slice().sort((x, y) => String(x.date).localeCompare(String(y.date))).map(ev => {
+      const team = teamFor(ev);
+      return '<div class="fd-fn" data-fn="' + esc(ev.id) + '"><div class="fd-fnh"><b>' + esc(ev.name) + '</b><span>' + esc(dayName(ev.date) + ' · ' + (ev.slot || '') + (api.isShort && api.isShort(ev) ? ' · short' : '')) + '</span></div>' +
+        row('Report', esc(t12(ev.callTime))) + row('Venue', esc(ev.location)) + (ev.mapLink ? row('Map', '<a href="' + esc(ev.mapLink) + '" target="_blank" rel="noopener">open</a>') : '') +
+        row('Contact', esc([ev.contactName, ev.contactPhone].filter(Boolean).join(' '))) +
+        (team.length ? row('Team', team.map(t => esc(t.name) + (t.role ? ' <i>(' + esc(t.role) + ')</i>' : '')).join(', ')) : '') +
+        (ev.notes ? row('Board notes', esc(ev.notes).replace(/\n/g, '<br>')) : '') +
+        (a[ev.id] ? '<div class="fd-famh">The family wrote</div>' + fam(a[ev.id]) : '') + '</div>';
+    }).join('');
+    h += sec('Functions', fnsHtml);
+    h += sec('Functions the family added', (a.extra || []).map(x => '<div class="fd-fn"><div class="fd-fnh"><b>' + esc(x.name || 'Function') + '</b><span>' + esc(dayName(x.date) + ' · ' + (x.slot || '')) + '</span></div>' + fam(x) + '</div>').join(''));
+    const ex = extrasHtml(w, a).replace(/<div class="sb-manage-row cl-couple"[\s\S]*?<\/div><\/div>/, '');
+    h += sec('From the family', ex);
+    if (!sup()) {
+      const m = money(w.key);
+      let mm = null; try { const c0 = await app.client(), r = await c0.rpc('client_money', { p_key: w.key }); if (!r.error && r.data && !r.data.error) mm = r.data; } catch (e) {}
+      const total = mm ? Number(mm.total) : m ? Number(m.b.total) : 0, paid = mm ? Number(mm.paid) : m ? m.paid : 0;
+      const pays = payments.filter(p => p.wedding_key === w.key);
+      h += sec('Money', total ? row('Total', inr(total)) + row('Paid', inr(paid) + ' (' + Math.round(paid * 100 / total) + ' %)') + row('Balance', inr(Math.max(0, total - paid))) +
+        (mm && mm.source === 'bills' ? '<div class="fd-none">From the bills in the Sales desk' + ((mm.parties || []).length ? ' (' + esc(mm.parties.map(p => p.name).join(', ')) + ')' : '') + '.</div>' : '') +
+        (pays.length ? '<div class="fd-famh">Package payments</div>' + pays.map(p => row(dShort(p.paid_on), inr(p.amount) + (p.mode ? ' · ' + esc(p.mode) : '') + (p.note ? ' <i>' + esc(p.note) + '</i>' : ''))).join('') : '')
+        : '<div class="fd-none">No package or bills linked.</div>');
+      const ds = dels.filter(d => d.wedding_key === w.key), DS = { waiting: 'Not started', editing: 'Being edited', ready: 'Ready', delivered: 'Delivered' };
+      h += sec('Photos & films', ds.map(d => row(d.title, esc(DS[d.status] || d.status) + (d.link ? ' · <a href="' + esc(d.link) + '" target="_blank" rel="noopener">link</a>' : '') + (d.expires_on ? ' <i>(till ' + esc(dShort(d.expires_on)) + ')</i>' : ''))).join(''));
+      const rs = reqs.filter(r => r.wedding_key === w.key);
+      h += sec('Requests from the family', rs.map(r => row(dShort(String(r.at).slice(0, 10)), esc(r.what) + (r.note ? ' · ' + esc(r.note) : '') + ' <i>(' + esc(r.status) + (r.reply ? ': ' + esc(r.reply) : '') + ')</i>')).join(''));
+    }
+    h += '</div>';
+    const css = '<style>.fd{padding:0 8px 8px}.fd-top{padding:4px 0 10px}.fd-kind{font-weight:700;font-size:13px}.fd-when{font-size:13px;color:var(--muted,#6f5f63);margin-top:2px}' +
+      '.fd-sec{border-top:1px solid var(--line,#eadfdc);padding:12px 0}.fd-sec h4{margin:0 0 8px;font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted,#6f5f63)}' +
+      '.fd-couple{display:flex;gap:10px;flex-wrap:wrap}.fd-couple>div{flex:1 1 140px;background:#fbf1ee;border-radius:12px;padding:10px 12px}.fd-couple span{display:block;font-size:11.5px;color:var(--muted,#6f5f63)}.fd-couple b{font-size:16px}' +
+      '.fd-l{display:flex;gap:10px;font-size:13px;line-height:1.45;padding:2px 0}.fd-l>span{flex:0 0 96px;color:var(--muted,#6f5f63)}.fd-l>b{font-weight:500;min-width:0;overflow-wrap:anywhere}.fd-l i{color:var(--muted,#6f5f63);font-style:normal}' +
+      '.fd-fn{background:#fff;border:1px solid var(--line,#eadfdc);border-radius:12px;padding:10px 12px;margin-bottom:8px}.fd-fnh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}.fd-fnh span{font-size:12.5px;color:var(--muted,#6f5f63)}' +
+      '.fd-famh{margin:8px 0 2px;font-size:11.5px;font-weight:700;color:#8a5a2b}.fd-none{font-size:13px;color:var(--muted,#6f5f63)}.fd-warn{color:#7a2d1e;font-size:12.5px;font-weight:700}.fd .sb-manage-row{border:0;padding:6px 0!important}</style>';
+    const btn = (k, t) => '<button type="button" class="sb-btn-sm secondary" data-fd="' + k + '">' + t + '</button>';
+    const modal = api.makeModal(api.modalHead(w.title, 'Everything about this client in one place') + css +
+      '<div class="sb-btn-row" style="padding:0 8px 8px">' + btn('data', 'Data copied') + (sup() ? '' : btn('hist', 'History') + btn('book', 'Package & payments') + btn('after', 'After shoot')) + '</div>' + h +
+      '<div class="sb-modal-foot"><button type="button" class="secondary" id="fd-back">← Clients</button></div>', true);
+    const again = () => fullWin(w, back);
+    modal.querySelector('#fd-back').addEventListener('click', () => (back || open)());
+    modal.querySelectorAll('[data-fd]').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.fd; if (k === 'data') dataWin(w, again); else if (k === 'hist') histWin(w, again); else if (k === 'book') booking(w); else if (k === 'after') afterWin(w);
+    }));
+    wireExtras(modal, w, a);
+  }
+  // the family's extras (people to call, couple, important people, reference photos): See answers and All details (5 Dec 2026)
+  const fnNameOf = (w, id) => { const ev = w.events.find(e => e.id === id); return ev ? ev.name : 'all functions'; };
+  function extrasHtml(w, a) {
+    let h = '';
+    const fnName = id => fnNameOf(w, id);
+    const refs = (a.refs || []).filter(x => x.pid);
+    if ((a.contacts || []).length) h += '<div class="sb-manage-row" style="display:block;padding:10px 8px"><b>People to call on the day</b>' + a.contacts.map(x => '<div style="font-size:12.5px;line-height:1.6">' + esc([x.name, x.rel ? '(' + x.rel + ')' : '', x.phone].filter(Boolean).join(' ')) + ' <span class="sb-manage-sub">· ' + esc(fnName(x.fn)) + '</span></div>').join('') + '</div>';
+    if (a.couple && (a.couple.bride || a.couple.groom)) h += '<div class="sb-manage-row cl-couple" style="display:block;padding:10px 8px"><b>The couple</b><div style="font-size:13px;margin-top:2px">' + esc([a.couple.bride ? 'Bride: ' + a.couple.bride : '', a.couple.groom ? 'Groom: ' + a.couple.groom : ''].filter(Boolean).join(' · ')) + '</div></div>';
+    if ((a.vip || []).length) h += '<div class="sb-manage-row" style="display:block;padding:10px 8px"><b>Important people to photograph</b><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px">' + a.vip.map(x => '<div style="width:84px;text-align:center;font-size:11.5px;line-height:1.3">' + (x.photo || x.pid ? '<a href="#" class="ca-ph" data-ph="' + a.vip.indexOf(x) + '" style="display:block;cursor:zoom-in" title="See the photo">' + (x.pid && window.MutosPhotos ? window.MutosPhotos.img(x, 'width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px', '') : '<img src="' + esc(x.photo) + '" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px">') + '</a>' : '<div style="width:72px;height:72px;border-radius:14px;background:#f4d9d0;margin:0 auto 4px"></div>') + '<b>' + esc(x.name || '') + '</b><br><span class="sb-manage-sub">' + esc(x.rel || '') + '</span></div>').join('') + '</div><div class="sb-manage-sub" style="margin-top:6px">The crew on these shoots see them on their page.</div></div>';
+    if (refs.length && window.MutosPhotos) h += '<div class="sb-manage-row cl-refs" style="display:block;padding:10px 8px"><b>Reference photos from the family (' + refs.length + ')</b><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px">' + refs.map((x, i) => '<a href="#" class="ca-rf" data-rf="' + i + '" style="width:84px;text-align:center;font-size:11.5px;line-height:1.3;color:inherit;text-decoration:none;cursor:zoom-in">' + window.MutosPhotos.img(x, 'width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px', '') + esc(x.note || '') + '<br><span class="sb-manage-sub">' + esc(x.fn ? fnName(x.fn) : 'all functions') + '</span></a>').join('') + '</div><div class="sb-manage-sub" style="margin-top:6px">Full quality in Google Drive → Muto\'s app photos → Families. The crew of each function see them.</div></div>';
+    return h;
+  }
+  function wireExtras(modal, w, a) {
+    const fnName = id => fnNameOf(w, id), refs = (a.refs || []).filter(x => x.pid);
+    if (window.MutosPhotos) {   // photos: Drive (pid) or an older small copy in the form; the viewer is the same everywhere
+      const P = window.MutosPhotos, cP = app.client(), vp = (a.vip || []).filter(x => x.pid || x.photo);
+      cP.then(c => P.fill(modal, c));
+      modal.querySelectorAll('.ca-rf').forEach(el => el.addEventListener('click', async e => { e.preventDefault(); P.view(await cP, refs.map(x => ({ pid: x.pid, title: x.note || 'Reference photo', sub: x.fn ? fnName(x.fn) : 'All functions' })), +el.dataset.rf); }));
+      modal.querySelectorAll('.ca-ph').forEach(el => el.addEventListener('click', async e => { e.preventDefault(); const x = a.vip[+el.dataset.ph]; P.view(await cP, vp.map(y => ({ pid: y.pid, photo: y.photo, title: y.name, sub: y.rel })), vp.indexOf(x)); }));
+    }
+    if (!window.MutosPhotos) modal.querySelectorAll('.ca-ph').forEach(el => el.addEventListener('click', e => { e.preventDefault(); const x = a.vip[+el.dataset.ph];
+      const ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(20,12,15,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;cursor:zoom-out';
+      ov.innerHTML = '<img src="' + esc(x.photo) + '" alt="" style="max-width:92vw;max-height:75vh;border-radius:16px;object-fit:contain"><div style="margin-top:12px;font-weight:700">' + esc(x.name || '') + '</div><div style="opacity:.75;font-size:13px">' + esc(x.rel || '') + ' · tap to close</div>';
+      ov.addEventListener('click', () => ov.remove()); document.body.appendChild(ov); }));
+  }
   function answers(w) {
     const s = stateOf(w), a = (s.it && s.it.data) || {}, extra = a.extra || [];
     const line = (k, v) => v ? '<div><span class="sb-manage-sub">' + esc(k) + ':</span> ' + esc(v) + '</div>' : '';
@@ -782,26 +881,14 @@
         (x.date ? '<div class="sb-btn-row" style="margin-top:6px"><button type="button" class="sb-btn-sm" data-add="' + i + '">Add to board as a shoot</button></div>' : '') + '</div>';
     });
     const fnName = id => { const ev = w.events.find(e => e.id === id); return ev ? ev.name : 'all functions'; };
-    if ((a.contacts || []).length) html += '<div class="sb-manage-row" style="display:block;padding:10px 8px"><b>People to call on the day</b>' + a.contacts.map(x => '<div style="font-size:12.5px;line-height:1.6">' + esc([x.name, x.rel ? '(' + x.rel + ')' : '', x.phone].filter(Boolean).join(' ')) + ' <span class="sb-manage-sub">· ' + esc(fnName(x.fn)) + '</span></div>').join('') + '</div>';
-    if (a.couple && (a.couple.bride || a.couple.groom)) html += '<div class="sb-manage-row cl-couple" style="display:block;padding:10px 8px"><b>The couple</b><div style="font-size:13px;margin-top:2px">' + esc([a.couple.bride ? 'Bride: ' + a.couple.bride : '', a.couple.groom ? 'Groom: ' + a.couple.groom : ''].filter(Boolean).join(' · ')) + '</div></div>';
-    if ((a.vip || []).length) html += '<div class="sb-manage-row" style="display:block;padding:10px 8px"><b>Important people to photograph</b><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px">' + a.vip.map(x => '<div style="width:84px;text-align:center;font-size:11.5px;line-height:1.3">' + (x.photo || x.pid ? '<a href="#" class="ca-ph" data-ph="' + a.vip.indexOf(x) + '" style="display:block;cursor:zoom-in" title="See the photo">' + (x.pid && window.MutosPhotos ? window.MutosPhotos.img(x, 'width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px', '') : '<img src="' + esc(x.photo) + '" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px">') + '</a>' : '<div style="width:72px;height:72px;border-radius:14px;background:#f4d9d0;margin:0 auto 4px"></div>') + '<b>' + esc(x.name || '') + '</b><br><span class="sb-manage-sub">' + esc(x.rel || '') + '</span></div>').join('') + '</div><div class="sb-manage-sub" style="margin-top:6px">The crew on these shoots see them on their page.</div></div>';
     const refs = (a.refs || []).filter(x => x.pid);
-    if (refs.length && window.MutosPhotos) html += '<div class="sb-manage-row cl-refs" style="display:block;padding:10px 8px"><b>Reference photos from the family (' + refs.length + ')</b><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px">' + refs.map((x, i) => '<a href="#" class="ca-rf" data-rf="' + i + '" style="width:84px;text-align:center;font-size:11.5px;line-height:1.3;color:inherit;text-decoration:none;cursor:zoom-in">' + window.MutosPhotos.img(x, 'width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px', '') + esc(x.note || '') + '<br><span class="sb-manage-sub">' + esc(x.fn ? fnName(x.fn) : 'all functions') + '</span></a>').join('') + '</div><div class="sb-manage-sub" style="margin-top:6px">Full quality in Google Drive → Muto\'s app photos → Families. The crew of each function see them.</div></div>';
+    html += extrasHtml(w, a);
     html += '</div>';
     const by = s.it.updated_by && !((s.l && s.l.emails) || []).includes(s.it.updated_by) ? ' · last changed by ' + s.it.updated_by + ' (studio)' : '';
     const modal = api.makeModal(api.modalHead(w.title, (s.it.submitted_at ? 'Sent ' + new Date(s.it.submitted_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (s.fresh ? ' · new since you last checked' : '') : 'Still filling (not sent yet).') + by) + html +
       '<div class="sb-modal-foot"><button type="button" class="secondary" id="ca-back">← Clients</button><button type="button" id="ca-ok">Mark as checked</button></div>', true);
     modal.querySelector('#ca-back').addEventListener('click', open);
-    if (window.MutosPhotos) {   // photos: Drive (pid) or an older small copy in the form; the viewer is the same everywhere
-      const P = window.MutosPhotos, cP = app.client(), vp = a.vip.filter(x => x.pid || x.photo);
-      cP.then(c => P.fill(modal, c));
-      modal.querySelectorAll('.ca-rf').forEach(el => el.addEventListener('click', async e => { e.preventDefault(); P.view(await cP, refs.map(x => ({ pid: x.pid, title: x.note || 'Reference photo', sub: x.fn ? fnName(x.fn) : 'All functions' })), +el.dataset.rf); }));
-      modal.querySelectorAll('.ca-ph').forEach(el => el.addEventListener('click', async e => { e.preventDefault(); const x = a.vip[+el.dataset.ph]; P.view(await cP, vp.map(y => ({ pid: y.pid, photo: y.photo, title: y.name, sub: y.rel })), vp.indexOf(x)); }));
-    }
-    if (!window.MutosPhotos) modal.querySelectorAll('.ca-ph').forEach(el => el.addEventListener('click', e => { e.preventDefault(); const x = a.vip[+el.dataset.ph];
-      const ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(20,12,15,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;cursor:zoom-out';
-      ov.innerHTML = '<img src="' + esc(x.photo) + '" alt="" style="max-width:92vw;max-height:75vh;border-radius:16px;object-fit:contain"><div style="margin-top:12px;font-weight:700">' + esc(x.name || '') + '</div><div style="opacity:.75;font-size:13px">' + esc(x.rel || '') + ' · tap to close</div>';
-      ov.addEventListener('click', () => ov.remove()); document.body.appendChild(ov); }));
+    wireExtras(modal, w, a);
     modal.querySelector('#ca-ok').addEventListener('click', async () => {
       const c = await app.client(); const { error } = await c.from('client_itinerary').update({ reviewed_at: new Date().toISOString() }).eq('wedding_key', w.key);
       if (error) api.toast('Could not save: ' + error.message); else { api.toast('Marked as checked.'); await load(); document.dispatchEvent(new Event('mutos:updates')); open(); }

@@ -1264,11 +1264,13 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal [data-after="' + wed.key + '"]');
   await owner.click('.sb-modal [data-after="' + wed.key + '"]'); await owner.waitForSelector('#af-svcs');
   ok(/Link this client's party there/.test(await owner.textContent('#af-state')), '043: no bills and no linked party: After shoot says to link the party in the Sales desk');
-  ok(/Paid ₹2,50,000 of ₹3,00,000 \(83%\)/.test(await owner.textContent('#af-state')) && /₹20,000 more opens them/.test(await owner.textContent('#af-state')) && await owner.$$eval('#af-svcs .af-svc', x => x.length) === 13, 'After shoot: 83% paid, ₹20,000 more opens the deliveries; the 3 package items are listed to tick');
+  ok(/Paid ₹2,50,000 of ₹3,00,000 \(83%\)/.test(await owner.textContent('#af-state')) && /₹20,000 more opens them/.test(await owner.textContent('#af-state')) && await owner.$$eval('#af-svcs .af-svc', x => x.length) === 15, 'After shoot: 83% paid, ₹20,000 more opens the deliveries; the 3 package items are listed to tick');
   { // default services, unticked: Raw JPGs carries its note; a frame never asks for a download date
     const raw = '#af-svcs .af-svc[data-title="Raw JPGs"] ', fr = '#af-svcs .af-svc[data-title="Photo Frames (16x24)"] ';
     ok(!(await owner.isChecked(raw + '.af-on')) && /original photos straight from our cameras/.test(await owner.inputValue(raw + '.af-note')) && !!(await owner.$('#af-svcs .af-svc[data-title="Full Video (Reception)"]')),
       'After shoot lists the default services unticked (Raw JPGs with its note about unedited photos)');
+    ok(/selfie/.test(await owner.inputValue('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Full access)"] .af-note')) && /guests/.test(await owner.inputValue('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] .af-note')) && !(await owner.isChecked('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] .af-on')),
+      'Kwikpic Face Recognition, full and partial access, are listed unticked with a note for the family');
     await owner.check(fr + '.af-on'); await owner.fill(fr + '.af-link', 'https://drive.google.com/frames');
     await owner.check(raw + '.af-on'); ok(await owner.isHidden(raw + '.af-expbox'), 'no link yet: no "Download till" row');
     await owner.fill(raw + '.af-link', 'https://drive.google.com/raw');
@@ -1436,6 +1438,12 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   ok(/Bride: Akriti Sharma · Groom: Rohan Verma/.test(await owner.textContent('.sb-modal .cl-couple')), 'See answers shows the couple');
   await owner.click('.sb-modal .ca-ph'); await owner.waitForFunction(() => [...document.querySelectorAll('body > div')].some(d => d.style.zIndex === '99999' && d.textContent.includes('Dadi')));
   ok(true, 'the owner can tap a family photo to see it big'); await owner.click('#photo-view [data-x="close"]');
+  // All details (5 Dec 2026, Ravi): one page with the couple, every function, the family's answers and the money; works for past clients too
+  await owner.click('#ca-back'); await owner.waitForSelector('.sb-modal [data-full="' + wed.key + '"]'); await owner.click('.sb-modal [data-full="' + wed.key + '"]'); await owner.waitForSelector('#fd-body');
+  { const t = await owner.textContent('#fd-body');
+    ok(/Akriti Sharma/.test(await owner.textContent('#fd-couple')) && /Rohan Verma/.test(await owner.textContent('#fd-couple')) && (await owner.$$('#fd-body .fd-fn')).length >= wed.events.length && /Rohit/.test(t) && /Dadi/.test(t) && /Money/.test(t) && !(await owner.$('#fd-body .cl-couple')),
+      'All details: the couple on top, every function with the board details and the family\'s answers, people to call, important people, money'); }
+  await owner.click('#fd-back'); await owner.waitForSelector('[data-cltab="past"]');
   const evId = T.client_feed.get(wed.key).data.functions[0].id;
   T.crew_feed.set('hamza', { person_key: 'hamza', name: 'Hamza', data: { name: 'Hamza', shoots: [{ id: evId, date: istDay(1), day: 'Tomorrow', slot: 'Evening', shoot: 'Akriti Haldi', wedding: '', venue: 'Taj', role: 'Photo', gear: [], shared: [], team: [], notes: 'Bring the drone\nFrom client: starts 7:30 pm · Couple entry 8 pm' }] } });
   T.members.set(CREWE, { email: CREWE, role: 'crew', person_key: 'hamza', display_name: 'Hamza' }); // the owner's board removed this test login (Hamza has no Login Gmail on the test board)

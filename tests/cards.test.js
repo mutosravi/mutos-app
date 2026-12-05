@@ -9,7 +9,7 @@ const uid = () => crypto.randomUUID(), now = () => new Date().toISOString();
 const istDay = (n = 0) => new Date(Date.now() + 330 * 60000 + n * 864e5).toISOString().slice(0, 10);
 
 // ── data ──
-const T = { uploads: new Map(), members: new Map(), people: new Map(), cards: new Map(), card_moves: new Map(), card_uses: new Map(), card_copies: new Map(), card_log: new Map(), client_log: new Map(), drives: new Map(), drive_items: new Map(), docs: new Map(), crew_feed: new Map(), client_links: new Map(), client_feed: new Map() };
+const T = { uploads: new Map(), members: new Map(), people: new Map(), cards: new Map(), card_moves: new Map(), card_uses: new Map(), card_copies: new Map(), card_log: new Map(), client_log: new Map(), drives: new Map(), drive_items: new Map(), docs: new Map(), crew_feed: new Map(), client_links: new Map(), client_feed: new Map(), client_itinerary: new Map() };
 const OWNER = 'o@x.com', SUP = 's@x.com', SHREY = 'shrey@x.com', SAIF = 'saif@x.com', GEARM = 'gearm@x.com';
 [[OWNER, 'owner', null], [SUP, 'supervisor', null], [SHREY, 'crew', 'shrey'], [SAIF, 'crew', 'saif'], [GEARM, 'gear', null]].forEach(([email, role, person_key]) => T.members.set(email, { email, role, person_key }));
 const P = {}; [['Ravi', OWNER], ['Vikas', SUP], ['Shrey', SHREY], ['Saif', SAIF], ['Hamza', 'hamza@x.com'], ['Raju', GEARM]].forEach(([name, email], i) => { const id = uid(); P[name] = id; T.people.set(id, { id, code: 'M00' + (i + 1), name, email, active: true, skills: [] }); });
@@ -138,7 +138,7 @@ function rpc(fn, a, e) {
   }
   return err('unknown rpc ' + fn);
 }
-const readable = (t, e) => t === 'client_log' || t === 'client_links' || t === 'client_feed' ? staff(e) : t === 'uploads' ? desk(e) || !!personOf(e) : ['cards', 'card_moves', 'card_uses', 'card_copies', 'card_log', 'drives', 'drive_items'].includes(t) ? desk(e) || !!personOf(e) : t === 'people' ? true : t === 'docs' ? desk(e) : t === 'crew_feed' ? true : t === 'members' ? true : false;
+const readable = (t, e) => t === 'client_log' || t === 'client_links' || t === 'client_feed' || t === 'client_itinerary' ? staff(e) : t === 'uploads' ? desk(e) || !!personOf(e) : ['cards', 'card_moves', 'card_uses', 'card_copies', 'card_log', 'drives', 'drive_items'].includes(t) ? desk(e) || !!personOf(e) : t === 'people' ? true : t === 'docs' ? desk(e) : t === 'crew_feed' ? true : t === 'members' ? true : false;
 function handle(e, d) {
   if (d.op === 'session') return e ? { id: 'u-' + e, email: e, user_metadata: { full_name: e } } : null;
   if (d.op === 'rpc') { const r = rpc(d.fn, d.args, e); return { data: r, error: null }; }
@@ -461,6 +461,11 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   await shot(o, 'clients-past.png');
   await o.click('#dw-back'); await o.waitForSelector('[data-cltab="past"]');
   ok(await o.isVisible('.cl-past'), 'back returns to the Past list');
+  // All details of a past client (5 Dec 2026, Ravi: "I cant see couple details … after shoots are over"): the couple and the functions
+  T.client_itinerary.set('w:sharma', { wedding_key: 'w:sharma', data: { couple: { bride: 'Neha Sharma', groom: 'Arjun Mehra' } }, updated_at: new Date().toISOString(), submitted_at: new Date().toISOString() });
+  await o.click('.cl-past:not([style*="none"]) [data-full]'); await o.waitForSelector('#fd-body');
+  ok(/Neha Sharma/.test(await o.textContent('#fd-couple')) && /Arjun Mehra/.test(await o.textContent('#fd-couple')) && /Past client/.test(await o.textContent('#fd-body')) && (await o.$$('#fd-body .fd-fn')).length >= 1, 'Past → All details: the couple\'s names and the functions of a past client');
+  await o.click('#fd-back'); await o.waitForSelector('.cl-past');
   // a past client gets a family Gmail too (24 Nov 2026, Ravi: "No option to add gmail for past clients?")
   await o.fill('#cl-q', 'sharma'); await sleep(100);
   await o.click('.cl-past:not([style*="none"]) [data-make]'); await o.waitForSelector('#cg-mails');
