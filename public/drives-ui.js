@@ -20,17 +20,28 @@
 
   function mount(el, opts) {
     const c = opts.c, toast = opts.toast;
-    let drives = [], items = [], moves = [], dir = [], copies = [], cardsAll = [], view = 'all', q = '', bkF = 'notfull', bkQ = '';
+    let drives = [], items = [], moves = [], dir = [], copies = [], cardsAll = [], goneLinks = [], famBuilt = null, view = 'all', q = '', bkF = 'notfull', bkQ = '';
     // a folder = one line of the register: its file count (typed, or from the card copy), the cards whose footage is in it, its other copies
     const filesOf = it => it.files != null ? it.files : (copies.filter(x => (x.items || []).includes(it.id)).reduce((n, x) => n + (x.files || 0), 0) || null);
     const cardsIn = it => { const ids = new Set(copies.filter(x => (x.items || []).includes(it.id) || (it.from_item && (x.items || []).includes(it.from_item))).map(x => x.card)); return cardsAll.filter(k => ids.has(k.id)); };
     // another copy = a real link only (4 Dec 2026, Ravi: two different cards of the same function and style made lines with the same
     // name, and each showed as the other's backup): a line copied / backed up / moved from this one (from_item), or the other copy of
     // the SAME card in the SAME round. Two lines that only share a name are NOT copies.
-    const cardSibs = it => { const mine = copies.filter(x => (x.items || []).includes(it.id)); if (!mine.length) return [];
-      const ids = new Set(); copies.forEach(x => { if (mine.some(m => m.card === x.card && m.cycle === x.cycle && m.id !== x.id)) (x.items || []).forEach(i => ids.add(i)); }); return [...ids]; };
-    const copiesOf = it => { const sib = cardSibs(it);
-      return items.filter(x => x.id !== it.id && x.drive !== it.drive && (x.from_item === it.id || (it.from_item && (x.id === it.from_item || x.from_item === it.from_item)) || sib.includes(x.id))); };
+    // Copies of copies count too (6 Dec 2026, Ravi: SC Srivastava on M2 was backed up to the NAS and from the NAS to the
+    // "SC Srivastava HDD", but M2 showed only "on NAS"): every line joined by from_item links (also through a copy that was later
+    // removed or moved) or by being copies of the same card round is one family, and every family member on another drive is a copy.
+    function family() {
+      if (famBuilt) return famBuilt;
+      const up = new Map(), find = a => { let r = a; while (up.has(r) && up.get(r) !== r) r = up.get(r); let x = a; while (x !== r) { const n = up.get(x); up.set(x, r); x = n; } return r; };
+      const join = (a, b) => { if (!a || !b) return; if (!up.has(a)) up.set(a, a); if (!up.has(b)) up.set(b, b); const ra = find(a), rb = find(b); if (ra !== rb) up.set(ra, rb); };
+      items.forEach(x => { if (!up.has(x.id)) up.set(x.id, x.id); if (x.from_item) join(x.id, x.from_item); });
+      goneLinks.forEach(x => join(x.id, x.from_item));
+      const rounds = new Map(); copies.forEach(x => { const k = x.card + '|' + x.cycle; if (!rounds.has(k)) rounds.set(k, []); rounds.get(k).push(...(x.items || [])); });
+      rounds.forEach(ids => { for (let i = 1; i < ids.length; i++) join(ids[0], ids[i]); });
+      const groups = new Map(); items.forEach(x => { const r = find(x.id); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(x); });
+      return (famBuilt = { find, groups });
+    }
+    const copiesOf = it => { const f = family(); return (f.groups.get(f.find(it.id)) || []).filter(x => x.id !== it.id && x.drive !== it.drive); };
     const clientOf = it => { const w = (opts.weddings || []).find(x => x.key === it.wedding_key); return w ? w.title : String(it.title).split(' · ')[0].trim(); };
     const nameOf = id => id ? ((dir.find(p => p.id === id) || {}).name || 'someone') : 'the office';
     const holderText = d => d.status === 'delivered' ? 'Delivered to client' : d.holder ? 'With ' + nameOf(d.holder) : 'In the office';
@@ -43,17 +54,19 @@
 
     const pageAll = async mk => { const out = []; for (let from = 0; from < 200000; from += 1000) { const r = await mk().order('id').range(from, from + 999); if (r.error) return from ? { data: out } : r; out.push(...(r.data || [])); if (!r.data || r.data.length < 1000) break; } return { data: out }; };   // Supabase sends at most 1000 rows per read
     async function load() {
-      const [d, i, m, p, cc, ck] = await Promise.all([
+      const [d, i, m, p, cc, ck, gl] = await Promise.all([
         c.from('drives').select('*').order('name'),
         pageAll(() => c.from('drive_items').select('*').is('removed_at', null)),
         c.from('drive_moves').select('*').eq('status', 'pending'),
         c.rpc('people_directory'),
         pageAll(() => c.from('card_copies').select('id, card, cycle, backup, drive_name, items, files')),
-        pageAll(() => c.from('cards').select('id, code, data, cycle'))
+        pageAll(() => c.from('cards').select('id, code, data, cycle')),
+        pageAll(() => c.from('drive_items').select('id, from_item').not('removed_at', 'is', null).not('from_item', 'is', null))   // links through copies that were removed or moved
       ]);
       if (d.error) throw d.error;
       drives = d.data || []; items = i.error ? [] : (i.data || []); moves = m.error ? [] : (m.data || []); dir = p.error ? [] : (p.data || []);
-      copies = cc.error ? [] : (cc.data || []); cardsAll = ck.error ? [] : (ck.data || []);
+      copies = cc.error ? [] : (cc.data || []); cardsAll = ck.error ? [] : (ck.data || []); goneLinks = gl && !gl.error ? (gl.data || []) : [];
+      famBuilt = null;
     }
     async function refresh() { await load(); render(); if (opts.onChange) opts.onChange(waiting()); }
     const waiting = () => moves.filter(forMe).length;

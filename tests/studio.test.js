@@ -64,7 +64,7 @@ function canWrite(t, r, e) {
   if (t === 'work_jobs' || t === 'work_reports') return staff(e) || (t === 'work_jobs' ? r.assignee && r.assignee === myPerson(e) : r.person === myPerson(e));
   return staff(e);
 }
-const match = (r, f) => f.every(([op, c, v]) => op === 'ilike' ? String(r[c] ?? '').toLowerCase().includes(String(v).replace(/%/g, '').toLowerCase()) : op === 'is' ? (r[c] ?? null) === v : op === 'eq' ? r[c] === v : op === 'gte' ? String(r[c] ?? '') >= v : op === 'lte' ? String(r[c] ?? '') <= v : v.includes(r[c]));
+const match = (r, f) => f.every(([op, c, v]) => op === 'not' ? !(v[0] === 'is' ? (r[c] ?? null) === v[1] : r[c] === v[1]) : op === 'ilike' ? String(r[c] ?? '').toLowerCase().includes(String(v).replace(/%/g, '').toLowerCase()) : op === 'is' ? (r[c] ?? null) === v : op === 'eq' ? r[c] === v : op === 'gte' ? String(r[c] ?? '') >= v : op === 'lte' ? String(r[c] ?? '') <= v : v.includes(r[c]));
 const err = m => ({ data: null, error: { message: m } });
 // same rules as the triggers in 004_studio.sql
 function before(t, r, old, e) {
@@ -1075,20 +1075,23 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   // Backup by client (5 Dec 2026, Ravi): one row per client, fully / partly / not backed up; open it for his main folder on each drive
   { const mk = (drive, title, path, what, from) => { const id = crypto.randomUUID(); T.drive_items.set(id, { id, drive, title, what, path, size_label: '10 GB', files: 5, from_item: from || null, added_at: '2026-12-05T00:00:00Z', removed_at: null }); return id; };
     const m1 = DRV('M 1').id, d2 = DRV('Dibba 2').id, made = [];
-    const zh = mk(m1, 'Zara Kapoor · Haldi', 'Zara Kapoor/Haldi', 'raw'); made.push(zh, mk(d2, 'Zara Kapoor · Haldi', 'Zara Kapoor/Haldi', 'backup', zh), mk(m1, 'Zara Kapoor · Mehndi', 'Zara Kapoor/Mehndi', 'raw'));
+    const zh = mk(m1, 'Zara Kapoor · Haldi', 'Zara Kapoor/Haldi', 'raw'), zb = mk(d2, 'Zara Kapoor · Haldi', 'Zara Kapoor/Haldi', 'backup', zh);
+    made.push(zh, zb, mk(m1, 'Zara Kapoor · Mehndi', 'Zara Kapoor/Mehndi', 'raw'));
+    made.push(mk(DRV('M 5').id, 'Zara Kapoor · Haldi', 'Zara HDD/Haldi', 'backup', zb));   // copied FROM the Dibba 2 copy (6 Dec 2026: copies of copies count)
     const yf = mk(m1, 'Yash Full · Wedding', 'Yash Full/Wedding', 'raw'); made.push(yf, mk(d2, 'Yash Full · Wedding', 'Archive/Yash Full/Wedding', 'backup', yf), mk(m1, 'Xavi None · Sangeet', 'Xavi None/Sangeet', 'raw'));
     await owner.reload(); await owner.waitForSelector('#tab-drives [data-dv="backup"]'); await owner.click('#tab-drives [data-dv="backup"]'); await owner.waitForSelector('#bk-list');
     const rowTxt = n => owner.textContent('.bkc[data-bkc="' + n + '"] summary').catch(() => '');
-    ok(/Partly · 2 of 3/.test(await rowTxt('Zara Kapoor')) && /Not backed up/.test(await rowTxt('Xavi None')) && !(await owner.$('.bkc[data-bkc="Yash Full"]')) && !(await owner.$('.bkc[data-bkc="Zara Kapoor · Haldi"]')),
-      'Drives → Backup by client: one row per client (not per subfolder); "Not fully backed up" lists Zara (partly, 2 of 3) and Xavi (not backed up), not Yash');
+    ok(/Partly · 3 of 4/.test(await rowTxt('Zara Kapoor')) && /Not backed up/.test(await rowTxt('Xavi None')) && !(await owner.$('.bkc[data-bkc="Yash Full"]')) && !(await owner.$('.bkc[data-bkc="Zara Kapoor · Haldi"]')),
+      'Drives → Backup by client: one row per client (not per subfolder); "Not fully backed up" lists Zara (partly, 3 of 4) and Xavi (not backed up), not Yash');
     await owner.click('[data-bkf="full"]'); await owner.waitForSelector('.bkc[data-bkc="Yash Full"]');
     ok(/Fully backed up/.test(await rowTxt('Yash Full')) && !(await owner.$('.bkc[data-bkc="Zara Kapoor"]')), '"Fully backed up" lists Yash');
     await owner.click('[data-bkf="all"]'); await owner.fill('#bk-q', 'zara'); await owner.waitForFunction(() => document.querySelectorAll('.bkc').length === 1);
     await owner.click('.bkc[data-bkc="Zara Kapoor"] summary');
     const fz = await owner.$$eval('.bkc[data-bkc="Zara Kapoor"] .bkf', b => b.map(x => x.dataset.fp + '|' + x.textContent));
-    ok(fz.length === 2 && fz.some(t => /^Zara Kapoor\|.*M 1.*Partly backed up · 1 of 2/.test(t)) && fz.some(t => /^Zara Kapoor\|.*Dibba 2.*backed up/.test(t)), 'opening Zara shows his main folder on each drive (M 1: partly, 1 of 2; Dibba 2: backed up), not Haldi / Mehndi');
+    ok(fz.length === 3 && fz.some(t => /^Zara Kapoor\|.*M 1.*Partly backed up · 1 of 2/.test(t)) && fz.some(t => /^Zara Kapoor\|.*Dibba 2.*backed up/.test(t)), 'opening Zara shows his main folder on each drive (M 1: partly, 1 of 2; Dibba 2: backed up; M 5), not Haldi / Mehndi');
     await owner.click('.bkc[data-bkc="Zara Kapoor"] .bkf[data-fd="' + m1 + '"]'); await owner.waitForSelector('.dsub[data-cd="Zara Kapoor/Mehndi"]');
     ok(/no backup/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Mehndi"]')) && /backed up/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Haldi"]')), '… and a tap opens that folder in M 1, where Mehndi says "no backup"');
+    ok(/on Dibba 2, M 5/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Haldi"]')), 'a copy made FROM the Dibba 2 copy (on M 5) shows under M 1\'s Haldi too: "on Dibba 2, M 5"');
     made.forEach(id => T.drive_items.delete(id)); await owner.fill('#bk-q', '').catch(() => {});
     await owner.reload(); await owner.waitForSelector('#tab-drives [data-dv="all"]'); await owner.click('#tab-drives [data-dv="all"]');
   }

@@ -42,10 +42,15 @@ export async function makeLogs(env, fetchFn = fetch) {
   };
   const live = i => !i.removed_at;
   // real links only (4 Dec 2026): copied / backed up / moved from it, or the other copy of the same card in the same round; a line that only shares the name is not a copy
-  const sibsOf = i => { const mine = copiesByLine.get(i.id) || []; const ids = new Set();
-    ccopies.forEach(c => { if (mine.some(m => m.card === c.card && m.cycle === c.cycle && m.id !== c.id)) (c.items || []).forEach(x => ids.add(x)); }); return ids; };
-  const otherCopies = i => { const sib = sibsOf(i); return items.filter(x => x.id !== i.id && live(x) && x.drive !== i.drive && (x.from_item === i.id || x.id === i.from_item || (i.from_item && x.from_item === i.from_item) ||
-    sib.has(x.id))).map(place); };
+  // copies of copies count too (6 Dec 2026, M2 → NAS → another HDD): one family per chain of from_item links (also through removed
+  // or moved lines) and per card round; every live family member on another drive is a copy
+  const up = new Map(), find = a => { let r = a; while (up.has(r) && up.get(r) !== r) r = up.get(r); return r; };
+  const join = (a, b) => { if (!a || !b) return; if (!up.has(a)) up.set(a, a); if (!up.has(b)) up.set(b, b); const ra = find(a), rb = find(b); if (ra !== rb) up.set(ra, rb); };
+  items.forEach(x => { if (!up.has(x.id)) up.set(x.id, x.id); if (x.from_item) join(x.id, x.from_item); });
+  const rounds = new Map(); ccopies.forEach(c => { const k = c.card + '|' + c.cycle; if (!rounds.has(k)) rounds.set(k, []); rounds.get(k).push(...(c.items || [])); });
+  rounds.forEach(ids => { for (let n = 1; n < ids.length; n++) join(ids[0], ids[n]); });
+  const fam = new Map(); items.forEach(x => { if (!live(x)) return; const r = find(x.id); if (!fam.has(r)) fam.set(r, []); fam.get(r).push(x); });
+  const otherCopies = i => (fam.get(find(i.id)) || []).filter(x => x.id !== i.id && x.drive !== i.drive).map(place);
 
   const sheets = [];
   const add = (name, head, list, row) => sheets.push({ name, rows: [head].concat(list.map(row)) });
