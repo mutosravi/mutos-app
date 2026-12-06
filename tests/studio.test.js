@@ -1073,18 +1073,30 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   }
   T.drive_items.delete(bkF.id);   // leave the rest of the story as it was
   // Backup by client (5 Dec 2026, Ravi): one row per client, fully / partly / not backed up; open it for his main folder on each drive
-  { const mk = (drive, title, path, what, from) => { const id = crypto.randomUUID(); T.drive_items.set(id, { id, drive, title, what, path, size_label: '10 GB', files: 5, from_item: from || null, added_at: '2026-12-05T00:00:00Z', removed_at: null }); return id; };
+  { const mk = (drive, title, path, what, from, size) => { const id = crypto.randomUUID(); T.drive_items.set(id, { id, drive, title, what, path, size_label: size || '10 GB', files: 5, from_item: from || null, added_at: '2026-12-05T00:00:00Z', removed_at: null }); return id; };
     const m1 = DRV('M 1').id, d2 = DRV('Dibba 2').id, made = [];
     const zh = mk(m1, 'Zara Kapoor · Haldi', 'Zara Kapoor/Haldi', 'raw'), zb = mk(d2, 'Zara Kapoor · Haldi', 'Zara Kapoor/Haldi', 'backup', zh);
     made.push(zh, zb, mk(m1, 'Zara Kapoor · Mehndi', 'Zara Kapoor/Mehndi', 'raw'));
     made.push(mk(DRV('M 5').id, 'Zara Kapoor · Haldi', 'Zara HDD/Haldi', 'backup', zb));   // copied FROM the Dibba 2 copy (6 Dec 2026: copies of copies count)
     const yf = mk(m1, 'Yash Full · Wedding', 'Yash Full/Wedding', 'raw'); made.push(yf, mk(d2, 'Yash Full · Wedding', 'Archive/Yash Full/Wedding', 'backup', yf), mk(m1, 'Xavi None · Sangeet', 'Xavi None/Sangeet', 'raw'));
+    const wr = mk(m1, 'Wren Twice · Wedding', 'Wren Twice/Wedding', 'raw', null, '50 GB'), wb = mk(d2, 'Wren Twice · Wedding', 'Wren Twice/Wedding', 'backup', wr, '50 GB');
+    made.push(wr, wb, mk(DRV('M 5').id, 'Wren Twice · Wedding', 'Wren Twice/Wedding', 'backup', wb, '50 GB'));
     await owner.reload(); await owner.waitForSelector('#tab-drives [data-dv="backup"]'); await owner.click('#tab-drives [data-dv="backup"]'); await owner.waitForSelector('#bk-list');
     const rowTxt = n => owner.textContent('.bkc[data-bkc="' + n + '"] summary').catch(() => '');
     ok(/Partly · 3 of 4/.test(await rowTxt('Zara Kapoor')) && /Not backed up/.test(await rowTxt('Xavi None')) && !(await owner.$('.bkc[data-bkc="Yash Full"]')) && !(await owner.$('.bkc[data-bkc="Zara Kapoor · Haldi"]')),
       'Drives → Backup by client: one row per client (not per subfolder); "Not fully backed up" lists Zara (partly, 3 of 4) and Xavi (not backed up), not Yash');
     await owner.click('[data-bkf="full"]'); await owner.waitForSelector('.bkc[data-bkc="Yash Full"]');
-    ok(/Fully backed up/.test(await rowTxt('Yash Full')) && !(await owner.$('.bkc[data-bkc="Zara Kapoor"]')), '"Fully backed up" lists Yash');
+    ok(/Single backup/.test(await rowTxt('Yash Full')) && /Double backup/.test(await rowTxt('Wren Twice')) && !(await owner.$('.bkc[data-bkc="Zara Kapoor"]')), '"All backed up" lists Yash (single backup) and Wren (double backup)');
+    ok(/50 GB/.test(await rowTxt('Wren Twice')) && !/150 GB/.test(await rowTxt('Wren Twice')) && /last copied/.test(await rowTxt('Wren Twice')), 'a client row shows his data size once (50 GB, not the 3 copies added up) and when it was last copied');
+    await owner.click('[data-bkf="once"]'); await owner.waitForSelector('.bkc[data-bkc="Yash Full"]');
+    ok(!(await owner.$('.bkc[data-bkc="Wren Twice"]')), '"Single backup" leaves out a client on 3 drives');
+    await owner.click('[data-bkf="twice"]'); await owner.waitForSelector('.bkc[data-bkc="Wren Twice"]');
+    ok(!(await owner.$('.bkc[data-bkc="Yash Full"]')), '"Double backup +" lists Wren only');
+    await owner.click('[data-bkf="full"]'); await owner.selectOption('#bk-sort', 'big'); await owner.waitForSelector('#bk-sort');
+    const order = () => owner.$$eval('.bkc', r => r.map(x => x.dataset.bkc).filter(n => n === 'Wren Twice' || n === 'Yash Full').join(','));
+    const big = await order(); await owner.selectOption('#bk-sort', 'small'); const small = await order();
+    ok(big === 'Wren Twice,Yash Full' && small === 'Yash Full,Wren Twice', 'Sort: biggest first puts Wren (50 GB) above Yash (10 GB); smallest first the other way');
+    await owner.selectOption('#bk-sort', 'status');
     await owner.click('[data-bkf="all"]'); await owner.fill('#bk-q', 'zara'); await owner.waitForFunction(() => document.querySelectorAll('.bkc').length === 1);
     await owner.click('.bkc[data-bkc="Zara Kapoor"] summary');
     const fz = await owner.$$eval('.bkc[data-bkc="Zara Kapoor"] .bkf', b => b.map(x => x.dataset.fp + '|' + x.textContent));
@@ -1092,6 +1104,11 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     await owner.click('.bkc[data-bkc="Zara Kapoor"] .bkf[data-fd="' + m1 + '"]'); await owner.waitForSelector('.dsub[data-cd="Zara Kapoor/Mehndi"]');
     ok(/no backup/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Mehndi"]')) && /backed up/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Haldi"]')), '… and a tap opens that folder in M 1, where Mehndi says "no backup"');
     ok(/on Dibba 2, M 5/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Haldi"]')), 'a copy made FROM the Dibba 2 copy (on M 5) shows under M 1\'s Haldi too: "on Dibba 2, M 5"');
+    await owner.selectOption('#dt-lvl', 'none'); await owner.waitForFunction(() => !document.querySelector('.dsub[data-cd="Zara Kapoor/Haldi"]'));
+    ok(!!(await owner.$('.dsub[data-cd="Zara Kapoor/Mehndi"]')), 'inside a drive, "No backup" shows only Mehndi');
+    await owner.selectOption('#dt-lvl', 'twice'); await owner.waitForFunction(() => !document.querySelector('.dsub[data-cd="Zara Kapoor/Mehndi"]'));
+    ok(!!(await owner.$('.dsub[data-cd="Zara Kapoor/Haldi"]')), '… "Double +" shows Haldi (on 3 drives: M 1, Dibba 2, M 5)');
+    await owner.selectOption('#dt-lvl', 'all');
     made.forEach(id => T.drive_items.delete(id)); await owner.fill('#bk-q', '').catch(() => {});
     await owner.reload(); await owner.waitForSelector('#tab-drives [data-dv="all"]'); await owner.click('#tab-drives [data-dv="all"]');
   }

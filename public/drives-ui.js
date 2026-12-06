@@ -20,7 +20,7 @@
 
   function mount(el, opts) {
     const c = opts.c, toast = opts.toast;
-    let drives = [], items = [], moves = [], dir = [], copies = [], cardsAll = [], goneLinks = [], famBuilt = null, view = 'all', q = '', bkF = 'notfull', bkQ = '';
+    let drives = [], items = [], moves = [], dir = [], copies = [], cardsAll = [], goneLinks = [], famBuilt = null, view = 'all', q = '', bkF = 'notfull', bkQ = '', tLvl = 'all', tSort = (() => { try { return localStorage.getItem('mutos-tree-sort') || 'name'; } catch (e) { return 'name'; } })(), bkSort = (() => { try { return localStorage.getItem('mutos-bk-sort') || 'status'; } catch (e) { return 'status'; } })();
     // a folder = one line of the register: its file count (typed, or from the card copy), the cards whose footage is in it, its other copies
     const filesOf = it => it.files != null ? it.files : (copies.filter(x => (x.items || []).includes(it.id)).reduce((n, x) => n + (x.files || 0), 0) || null);
     const cardsIn = it => { const ids = new Set(copies.filter(x => (x.items || []).includes(it.id) || (it.from_item && (x.items || []).includes(it.from_item))).map(x => x.card)); return cardsAll.filter(k => ids.has(k.id)); };
@@ -116,15 +116,27 @@
       function clientBackup() {
         const live = drives.filter(d => d.status !== 'retired').map(d => d.id), by = new Map();
         items.forEach(it => { if (!live.includes(it.drive)) return; const n = clientOf(it) || 'Not in a folder'; if (!by.has(n)) by.set(n, []); by.get(n).push(it); });
+        // levels (6 Dec 2026, Ravi: "Filtering option for data backed up, single backup and even double backup … sorted by date, size"):
+        // each line's number of other copies; the client's level is his weakest line (none / part / once / twice = 2 or more)
         const rows = [];
-        by.forEach((list, name) => { const need = list.filter(needsCopy); if (!need.length) return; const safe = need.filter(it => copiesOf(it).length).length;
-          rows.push({ name, list, need: need.length, safe, st: safe === need.length ? 'full' : safe ? 'part' : 'none' }); });
-        const cnt = k => rows.filter(r => k === 'all' || (k === 'notfull' ? r.st !== 'full' : r.st === k)).length;
-        const F = [['notfull', 'Not fully backed up'], ['part', 'Partly'], ['none', 'Not backed up'], ['full', 'Fully backed up'], ['all', 'All']];
+        by.forEach((list, name) => { const need = list.filter(needsCopy); if (!need.length) return;
+          const ns = need.map(it => copiesOf(it).length), safe = ns.filter(n => n > 0).length, min = Math.min(...ns);
+          const fam = family(), seen = new Set(); let gb = 0; need.forEach(it => { const r = fam.find(it.id); if (seen.has(r)) return; seen.add(r); gb += gbOf(it.size_label); });
+          const last = list.reduce((m, it) => (it.added_at || '') > m ? it.added_at || '' : m, '');
+          rows.push({ name, list, need: need.length, safe, min, gb, last, st: !safe ? 'none' : safe < need.length ? 'part' : min >= 2 ? 'twice' : 'once' }); });
+        const inF = (r, k) => k === 'all' || (k === 'notfull' ? r.st === 'none' || r.st === 'part' : k === 'full' ? r.st === 'once' || r.st === 'twice' : r.st === k);
+        const cnt = k => rows.filter(r => inF(r, k)).length;
+        const F = [['notfull', 'Not fully backed up'], ['none', 'Not backed up'], ['part', 'Partly'], ['once', 'Single backup'], ['twice', 'Double backup +'], ['full', 'All backed up'], ['all', 'All']];
+        const S = [['status', 'Least backed up first'], ['new', 'Newest copies first'], ['old', 'Oldest copies first'], ['big', 'Biggest first'], ['small', 'Smallest first'], ['az', 'Name A–Z'], ['za', 'Name Z–A']];
+        const RANK = { none: 0, part: 1, once: 2, twice: 3 };
+        const cmp = { status: (a, b) => RANK[a.st] - RANK[b.st] || (a.safe / a.need) - (b.safe / b.need) || nat(a.name, b.name),
+          new: (a, b) => String(b.last).localeCompare(String(a.last)) || nat(a.name, b.name), old: (a, b) => String(a.last).localeCompare(String(b.last)) || nat(a.name, b.name),
+          big: (a, b) => b.gb - a.gb || nat(a.name, b.name), small: (a, b) => a.gb - b.gb || nat(a.name, b.name), az: (a, b) => nat(a.name, b.name), za: (a, b) => nat(b.name, a.name) };
         const bq = bkQ.trim().toLowerCase();
-        const show = rows.filter(r => (bkF === 'all' || (bkF === 'notfull' ? r.st !== 'full' : r.st === bkF)) && (!bq || r.name.toLowerCase().includes(bq)))
-          .sort((a, b) => ({ none: 0, part: 1, full: 2 })[a.st] - ({ none: 0, part: 1, full: 2 })[b.st] || (a.safe / a.need) - (b.safe / b.need) || nat(a.name, b.name));
-        const pill = r => r.st === 'full' ? '<span class="pill ok">✓ Fully backed up</span>' : r.st === 'part' ? '<span class="pill wait">⚠ Partly · ' + r.safe + ' of ' + r.need + '</span>' : '<span class="pill no">✗ Not backed up</span>';
+        const show = rows.filter(r => inF(r, bkF) && (!bq || r.name.toLowerCase().includes(bq))).sort(cmp[bkSort] || cmp.status);
+        const pill = r => r.st === 'twice' ? '<span class="pill ok">✓✓ ' + (r.min > 2 ? r.min + ' backups' : 'Double backup') + '</span>' : r.st === 'once' ? '<span class="pill ok">✓ Single backup</span>'
+          : r.st === 'part' ? '<span class="pill wait">⚠ Partly · ' + r.safe + ' of ' + r.need + '</span>' : '<span class="pill no">✗ Not backed up</span>';
+        const gbText = g => !g ? '' : g >= 1000 ? (Math.round(g / 100) / 10) + ' TB' : Math.round(g) + ' GB';
         const mainOf = (it, name) => { const segs = pathOf(it).split('/'), n = name.toLowerCase(); const i = segs.findIndex(g => g.toLowerCase().includes(n) || (g.length > 2 && n.includes(g.toLowerCase()))); return segs.slice(0, (i < 0 ? 0 : i) + 1).join('/'); };
         const inner = r => { const f = new Map(); r.list.forEach(it => { const k = it.drive + '|' + mainOf(it, r.name); if (!f.has(k)) f.set(k, []); f.get(k).push(it); });
           return [...f.entries()].map(([k, list]) => { const [dr, path] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)], d = drives.find(x => x.id === dr) || {};
@@ -133,9 +145,11 @@
               '<span style="flex:0 0 auto;display:flex;align-items:center;gap:4px"><span style="display:inline-flex;flex-direction:column;align-items:flex-end">' + backupBadge(list) + '</span> ›</span></button>' }; })
             .sort((a, b) => nat(a.d.name || '', b.d.name || '') || nat(a.path, b.path)).map(x => x.html).join(''); };
         return '<div class="chips" id="bk-f" style="margin:2px 0 6px">' + F.map(([k, l]) => '<button type="button" class="chip-b' + (bkF === k ? ' on' : '') + '" data-bkf="' + k + '">' + esc(l) + ' (' + cnt(k) + ')</button>').join('') + '</div>' +
-          '<input class="in" type="search" id="bk-q" placeholder="Find a client" value="' + esc(bkQ) + '" style="width:100%;margin:0 0 8px" data-nosuggest>' +
+          '<div style="display:flex;gap:8px;margin:0 0 8px;flex-wrap:wrap"><input class="in" type="search" id="bk-q" placeholder="Find a client" value="' + esc(bkQ) + '" style="flex:1 1 200px;min-width:0" data-nosuggest>' +
+          '<select class="in" id="bk-sort" aria-label="Sort" style="flex:0 1 220px">' + S.map(([k, l]) => '<option value="' + k + '"' + (bkSort === k ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div>' +
           (show.length ? '<div id="bk-list">' + show.map(r => '<details class="card bkc" data-bkc="' + esc(r.name) + '" style="padding:0 14px;margin-bottom:8px"><summary style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:11px 0;cursor:pointer;list-style:none">' +
-            '<span><b>' + esc(r.name) + '</b><br><span class="meta" style="display:inline">' + r.need + ' item' + (r.need === 1 ? '' : 's') + ' to keep twice · ' + (r.need - r.safe ? (r.need - r.safe) + ' without a second copy' : 'all have a second copy') + '</span></span>' + pill(r) + '</summary>' +
+            '<span><b>' + esc(r.name) + '</b><br><span class="meta bkc-meta" style="display:inline">' + esc([r.need + ' item' + (r.need === 1 ? '' : 's') + ' · ' + (r.need - r.safe ? (r.need - r.safe) + ' without a second copy' : r.min >= 2 ? 'every item on 3+ drives' : 'every item on 2 drives'),
+              gbText(r.gb), r.last ? 'last copied ' + W.dayShort(String(r.last).slice(0, 10)) : ''].filter(Boolean).join(' · ')) + '</span></span>' + pill(r) + '</summary>' +
             '<div class="bkc-in" style="padding-bottom:8px">' + inner(r) + '</div></details>').join('') + '</div>'
             : '<div class="empty">' + (rows.length ? 'No client here.' : 'Nothing on the drives needs a backup yet.') + '</div>');
       }
@@ -152,6 +166,7 @@
       }
       el.querySelectorAll('[data-dv]').forEach(b => b.addEventListener('click', () => { view = b.dataset.dv; render(); }));
       el.querySelectorAll('[data-bkf]').forEach(b => b.addEventListener('click', () => { bkF = b.dataset.bkf; render(); }));
+      const bks = el.querySelector('#bk-sort'); if (bks) bks.addEventListener('change', () => { bkSort = bks.value; try { localStorage.setItem('mutos-bk-sort', bkSort); } catch (e) {} render(); });
       const bkq = el.querySelector('#bk-q'); if (bkq) bkq.addEventListener('input', () => { bkQ = bkq.value; clearTimeout(render.b); render.b = setTimeout(() => { render(); const x = el.querySelector('#bk-q'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 300); });
       const dq = el.querySelector('#dq'); dq.addEventListener('input', () => { q = dq.value; clearTimeout(render.t); render.t = setTimeout(() => { render(); const x = el.querySelector('#dq'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 300); });
       const add = el.querySelector('#dadd'); if (add) add.addEventListener('click', () => editDrive(null));
@@ -287,11 +302,29 @@
           '<span><span aria-hidden="true">🗂</span> ' + esc(it.title) + '<br><span class="meta" style="display:inline">' + esc([whatLabel(it.what), f != null ? f + ' files' : '', it.size_label || ''].filter(Boolean).join(' · ')) + '</span></span>' +
           '<span style="flex:0 0 auto;display:flex;align-items:center;gap:4px"><span style="display:inline-flex;flex-direction:column;align-items:flex-end">' + (cp.length ? '<span class="pill ok">✓ ' + cp.length + ' more cop' + (cp.length > 1 ? 'ies' : 'y') + '</span>' + onDrives([it]) : it.no_backup ? '<span class="pill mute">no backup needed</span>' : it.what === 'raw' ? '<span class="pill wait">no backup</span>' : it.what === 'backup' ? '<span class="pill wait">only copy</span>' : '') + '</span> ›</span></button>'); };
       const others = drives.filter(x => x.id !== d.id && x.status === 'in_use');
-      box.innerHTML = head + (its.length ? crumbs : '') +
-        (!its.length ? '<p class="sub">Nothing listed yet.</p>' : !here.length ? '<p class="sub">This folder is empty.</p>' :
-          [...sub.entries()].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })).map(folderRow).join('') + inside.sort((a, b) => a.title.localeCompare(b.title)).map(itemRow).join('')) +
+      // filter by backup level + sort (6 Dec 2026, Ravi: "Filtering option for data backed up, single backup and even double backup in drives. Sorted by date, size")
+      // a folder's level = its weakest line (one line with no copy makes it "no backup" / partly); lines that need no copy are left out
+      const lvlOf = list => { const need = list.filter(needsCopy); if (!need.length) return 'nb'; const ns = need.map(it => copiesOf(it).length), m = Math.min(...ns);
+        return !ns.some(n => n > 0) ? 'none' : m === 0 ? 'part' : m >= 2 ? 'twice' : 'once'; };
+      const LV = [['all', 'All'], ['none', 'No backup'], ['part', 'Partly'], ['once', 'Single backup'], ['twice', 'Double +']];
+      const lvOk = list => tLvl === 'all' || lvlOf(list) === tLvl;
+      const newest = list => list.reduce((m, it) => (it.added_at || '') > m ? it.added_at || '' : m, '');
+      const TS = [['name', 'Name'], ['new', 'Newest first'], ['old', 'Oldest first'], ['big', 'Biggest first'], ['small', 'Smallest first'], ['files', 'Most files']];
+      const ord = (A, B, nameA, nameB) => ({ new: () => String(newest(B)).localeCompare(String(newest(A))), old: () => String(newest(A)).localeCompare(String(newest(B))),
+        big: () => sumGb(B) - sumGb(A), small: () => sumGb(A) - sumGb(B), files: () => (sumFiles(B) || 0) - (sumFiles(A) || 0) }[tSort] || (() => 0))() || nameA.localeCompare(nameB, 'en', { numeric: true });
+      const subs = [...sub.entries()].filter(([, l]) => lvOk(l)).sort((a, b) => ord(a[1], b[1], a[0], b[0]));
+      const ins = inside.filter(it => lvOk([it])).sort((a, b) => ord([a], [b], a.title, b.title));
+      const tbar = here.length ? '<div id="dt-bar" style="display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 6px"><select class="in" id="dt-lvl" aria-label="Show" style="flex:1 1 150px">' + LV.map(([k, l]) => '<option value="' + k + '"' + (tLvl === k ? ' selected' : '') + '>' + (k === 'all' ? 'Show: all' : esc(l)) + '</option>').join('') + '</select>' +
+        '<select class="in" id="dt-sort" aria-label="Sort" style="flex:1 1 150px">' + TS.map(([k, l]) => '<option value="' + k + '"' + (tSort === k ? ' selected' : '') + '>Sort: ' + esc(l) + '</option>').join('') + '</select></div>' : '';
+      box.innerHTML = head + (its.length ? crumbs : '') + tbar +
+        (!its.length ? '<p class="sub">Nothing listed yet.</p>' : !here.length ? '<p class="sub">This folder is empty.</p>' : !subs.length && !ins.length ? '<p class="sub">Nothing here with this backup level. <button type="button" class="x" id="dt-clear">Show all</button></p>' :
+          subs.map(folderRow).join('') + ins.map(itemRow).join('')) +
         (P && opts.staff && here.length && others.length ? '<div class="card" style="margin-top:10px;padding:10px 12px"><b>Back up "' + esc(segs[segs.length - 1]) + '"</b><p class="sub" style="margin:2px 0 6px">Copy the folder in Finder first, then record it here: everything in it (' + here.length + ' item' + (here.length === 1 ? '' : 's') + ', ' + gbText(sumGb(here)) + ') is listed on that drive in the same folders, and the cards in it with one copy turn <b>Copied ✓</b>.</p>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap"><select class="in" id="tb-to" style="flex:1 1 180px"><option value="">Backed up to…</option>' + others.map(x => '<option value="' + x.id + '">' + esc(x.name + (x.size_label ? ' · ' + x.size_label : '')) + '</option>').join('') + '</select><button type="button" class="pillbtn" id="tb-go">Record the backup</button></div></div>' : '');
+      const lv = box.querySelector('#dt-lvl'), so = box.querySelector('#dt-sort'), cl = box.querySelector('#dt-clear');
+      if (lv) lv.addEventListener('change', () => { tLvl = lv.value; drawTree(bg, d, its, P); });
+      if (so) so.addEventListener('change', () => { tSort = so.value; try { localStorage.setItem('mutos-tree-sort', tSort); } catch (e) {} drawTree(bg, d, its, P); });
+      if (cl) cl.addEventListener('click', () => { tLvl = 'all'; drawTree(bg, d, its, P); });
       // move / rename folders within this drive (030): tick folders or items, pick where they go
       if (edit && here.length) {
         const allFolders = [...new Set(its.flatMap(it => { const sg = pathOf(it).split('/'); return sg.map((x, i) => sg.slice(0, i + 1).join('/')); }))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
