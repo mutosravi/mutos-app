@@ -1323,6 +1323,8 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     await owner.check(fr + '.af-on'); await owner.fill(fr + '.af-link', 'https://drive.google.com/frames');
     await owner.check(raw + '.af-on'); ok(await owner.isHidden(raw + '.af-expbox'), 'no link yet: no "Download till" row');
     await owner.fill(raw + '.af-link', 'https://drive.google.com/raw');
+    await owner.evaluate(() => { window.__copied = null; }); await owner.click(raw + '.af-copy1'); await owner.waitForFunction(() => window.__copied);
+    ok(await owner.evaluate(() => window.__copied) === 'https://drive.google.com/raw', 'every other service has "Copy link" too (copies the link itself)');
     ok(await owner.isHidden(fr + '.af-expbox') && await owner.isVisible(raw + '.af-expbox'), 'with a link: "Download till" shows for Raw JPGs, never for a photo frame');
     await owner.fill(fr + '.af-link', ''); await owner.uncheck(fr + '.af-on'); await owner.fill(raw + '.af-link', ''); await owner.uncheck(raw + '.af-on');
   }
@@ -1357,10 +1359,12 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     const kd = crypto.randomUUID(); T.client_deliveries.set(kd, { id: kd, wedding_key: wed.key, title: 'Kwikpic Face Recognition (Partial access)', status: 'ready', sort: 8, link: 'https://kwikpic.in/g/guests-1', code: 'H4Q9', note: 'For your guests' });
     await fam.reload(); await fam.waitForSelector('[data-open="deliv"]'); await fam.click('[data-open="deliv"]');
     await fam.evaluate(() => { window.__copied = null; try { Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__copied = t; return Promise.resolve(); } }, configurable: true }); } catch (e) { navigator.clipboard.writeText = t => { window.__copied = t; return Promise.resolve(); }; } });
-    await fam.click('[data-card="deliv"] .dl-copy'); await fam.waitForFunction(() => window.__copied);
+    await fam.click('[data-card="deliv"] .dl:has(.dl-code) .dl-copy'); await fam.waitForFunction(() => window.__copied);
     { const fc = await fam.evaluate(() => window.__copied), wh = decodeURIComponent(await fam.getAttribute('[data-card="deliv"] .dl-wa', 'href'));
-      ok(/Link: https:\/\/kwikpic\.in\/g\/guests-1/.test(fc) && /Code: H4Q9/.test(fc) && /H4Q9/.test(await fam.textContent('[data-card="deliv"] .dl-code')) && (await fam.$$('[data-card="deliv"] .dl-copy')).length === 1 && /guests-1[\s\S]*Code: H4Q9/.test(wh),
-        'family: the Kwikpic gallery shows its code, "Copy link + code" and "Share on WhatsApp" (link and code); the Reel has neither'); }
+      ok(/Link: https:\/\/kwikpic\.in\/g\/guests-1/.test(fc) && /Code: H4Q9/.test(fc) && /H4Q9/.test(await fam.textContent('[data-card="deliv"] .dl-code')) && (await fam.$$('[data-card="deliv"] .dl-copy')).length === 2 && /guests-1[\s\S]*Code: H4Q9/.test(wh),
+        'family: the Kwikpic gallery shows its code, "Copy link + code" and "Share on WhatsApp" (link and code)'); }
+    await fam.evaluate(() => { window.__copied = null; }); await fam.click('[data-card="deliv"] .dl:has(a[href="https://drive.google.com/reel"]) .dl-copy'); await fam.waitForFunction(() => window.__copied);
+    ok(await fam.evaluate(() => window.__copied) === 'https://drive.google.com/reel', 'family: the Reel has "Copy link" too (the link itself)');
     T.client_deliveries.delete(kd); }
   if (process.env.SHOTS) await fam.screenshot({ path: path.join(SHOTS, 'client-after.png'), fullPage: true });
   { // 046: a download link has a last day; after it the family no longer gets the link and Home lists it for deleting

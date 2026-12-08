@@ -291,6 +291,10 @@
     root.querySelectorAll('.af-copy').forEach(b => { if (b._wc) return; b._wc = 1; b.addEventListener('click', async () => {
       const row = b.closest('.af-svc'), v = row.querySelector('.af-link').value.trim(), cd = (row.querySelector('.af-code') || {}).value || ''; if (!v) { api.toast('Paste the Kwikpic link first.'); return; }
       api.toast(await copyText(kwikText(row.dataset.title, v, cd.trim(), root.dataset.wtitle || '')) ? (cd.trim() ? 'Link and code copied.' : 'Link copied (no code typed).') : 'Could not copy: select the link and copy it.'); }); });
+    // Copy link on every service (8 Dec 2026, Ravi: "add copy link option on all after shoot delivery")
+    root.querySelectorAll('.af-copy1').forEach(b => { if (b._wc) return; b._wc = 1; b.addEventListener('click', async () => {
+      const v = b.closest('.af-svc').querySelector('.af-link').value.trim(); if (!v) { api.toast('Paste the link first.'); return; }
+      api.toast(await copyText(v) ? 'Link copied.' : 'Could not copy: select the link and copy it.'); }); });
     root.querySelectorAll('.af-wa1').forEach(a => { if (a._ww) return; a._ww = 1; a.addEventListener('click', e => {
       const row = a.closest('.af-svc'), v = row.querySelector('.af-link').value.trim(), cd = (row.querySelector('.af-code') || {}).value.trim();
       if (!v) { e.preventDefault(); api.toast('Paste the Kwikpic link first.'); return; }
@@ -328,7 +332,8 @@
       '<div class="af-more" style="display:' + (r.on ? 'grid' : 'none') + ';grid-template-columns:auto 1fr;gap:6px;margin-top:6px"><select class="sb-field af-st">' + DSTAT.map(([k, t]) => '<option value="' + k + '"' + (r.status === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
       '<input class="sb-field af-link" type="url" placeholder="Link (Drive, gallery…) when ready" value="' + esc(r.link) + '" data-nosuggest>' +
       (isKwik(r.title) ? '<div class="af-kwik" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input class="sb-field af-code" placeholder="Kwikpic code" maxlength="40" value="' + esc(r.code || '') + '" style="flex:0 1 150px;width:auto" data-nosuggest autocomplete="off">' +
-        '<button type="button" class="sb-btn-sm secondary af-copy" title="Copy the link and the code">Copy link + code</button><a class="sb-btn-sm wa af-wa1" href="#" target="_blank" rel="noopener">WhatsApp to the family</a></div>' : '') +
+        '<button type="button" class="sb-btn-sm secondary af-copy" title="Copy the link and the code">Copy link + code</button><a class="sb-btn-sm wa af-wa1" href="#" target="_blank" rel="noopener">WhatsApp to the family</a></div>'
+        : '<div class="af-lact" style="grid-column:1/-1;display:flex;gap:6px"><button type="button" class="sb-btn-sm secondary af-copy1" title="Copy this link">Copy link</button></div>') +
       '<input class="sb-field af-note" placeholder="Note for the family (optional)" maxlength="300" value="' + esc(r.note) + '" style="grid-column:1/-1" data-nosuggest>' +
       '<div class="af-expbox" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="sb-manage-sub" style="display:inline">Download till</span>' +
         '<input class="sb-field af-exp" type="date" value="' + esc(r.exp || '') + '" style="width:auto;flex:0 1 160px">' +
@@ -839,7 +844,7 @@
         (pays.length ? '<div class="fd-famh">Package payments</div>' + pays.map(p => row(dShort(p.paid_on), inr(p.amount) + (p.mode ? ' · ' + esc(p.mode) : '') + (p.note ? ' <i>' + esc(p.note) + '</i>' : ''))).join('') : '')
         : '<div class="fd-none">No package or bills linked.</div>');
       const ds = dels.filter(d => d.wedding_key === w.key), DS = { waiting: 'Not started', editing: 'Being edited', ready: 'Ready', delivered: 'Delivered' };
-      h += sec('Photos & films', ds.map(d => row(d.title, esc(DS[d.status] || d.status) + (d.link ? ' · <a href="' + esc(d.link) + '" target="_blank" rel="noopener">link</a>' : '') + (d.expires_on ? ' <i>(till ' + esc(dShort(d.expires_on)) + ')</i>' : ''))).join(''));
+      h += sec('Photos & films', ds.map(d => row(d.title, esc(DS[d.status] || d.status) + (d.link ? ' · <a href="' + esc(d.link) + '" target="_blank" rel="noopener">link</a> · <button type="button" class="x fd-cp" data-cplink="' + esc(d.link) + '" style="font:inherit;color:inherit;text-decoration:underline;background:none;border:0;padding:0;cursor:pointer">copy link</button>' : '') + (d.expires_on ? ' <i>(till ' + esc(dShort(d.expires_on)) + ')</i>' : ''))).join(''));
       const rs = reqs.filter(r => r.wedding_key === w.key);
       h += sec('Requests from the family', rs.map(r => row(dShort(String(r.at).slice(0, 10)), esc(r.what) + (r.note ? ' · ' + esc(r.note) : '') + ' <i>(' + esc(r.status) + (r.reply ? ': ' + esc(r.reply) : '') + ')</i>')).join(''));
     }
@@ -856,6 +861,7 @@
       '<div class="sb-modal-foot"><button type="button" class="secondary" id="fd-back">← Clients</button></div>', true);
     const again = () => fullWin(w, back);
     modal.querySelector('#fd-back').addEventListener('click', () => (back || open)());
+    modal.querySelectorAll('[data-cplink]').forEach(b => b.addEventListener('click', async () => { api.toast(await copyText(b.dataset.cplink) ? 'Link copied.' : 'Could not copy: open the link and copy it.'); }));
     modal.querySelectorAll('[data-fd]').forEach(b => b.addEventListener('click', () => {
       const k = b.dataset.fd; if (k === 'data') dataWin(w, again); else if (k === 'hist') histWin(w, again); else if (k === 'book') booking(w); else if (k === 'after') afterWin(w);
     }));
