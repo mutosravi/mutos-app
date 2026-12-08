@@ -521,6 +521,22 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     ok((await owner.$$eval('#cl-list .cl-row', rs => rs.filter(r => r.style.display !== 'none').length)) >= 1, 'a search box on Coming up too');
     await owner.selectOption('#cl-sort', 'date'); await owner.waitForTimeout(200);
     for (let i = 0; i < 3 && await owner.$('.sb-modal-overlay'); i++) { await owner.keyboard.press('Escape'); await owner.waitForTimeout(150); }
+    // dates sort by their year (9 Dec 2026, Ravi: Jan / Feb 2027 clients came first): a client next year shows its year and comes
+    // after this year's in Coming up; in Find client data, clients whose shoots have started come before the coming ones
+    { const ny = String(+istDay().slice(0, 4) + 1) + '-01-20', mk = (id, name, wed, d) => T.docs.set('events/' + id, { collection: 'events', id, data: { id, name, wedding: wed, date: d, slot: 'Evening', status: 'confirmed', assignments: [], equipmentIds: [], assistantIds: [] } });
+      mk('ny-1', 'Nextyear Wedding', 'Nextyear', ny); mk('lw-1', 'Lastweek Wedding', 'Lastweek', istDay(-7));
+      await owner.reload(); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 });
+      await owner.evaluate(() => window.MUTOS_CLIENTS.open()); await owner.waitForSelector('#cl-sort'); await owner.waitForTimeout(200);
+      const lbl = await owner.$eval('#cl-sort option[value="date"]', o => o.textContent), nb = await owner.$$eval('#cl-list .cl-row b', bs => bs.map(b => b.textContent.trim()));
+      const nyRow = await owner.$eval('#cl-list .cl-row:has(b:text-is("Nextyear"))', r => r.textContent).catch(() => '');
+      ok(/soonest first/.test(lbl) && nb[nb.length - 1] === 'Nextyear' && new RegExp(ny.slice(0, 4)).test(nyRow), 'Coming up → "Date, soonest first": next January\'s client comes last and its date shows the year (' + ny.slice(0, 4) + ')');
+      for (let i = 0; i < 3 && await owner.$('.sb-modal-overlay'); i++) { await owner.keyboard.press('Escape'); await owner.waitForTimeout(150); }
+      await owner.evaluate(() => window.MUTOS_CLIENTS.data()); await owner.waitForSelector('#fd-sort'); await owner.selectOption('#fd-sort', 'date'); await owner.waitForTimeout(200);
+      const fd = await owner.$$eval('#fd-list [data-dw] b', bs => bs.map(b => b.textContent.trim()));
+      ok(/recent first/.test(await owner.$eval('#fd-sort option[value="date"]', o => o.textContent)) && fd.indexOf('Lastweek') > -1 && fd.indexOf('Lastweek') < fd.indexOf('Nextyear'), 'Find client data → "Date, recent first": last week\'s client comes before next year\'s');
+      T.docs.delete('events/ny-1'); T.docs.delete('events/lw-1');
+      for (let i = 0; i < 3 && await owner.$('.sb-modal-overlay'); i++) { await owner.keyboard.press('Escape'); await owner.waitForTimeout(150); }
+      await owner.reload(); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); }
     // the top bar stays on top of the board while scrolling, the date bar under it
     await owner.click('#mutos-bar [data-mh-view="board"]'); await owner.waitForTimeout(400);
     await owner.evaluate(() => window.scrollTo(0, 4000)); await owner.waitForTimeout(200);
