@@ -534,6 +534,10 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
       await owner.evaluate(() => window.MUTOS_CLIENTS.data()); await owner.waitForSelector('#fd-sort'); await owner.selectOption('#fd-sort', 'date'); await owner.waitForTimeout(200);
       const fd = await owner.$$eval('#fd-list [data-dw] b', bs => bs.map(b => b.textContent.trim()));
       ok(/recent first/.test(await owner.$eval('#fd-sort option[value="date"]', o => o.textContent)) && fd.indexOf('Lastweek') > -1 && fd.indexOf('Lastweek') < fd.indexOf('Nextyear'), 'Find client data → "Date, recent first": last week\'s client comes before next year\'s');
+      await owner.selectOption('#fd-sort', 'up'); await owner.waitForTimeout(200);
+      const up = await owner.$$eval('#fd-list [data-dw] b', bs => bs.map(b => b.textContent.trim()));
+      ok(up.includes('Nextyear') && !up.includes('Lastweek') && up[up.length - 1] === 'Nextyear', '"Upcoming shoots (from today)": only clients with a shoot today or later, soonest first (last week\'s client is left out)');
+      await owner.selectOption('#fd-sort', 'date');
       T.docs.delete('events/ny-1'); T.docs.delete('events/lw-1');
       for (let i = 0; i < 3 && await owner.$('.sb-modal-overlay'); i++) { await owner.keyboard.press('Escape'); await owner.waitForTimeout(150); }
       await owner.reload(); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); }

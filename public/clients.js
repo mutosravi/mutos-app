@@ -127,7 +127,7 @@
   }
   let clientsTab = 'coming';
   // sort clients (20 Nov 2026, Ravi: "An option needed to sort client name by date, alphabet, etc."); remembered on this device
-  const SORTS = [['date', 'Date'], ['dater', 'Date, other way'], ['az', 'Name A–Z'], ['za', 'Name Z–A'], ['kind', 'Kind of client'], ['fns', 'Most functions']];
+  const SORTS = [['up', 'Upcoming shoots (from today)'], ['date', 'Date'], ['dater', 'Date, other way'], ['az', 'Name A–Z'], ['za', 'Name Z–A'], ['kind', 'Kind of client'], ['fns', 'Most functions']];
   const getSort = k => { try { return localStorage.getItem('mutos-sort-' + k) || 'date'; } catch (e) { return 'date'; } };
   const setSort = (k, v) => { try { localStorage.setItem('mutos-sort-' + k, v); } catch (e) {} };
   // date: coming = soonest first; past / all = most recent first
@@ -141,9 +141,13 @@
       return fa - fb || (fa ? String(a.first).localeCompare(String(b.first)) : String(b.last).localeCompare(String(a.last))); };
     const f = { date: byDate, dater: (a, b) => newestFirst ? String(a.first).localeCompare(String(b.first)) : String(b.last).localeCompare(String(a.last)), az: (a, b) => name(a).localeCompare(name(b)), za: (a, b) => name(b).localeCompare(name(a)),
       kind: (a, b) => String(a.occasion || 'wedding').localeCompare(String(b.occasion || 'wedding')) || byDate(a, b), fns: (a, b) => b.events.length - a.events.length || byDate(a, b) }[mode] || byDate;
+    // Upcoming shoots (9 Dec 2026, Ravi: "lists only shoots from today"): only clients with a shoot today or later, by their NEXT shoot
+    // (a wedding that started last week but has a function tomorrow counts by tomorrow), soonest first
+    if (mode === 'up') { const nx = w => (w.events.find(e => String(e.date) >= t) || {}).date || '';
+      return list.filter(w => nx(w)).sort((a, b) => nx(a).localeCompare(nx(b)) || name(a).localeCompare(name(b))); }
     return list.slice().sort(f);
   }
-  const sortSel = (id, v, recent) => '<select class="sb-field" id="' + id + '" aria-label="Sort" style="flex:0 0 auto;max-width:200px">' + SORTS.map(([k, l]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>Sort: ' + esc(k === 'date' ? (recent ? 'Date, recent first' : 'Date, soonest first') : k === 'dater' ? (recent ? 'Date, oldest first' : 'Date, latest first') : l) + '</option>').join('') + '</select>';
+  const sortSel = (id, v, recent, noUp) => '<select class="sb-field" id="' + id + '" aria-label="Sort" style="flex:0 0 auto;max-width:200px">' + SORTS.filter(([k]) => k !== 'up' || noUp !== true).map(([k, l]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>Sort: ' + esc(k === 'date' ? (recent ? 'Date, recent first' : 'Date, soonest first') : k === 'dater' ? (recent ? 'Date, oldest first' : 'Date, latest first') : l) + '</option>').join('') + '</select>';
   // opened from Needs you "Client itineraries" or the phone notice of a family's Send (3 Dec 2026, Ravi: "Client who have filled
   // their details must be shown on top first"): the families with new details come first under their own heading, whatever the sort.
   // Stays on while this window is moved around (tabs, sort, back from a client); Done turns it off.
@@ -155,10 +159,10 @@
     sync();
     // Coming up | Past (12 Nov 2026, Ravi: "what about clients? I need to see data copied"): past weddings with Data, History and payments
     const today = api.todayStr(), past = clientsTab === 'past';
-    const sortMode = getSort('clients');
+    const sortMode = past && getSort('clients') === 'up' ? 'date' : getSort('clients');   // Past has no upcoming shoots
     const ws = sortWs(past ? weddings(true).filter(w => w.last < today) : weddings(), sortMode, past);
     const tabs = '<div class="sb-btn-row" id="cl-tabs" style="padding:0 8px 6px"><button type="button" class="sb-btn-sm' + (past ? ' secondary' : '') + '" data-cltab="coming">Coming up</button><button type="button" class="sb-btn-sm' + (past ? '' : ' secondary') + '" data-cltab="past">Past</button>' +
-      '<input class="sb-field" id="cl-q" placeholder="' + (past ? 'Search a past client' : 'Search a client') + '" style="flex:1 1 160px;min-width:0">' + sortSel('cl-sort', sortMode, past) + '</div>';
+      '<input class="sb-field" id="cl-q" placeholder="' + (past ? 'Search a past client' : 'Search a client') + '" style="flex:1 1 160px;min-width:0">' + sortSel('cl-sort', sortMode, past, past) + '</div>';
     const pastRow = w => '<div class="sb-manage-row cl-past cl-row" data-q="' + esc((w.title + ' ' + w.events.map(e => e.name).join(' ')).toLowerCase()) + '" style="display:block;padding:10px 8px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:14px">' + esc(w.title) + '</b>' + occTag(w) + '<br><span class="sb-manage-sub">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '')) + '</span></div>' + moneyPill(w.key) + '</div>' +
       '<div class="sb-btn-row" style="margin-top:8px">' + (sup() ? '' : '<button type="button" class="sb-btn-sm" data-full="' + esc(w.key) + '">All details</button>') + '<button type="button" class="sb-btn-sm secondary" data-data="' + esc(w.key) + '">Data copied</button>' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-ren="' + esc(w.key) + '">Rename</button><button type="button" class="sb-btn-sm secondary" data-hist="' + esc(w.key) + '">History</button><button type="button" class="sb-btn-sm secondary" data-book="' + esc(w.key) + '">' + (bookings.some(b => b.wedding_key === w.key) ? 'Package & payments' : 'Add package') + '</button><button type="button" class="sb-btn-sm secondary" data-after="' + esc(w.key) + '">After shoot' + (claims.some(x => x.wedding_key === w.key && x.status === 'pending') ? ' · ₹ to check' : '') + '</button>') +
       // past clients get Gmails too (24 Nov 2026, Ravi: "No option to add gmail for past clients?"): the family signs in for their photos & films and payments
