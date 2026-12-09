@@ -298,6 +298,28 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   ok(T.money_txns.get(pay.id).status === 'cancelled' && T.sales_docs.get(inv.id).paid === 0, 'payment cancelled: the bill is unpaid again');
   await o.click('.mb-side [data-go="bank"]'); await o.waitForSelector('#tab-bank .bank');
   ok(/₹97,000/.test(await o.textContent('#tab-bank .bank')), 'and HDFC is back to ₹97,000 (1,00,000 − 3,000)');
+  // statements (9 Dec 2026, Ravi: "download statement in any account, bank accounts or cash, also the overall statement")
+  { const XLSX = require('vm').runInNewContext(fs.readFileSync(process.env.XLSX_JS || 'xlsx.full.min.js', 'utf8') + ';XLSX', {});
+    await o.click('#bk-stmt'); await o.waitForSelector('#st-acc');
+    ok(await o.inputValue('#st-acc') === '' && /opening/.test(await o.textContent('#st-sum')), 'Cash & Bank → Statement opens on "All accounts" with opening / in / out / closing');
+    await o.click('[data-per="all"]');
+    const [dl] = await Promise.all([o.waitForEvent('download'), o.click('#st-xlsx')]);
+    const wb = XLSX.read(fs.readFileSync(await dl.path()), { type: 'buffer' });
+    const rows = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1 });
+    const allR = rows('All accounts'), hd = wb.SheetNames.find(n => /HDFC/.test(n));
+    ok(/^Statement - All accounts - .*\.xlsx$/.test(dl.suggestedFilename()) && wb.SheetNames[0] === 'Summary' && hd, 'Excel: Summary, All accounts and one sheet per account (' + wb.SheetNames.join(', ') + ')');
+    const close = r => r[r.length - 1][r[0].length - 1];
+    ok(close(rows(hd)) === 97000 && !JSON.stringify(rows(hd)).includes('IN-231'), 'HDFC sheet closes at 97,000 and leaves out the cancelled IN-231');
+    ok(rows('Summary').some(r => r[0] === 'All accounts') && typeof close(allR) === 'number', 'the overall statement has a closing balance and a line in the Summary');
+    await o.click('#st-x');
+    const hdfc = [...T.bank_accounts.values()].find(x => /HDFC/.test(x.name));
+    await o.click('#tab-bank [data-bank="' + hdfc.id + '"]'); await o.click('#bk-st'); await o.waitForSelector('#st-acc');
+    ok(await o.inputValue('#st-acc') === hdfc.id, 'an account\'s own Statement button starts on that account');
+    await o.click('[data-per="all"]');
+    const [dp] = await Promise.all([o.waitForEvent('download'), o.click('#st-pdf')]);
+    const pdf = fs.readFileSync(await dp.path());
+    ok(pdf.slice(0, 4).toString() === '%PDF' && /HDFC/.test(dp.suggestedFilename()), 'PDF statement of HDFC downloads (' + dp.suggestedFilename() + ', ' + pdf.length + ' bytes)');
+    await o.click('#st-x'); }
   ok([...T.sales_log.values()].some(l => /Cancelled in IN-231: cheque bounced/.test(l.what)), 'the cancel is in Activity with its reason');
 
   // a payment recorded from the party (not from the bill) is set against the oldest bill by itself

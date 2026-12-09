@@ -200,6 +200,15 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return 'saved';
   }
+  // any file (statements, 9 Dec 2026): the phone's share sheet when it can share files, else a download
+  async function saveBlob(blob, file, type) {
+    const f = new File([blob], file, { type: type || blob.type });
+    if (matchMedia('(hover: none) and (pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [f] })) {
+      try { await navigator.share({ files: [f], title: file }); return 'shared'; } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return 'saved';
+  }
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('beforeprint', () => paper(true));
     window.addEventListener('afterprint', () => paper(false));
@@ -290,5 +299,5 @@
       '</div></div>';
     return '<div class="mdoc">' + page1 + page2 + '</div>';
   }
-  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, mergeDeliverables, payPlan, fillQr, words, day, CSS, docHtml, paper, pdfBlob, downloadPdf, printsClean };
+  window.MutosSales = { esc, r2, inr, KIND, TITLE, TXN, lineCalc, calc, xdLabel, mergeDeliverables, payPlan, fillQr, words, day, CSS, docHtml, paper, pdfBlob, downloadPdf, printsClean, saveBlob, loadJs };
 })();

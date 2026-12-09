@@ -196,6 +196,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
 <script src="/icons.js"></script>
 <script src="/work-core.js"></script>
 <script src="/sales-core.js"></script>
+<script src="/xlsx-lite.js"></script><script src="/sales-statement.js"></script>
 </head>
 <body class="money mbb">
 <div class="mb-shell">
@@ -1042,7 +1043,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
   function renderBank() {
     const act = banks.filter(b => b.active), tot = act.reduce((a, b) => a + bankBal(b), 0);
     const cashT = act.filter(b => b.kind === 'cash').reduce((a, b) => a + bankBal(b), 0);
-    $('tab-bank').innerHTML = head('Cash & Bank', '<button type="button" class="mb-btn light" data-new="transfer">⇄ Transfer money</button><button type="button" class="mb-btn" data-new="account">＋ Add New Account</button>') +
+    $('tab-bank').innerHTML = head('Cash & Bank', '<button type="button" class="mb-btn light" id="bk-stmt">⬇ Statement</button><button type="button" class="mb-btn light" data-new="transfer">⇄ Transfer money</button><button type="button" class="mb-btn" data-new="account">＋ Add New Account</button>') +
       '<div class="mb-cards">' + card('neutral', 'Total Balance', inr(tot, true)) + card('good', '💵 Cash in hand', inr(cashT, true)) + card('neutral', '🏦 Bank accounts', inr(tot - cashT, true)) + '</div>' +
       (act.length ? '<div class="bank">' + act.map(b => '<button type="button" data-bank="' + b.id + '"><span>' + (b.kind === 'cash' ? '💵 ' : '🏦 ') + esc(b.name) + '</span><b>' + inr(bankBal(b), true) + '</b><em>' + esc(b.kind === 'cash' ? 'Cash' : [b.bank, b.acc_no ? '•••• ' + String(b.acc_no).slice(-4) : '', b.upi].filter(Boolean).join(' · ') || 'Bank') + '</em></button>').join('') + '</div>'
         : '<div class="empty mb-empty">Add your bank accounts and cash with today\'s balance. Every payment recorded here then moves them.</div>') +
@@ -1050,6 +1051,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       '<h2 class="mb-h2">Latest money</h2>' + txnTable(txns.slice(0, 15)) + '<button type="button" class="mb-more" id="bk-all">See all in Daybook</button>';
     wire($('tab-bank'));
     $('bk-all').addEventListener('click', () => { mf.kind = 'all'; showTab('money'); });
+    $('bk-stmt').addEventListener('click', () => stmtSheet(null));
   }
   // Items: the price list as a page (myBillBook's Items)
   const itf = { q: '', cat: '' };
@@ -1167,12 +1169,63 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     const rows = list.map(t => { const v = t.kind === 'in' || (t.kind === 'transfer' && t.to_account === b.id) ? Number(t.amount) : -Number(t.amount); run += v; return { t, v, run }; }).reverse();
     const bg = sheet('<h3>' + esc(b.name) + '</h3><p class="sub">' + esc([b.bank, b.acc_no ? 'A/c ' + b.acc_no : '', b.ifsc, b.upi].filter(Boolean).join(' · ')) + '</p>' +
       '<div class="statgrid" style="margin-top:10px;grid-template-columns:1fr 1fr"><div class="stat honey"><b>' + inr(bankBal(b), true) + '</b><span>balance now</span></div><div class="stat sand"><b>' + inr(b.opening, true) + '</b><span>typed on ' + esc(S.day(b.opening_on)) + '</span></div></div>' +
-      '<div class="acts"><button type="button" class="pillbtn light" id="bk-edit">Edit / set balance</button></div>' +
+      '<div class="acts"><button type="button" class="pillbtn light" id="bk-st">⬇ Statement</button><button type="button" class="pillbtn light" id="bk-edit">Edit / set balance</button></div>' +
       '<div class="tblwrap"><table class="tbl"><thead><tr><th>Date</th><th>What</th><th class="n">Amount</th><th class="n">Balance</th></tr></thead><tbody>' +
       rows.slice(0, 500).map(x => '<tr data-txn="' + x.t.id + '" style="cursor:pointer"><td>' + esc(S.day(x.t.txn_date)) + '</td><td>' + esc(S.TXN[x.t.kind]) + ' ' + esc(x.t.number) + '<div class="meta">' + esc(txnWho(x.t)) + '</div></td><td class="n ' + (x.v > 0 ? 'plus' : 'minus') + '">' + (x.v > 0 ? '+' : '−') + inr(Math.abs(x.v), true) + '</td><td class="n">' + inr(x.run, true) + '</td></tr>').join('') +
       '<tr><td>' + esc(S.day(b.opening_on)) + '</td><td>Balance typed in</td><td></td><td class="n">' + inr(b.opening, true) + '</td></tr></tbody></table></div>', true);
     wire(bg);
     bg.querySelector('#bk-edit').addEventListener('click', () => { close(bg); editBank(b); });
+    bg.querySelector('#bk-st').addEventListener('click', () => { close(bg); stmtSheet(b); });
+  }
+  // Statement of one account or of all of them, for a period, as Excel or PDF (9 Dec 2026, Ravi: "Give an option to download
+  // statement in any account, bank accounts or cash, also the overall statement as well"); the sums live in sales-statement.js
+  function stmtSheet(b0) {
+    const fy = d => { const y = +d.slice(0, 4), m = +d.slice(5, 7); return m >= 4 ? y : y - 1; };
+    const monthStart = d => d.slice(0, 8) + '01';
+    const prevMonth = () => { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(0); const e = d.toISOString().slice(0, 10); return [monthStart(e), e]; };
+    const PER = { month: () => [monthStart(today), today], last: prevMonth, fy: () => [fy(today) + '-04-01', today], lastfy: () => [(fy(today) - 1) + '-04-01', fy(today) + '-03-31'], all: () => ['', today] };
+    const PERL = [['month', 'This month'], ['last', 'Last month'], ['fy', 'This year (from 1 Apr)'], ['lastfy', 'Last year'], ['all', 'Everything']];
+    let per = 'month'; let [from, to] = PER.month();
+    const accs = banks.slice().sort((x, y) => (y.active - x.active) || (x.kind === 'cash' ? -1 : 0) - (y.kind === 'cash' ? -1 : 0) || x.name.localeCompare(y.name));
+    const bg = sheet('<h3>Statement</h3><p class="sub">Every payment, expense and transfer of the account in the period, with the running balance. Cancelled entries are left out.</p>' +
+      '<div class="form-grid"><label class="wide">Account<select class="in" id="st-acc"><option value="">All accounts (overall statement)</option>' +
+        accs.map(b => '<option value="' + b.id + '"' + (b0 && b0.id === b.id ? ' selected' : '') + '>' + (b.kind === 'cash' ? '💵 ' : '🏦 ') + esc(b.name) + (b.active ? '' : ' (closed)') + '</option>').join('') + '</select></label></div>' +
+      '<div class="chips" id="st-per" style="margin:10px 0 6px">' + PERL.map(([k, l]) => '<button type="button" class="chip-b' + (k === per ? ' on' : '') + '" data-per="' + k + '">' + l + '</button>').join('') + '</div>' +
+      '<div class="form-grid"><label>From<input class="in" type="date" id="st-from"></label><label>To<input class="in" type="date" id="st-to"></label></div>' +
+      '<div id="st-sum" style="margin-top:10px"></div>' +
+      '<div class="acts"><button type="button" class="pillbtn light" id="st-x">Close</button><button type="button" class="pillbtn light" id="st-pdf">⬇ PDF</button><button type="button" class="pillbtn rose" id="st-xlsx">⬇ Excel</button></div>', true);
+    const $s = id => bg.querySelector('#' + id);
+    const nameOf = id => (banks.find(x => x.id === id) || {}).name || '';
+    const data = () => window.MutosStatement.build({ banks, txns, who: txnWho, nameOf, from: $s('st-from').value, to: $s('st-to').value, account: $s('st-acc').value || null });
+    const draw = () => {
+      $s('st-from').value = from; $s('st-to').value = to;
+      bg.querySelectorAll('[data-per]').forEach(x => x.classList.toggle('on', x.dataset.per === per));
+      const st = data(), p = st.all || st.accounts[0];
+      $s('st-sum').innerHTML = !p ? '<p class="meta">No account yet.</p>' : '<div class="statgrid" style="grid-template-columns:repeat(4,1fr)">' +
+        [['sand', p.open, 'opening'], ['honey', p.inn, 'money in'], ['blush', p.out, 'money out'], ['lilac', p.close, 'closing']].map(([cl, v, l]) => '<div class="stat ' + cl + '"><b>' + inr(v, true) + '</b><span>' + l + '</span></div>').join('') + '</div>' +
+        '<p class="meta" id="st-n">' + p.rows.length + ' entr' + (p.rows.length === 1 ? 'y' : 'ies') + (st.all ? ' · ' + st.accounts.length + ' accounts (each also on its own sheet in Excel)' : '') +
+        (st.accounts.some(a => a.start > (from || '0000')) ? ' · ' + st.accounts.filter(a => a.start > (from || '0000')).map(a => esc(a.name) + ' starts ' + esc(S.day(a.start))).join(', ') + ' (its balance was typed that day)' : '') + '</p>';
+    };
+    draw();
+    bg.querySelectorAll('[data-per]').forEach(x => x.addEventListener('click', () => { per = x.dataset.per; [from, to] = PER[per](); draw(); }));
+    $s('st-from').addEventListener('change', () => { per = ''; from = $s('st-from').value; draw(); });
+    $s('st-to').addEventListener('change', () => { per = ''; to = $s('st-to').value || today; draw(); });
+    $s('st-acc').addEventListener('change', draw);
+    $s('st-x').addEventListener('click', () => close(bg));
+    const fname = ext => { const a = $s('st-acc').value; return ('Statement - ' + (a ? nameOf(a) : 'All accounts') + ' - ' + (from ? window.MutosStatement.dmy(from) : 'start') + ' to ' + window.MutosStatement.dmy(to || today)).replace(/[\\/:*?"<>|]+/g, '-') + '.' + ext; };
+    const biz = settings.name || "Muto's Films";
+    $s('st-xlsx').addEventListener('click', async () => {
+      const bytes = window.MutosStatement.xlsx(data(), biz);
+      const r = await S.saveBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname('xlsx'));
+      if (r !== 'cancelled') toast('Statement ready (Excel)');
+    });
+    $s('st-pdf').addEventListener('click', async () => {
+      const btn = $s('st-pdf'); btn.disabled = true; btn.textContent = 'Making PDF…';
+      try { if (!window.jspdf) await S.loadJs('/vendor/jspdf-2.5.1.umd.min.js');
+        const r = await S.saveBlob(window.MutosStatement.pdf(data(), biz), fname('pdf'), 'application/pdf'); if (r !== 'cancelled') toast('Statement ready (PDF)'); }
+      catch (e) { toast('Could not make the PDF: ' + (e.message || e), true); }
+      btn.disabled = false; btn.textContent = '⬇ PDF';
+    });
   }
   function editBank(b) {
     b = b || {};
