@@ -321,6 +321,31 @@
       const row = inp.closest('.af-svc'); row.querySelector('.af-expst').innerHTML = expTxt(inp.value, row.querySelector('.af-link').value.trim());
     }); });
   }
+  // ⬆ Upload to Google Drive (10 Dec 2026, Ravi; supabase/062_delivery_upload.sql, worker/deliver.js, public/uploads.html):
+  // the files go to "Muto's deliveries › <client> › <service>" on the studio's Drive; "Share with the family" puts the folder's
+  // link on the family's page (anyone with the link, until Download till). Not for Kwikpic links or things that are printed.
+  const canUpload = r => !isKwik(r.title) && !isPhysical(r.title) && ['owner', 'manager'].includes(window.__mutosRole);
+  const upLine = r => !canUpload(r) ? '' : '<div class="af-upl" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 8px;border-radius:10px;background:#f7f1ec">' +
+    (!r.id ? '<span class="sb-manage-sub" style="display:inline">Save first, then you can upload its files to Google Drive here.</span>'
+      : '<button type="button" class="sb-btn-sm af-up" data-del="' + r.id + '" data-svc="' + esc(r.title) + '">⬆ Upload to Google Drive</button>' +
+        (r.folder ? '<a class="sb-btn-sm secondary af-dopen" href="https://drive.google.com/drive/folders/' + esc(r.folder) + '" target="_blank" rel="noopener">Open folder ↗</a>' +
+          (r.shared ? '<span class="sb-manage-sub af-shared" style="display:inline;color:#2f5d50;font-weight:700">✓ Shared with the family</span>' : '<button type="button" class="sb-btn-sm secondary af-shf" data-del="' + r.id + '">Share with the family</button>') +
+          '<span class="sb-manage-sub af-upst" style="display:block;width:100%">📁 ' + (r.files ? r.files + ' file' + (r.files === 1 ? '' : 's') + ' uploaded' : 'Folder made on Drive') + (r.upAt ? ' · last ' + new Date(r.upAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '') +
+            (r.shared ? '' : ' · the family gets the link when you tap Share') + '</span>' : '')) + '</div>';
+  function wireUploads(modal, w, again) {
+    const fns = [...new Set((w.events || []).map(e => String(e.name || '').replace(new RegExp('^' + String(w.title || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'), '').trim()).filter(Boolean))];
+    modal.querySelectorAll('.af-up').forEach(b => b.addEventListener('click', () => {
+      const url = '/uploads.html?d=' + encodeURIComponent(b.dataset.del) + '&c=' + encodeURIComponent(w.title || '') + '&f=' + encodeURIComponent(fns.join('|'));
+      if (window.MUTOS_TABS && window.MUTOS_TABS.wide && window.MUTOS_TABS.wide()) { window.MUTOS_GO(url); api.toast('Uploads open in their own tab: you can go on working here.'); return; }
+      (window.MUTOS_GO || (u => { location.href = u; }))(url);
+    }));
+    modal.querySelectorAll('.af-shf').forEach(b => b.addEventListener('click', async () => {
+      if (!window.MutosDeliver) { api.toast('Reload the page first.'); return; }
+      b.disabled = true; b.textContent = 'Sharing…';
+      try { const c = await app.client(); await window.MutosDeliver.api(c, '/api/deliver/share-folder', { delivery: b.dataset.del }); api.toast('Shared: the folder link is on the family\'s page (when their deliveries are open).'); again(); }
+      catch (e) { b.disabled = false; b.textContent = 'Share with the family'; api.toast(e.message || String(e)); }
+    }));
+  }
   async function afterWin(w) {
     if (!w || sup()) return;
     try { await load(); } catch (e) { api.toast('Could not load: ' + (e.message || e)); return; }
@@ -335,7 +360,7 @@
     const mine = dels.filter(d => d.wedding_key === w.key), cl = claims.filter(x => x.wedding_key === w.key);
     // services: what is already listed, then the package items not listed yet (unticked)
     const fromPkg = ((bk && bk.items) || []).map(it => ({ kind: it.kind, title: (kindLabel(it.kind) + (it.per === 'function' ? ' (each function)' : '') + (it.note ? ' · ' + it.note : '')).slice(0, 80) }));
-    const rows = mine.map(d => ({ id: d.id, on: true, kind: d.kind, title: d.title, status: d.status, link: d.link || '', code: d.code || '', note: d.note || '', exp: d.expires_on || '' }))
+    const rows = mine.map(d => ({ id: d.id, on: true, kind: d.kind, title: d.title, status: d.status, link: d.link || '', code: d.code || '', note: d.note || '', exp: d.expires_on || '', folder: d.folder_id || null, files: d.upload_files || 0, upAt: d.uploaded_at || null, shared: !!d.shared }))
       .concat(fromPkg.filter(f => !mine.some(d => d.title.toLowerCase() === f.title.toLowerCase())).map(f => ({ on: false, kind: f.kind, title: f.title, status: 'waiting', link: '', note: '' })));
     DEFAULT_SVCS.forEach(([t, n]) => { if (!rows.some(r => r.title.toLowerCase() === t.toLowerCase())) rows.push({ on: false, kind: null, title: t, status: 'waiting', link: '', note: n || '' }); });
     rows.forEach(r => { if (!r.note && /^raw jpg/i.test(r.title)) r.note = RAW_NOTE; if (!r.note && /kwikpic.*full/i.test(r.title)) r.note = KWIK_FULL; if (!r.note && /kwikpic.*partial/i.test(r.title)) r.note = KWIK_PART; });
@@ -346,6 +371,7 @@
       (isKwik(r.title) ? '<div class="af-kwik" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input class="sb-field af-code" placeholder="Kwikpic code" maxlength="40" value="' + esc(r.code || '') + '" style="flex:0 1 150px;width:auto" data-nosuggest autocomplete="off">' +
         '<button type="button" class="sb-btn-sm secondary af-copy" title="Copy the link and the code">Copy link + code</button><a class="sb-btn-sm wa af-wa1" href="#" target="_blank" rel="noopener">WhatsApp to the family</a></div>'
         : '<div class="af-lact" style="grid-column:1/-1;display:flex;gap:6px"><button type="button" class="sb-btn-sm secondary af-copy1" title="Copy this link">Copy link</button></div>') +
+      upLine(r) +
       '<input class="sb-field af-note" placeholder="Note for the family (optional)" maxlength="300" value="' + esc(r.note) + '" style="grid-column:1/-1" data-nosuggest>' +
       '<div class="af-expbox" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="sb-manage-sub" style="display:inline">Download till</span>' +
         '<input class="sb-field af-exp" type="date" value="' + esc(r.exp || '') + '" style="width:auto;flex:0 1 160px">' +
@@ -380,6 +406,7 @@
     }));
     wireClaims(modal, () => afterWin(w));
     wireReqs(modal, () => afterWin(w));
+    wireUploads(modal, w, () => afterWin(w));
     const wa = q('#af-wa'); if (wa) {
       const t0 = todayIST(), ready = mine.filter(d => d.status === 'ready' || d.status === 'delivered').map(d => d.title + (d.link && d.expires_on && d.expires_on >= t0 ? ' (download before ' + dShort(d.expires_on) + ')' : ''));
       const msg = 'Namaste! This is Muto\'s. ' + (ready.length ? 'Ready for ' + w.title + ': ' + ready.join(', ') + '. ' : 'Updates for ' + w.title + ' are on your page. ') +

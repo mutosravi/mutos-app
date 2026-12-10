@@ -457,6 +457,8 @@ function photoApi(q, s) {
     if (u.pathname === '/api/deliver/done') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'), r = deliverUploads.get(b.id); if (!r || b.file !== 'DF-' + b.id) return send({ error: 'The file did not reach Google Drive.' }, 400); r.ok = true; return send({ ok: true }); }
     if (u.pathname === '/api/deliver/open') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'); return send({ url: 'https://drive.google.com/file/d/DRIVE-' + b.id + '/view' }); }
     if (u.pathname === '/api/deliver/peek') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'); return send({ url: '/api/deliver/stream/' + b.id + '?e=1&s=x' }); }
+    if (u.pathname === '/api/deliver/share-folder') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'), d = T.client_deliveries.get(b.delivery); if (!d || !d.folder_id) return send({ error: 'Nothing is uploaded for this service yet.' }, 404);
+      Object.assign(d, { link: 'https://drive.google.com/drive/folders/' + d.folder_id, shared: true, status: 'ready' }); return send({ link: d.link }); }
     if (u.pathname === '/api/deliver/share') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'); deliverShared.push(b.job); return send({ link: 'https://drive.google.com/file/d/DF-shared-' + b.job + '/view' }); }
     if (u.pathname.startsWith('/fake-google/')) { const id = u.pathname.slice(13), r = deliverUploads.get(id), rg = /bytes (\d+)-(\d+)\/(\d+)/.exec(q.headers['content-range'] || '');
       r.got += Buffer.concat(chunks).length; if (rg && Number(rg[2]) + 1 < Number(rg[3])) { s.writeHead(308, { Range: 'bytes=0-' + rg[2] }); return s.end(); }
@@ -1386,6 +1388,28 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     await fam.evaluate(() => { window.__copied = null; }); await fam.click('[data-card="deliv"] .dl:has(a[href="https://drive.google.com/reel"]) .dl-copy'); await fam.waitForFunction(() => window.__copied);
     ok(await fam.evaluate(() => window.__copied) === 'https://drive.google.com/reel', 'family: the Reel has "Copy link" too (the link itself)');
     T.client_deliveries.delete(kd); }
+  { // ⬆ Upload to Google Drive from After shoot (062, 10 Dec 2026): saved, uploadable services only; the Uploads page opens in its own tab
+    const ed = crypto.randomUUID(); T.client_deliveries.set(ed, { id: ed, wedding_key: wed.key, title: 'Edited Photos', status: 'editing', sort: 7, link: null, note: null, folder_id: 'FOLDER-edited-1', upload_files: 412, uploaded_at: new Date().toISOString(), shared: false });
+    await owner.evaluate(k => window.MUTOS_CLIENTS._afterWin(k), wed.key); await owner.waitForSelector('#af-svcs .af-up');
+    const er = '#af-svcs .af-svc[data-title="Edited Photos"] ';
+    ok(await owner.$(er + '.af-up') && /412 files uploaded/.test(await owner.textContent(er + '.af-upst')) && await owner.getAttribute(er + '.af-dopen', 'href') === 'https://drive.google.com/drive/folders/FOLDER-edited-1' && await owner.$(er + '.af-shf'),
+      'After shoot: a saved service has "⬆ Upload to Google Drive", its Drive folder (412 files), "Open folder" and "Share with the family"');
+    ok(!(await owner.$('#af-svcs .af-svc[data-title="Pendrive"] .af-up')) && /Save first/.test(await owner.textContent('#af-svcs .af-svc[data-title="Raw JPGs"] .af-upl')), 'a pendrive has no upload; a service not saved yet says "Save first"');
+    await owner.click(er + '.af-up');
+    await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("Uploads")');
+    const fr = owner.frameLocator('#mutos-frames iframe:not([hidden])');
+    await fr.locator('#nb-dir').waitFor();
+    ok(/› Edited Photos/.test(await fr.locator('#nb .crumb').textContent()) && /412 files there already/.test(await fr.locator('#nb .crumb').textContent()), 'the Uploads page opens in its own tab, ready for "Edited Photos" (the board stays in the first tab)');
+    await owner.evaluate(() => { const f = document.querySelector('#mutos-frames iframe:not([hidden])'); f.contentWindow.__stay = 1; });
+    await owner.click('#mutos-tabs [data-tab="home"]'); await owner.click('#af-svcs .af-svc[data-i="0"] .af-up');
+    await owner.waitForFunction(() => { const f = document.querySelector('#mutos-frames iframe:not([hidden])'); return f && f.contentWindow.__stay === 1 && /› Reel|Reel/.test((f.contentDocument.querySelector('#nb .crumb') || {}).textContent || ''); });
+    ok(true, 'another service: the same Uploads tab is told (not reloaded, so uploads going on there keep going)');
+    await owner.click('#mutos-tabs [data-tab="home"]');
+    await owner.click(er + '.af-shf'); await owner.waitForFunction(() => /Shared/.test((document.getElementById('sb-toast') || {}).textContent || ''));
+    ok(T.client_deliveries.get(ed).shared && T.client_deliveries.get(ed).link === 'https://drive.google.com/drive/folders/FOLDER-edited-1' && T.client_deliveries.get(ed).status === 'ready', '"Share with the family": the folder link goes on the family\'s page, Ready');
+    await owner.waitForSelector(er + '.af-shared');
+    await owner.evaluate(() => { const t = window.MUTOS_TABS; t.list().forEach(x => t.close(x.id)); document.querySelectorAll('.sb-modal-overlay').forEach(x => x.remove()); });
+    T.client_deliveries.delete(ed); }
   if (process.env.SHOTS) await fam.screenshot({ path: path.join(SHOTS, 'client-after.png'), fullPage: true });
   { // 046: a download link has a last day; after it the family no longer gets the link and Home lists it for deleting
     const reel = [...T.client_deliveries.values()].find(d => d.link === 'https://drive.google.com/reel');

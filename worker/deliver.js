@@ -9,7 +9,11 @@
 //   GET  /api/deliver/stream/<id>?e=&s=                                         (that link: streams from Drive, seeking works)
 //   POST /api/deliver/open    { id }                     → { url }              (admin / manager: the file on Google Drive, shared with their Gmails)
 //   POST /api/deliver/share   { job }                    → { link }             (admin / manager on Approve: "anyone with the link")
-// Nightly (after the backup): unshareExpired() turns sharing off for delivery files past their "Download till" day.
+//   POST /api/deliver/folder       { delivery, client, path[] } → { id, sig, files, link }   (admin / manager: makes the folders, lists what is there)
+//   POST /api/deliver/file         { delivery, folder, sig, name, mime, size } → { upload_url }
+//   POST /api/deliver/folder-done  { delivery, files }    (counts what arrived)
+//   POST /api/deliver/share-folder { delivery } → { link } (the family's link, "anyone with the link")
+// Nightly (after the backup): unshareExpired() turns sharing off for delivery files and folders past their "Download till" day.
 import { whoIs, rpcAs, rowPatch, rowGet, serverHeaders, gdrive, folderFor, driveToken, hmac } from './photos.js';
 
 const json = (o, status = 200) => Response.json(o, { status });
@@ -109,17 +113,108 @@ export async function deliverApi(request, env, fetchFn = fetch) {
     const f = await (await gdrive(env, fetchFn, fileUrl(row.drive_id) + '?fields=webViewLink')).json().catch(() => ({}));
     return json({ link: f.webViewLink || 'https://drive.google.com/file/d/' + row.drive_id + '/view' });
   }
+  // ── Uploads from After shoot (10 Dec 2026, Ravi: "an upload option in after shoots of all clients which automatically creates
+  // folders and subfolders in my google drive"). Admin / manager only. The files go from the browser straight to Google Drive,
+  // into "Muto's deliveries / <client> / <service> / <the folders picked on the computer>". The folder tree is shared (as editor, no
+  // e-mail) with the admin's and the managers' own Gmails, so it shows in their Drive under "Shared with me". The family gets the
+  // folder only when someone taps "Share with the family" (supabase/062_delivery_upload.sql keeps folder_id on the service).
+  if (['/api/deliver/folder', '/api/deliver/file', '/api/deliver/folder-done', '/api/deliver/share-folder'].includes(p) && request.method === 'POST') {
+    if (!['owner', 'manager'].includes(me.role)) return json({ error: 'Only the admin or a manager can upload to the family\'s folder.' }, 403);
+    if (!/^[0-9a-f-]{36}$/i.test(String(body.delivery || ''))) return json({ error: 'Bad request.' }, 400);
+    let d; try { [d] = await sbGet(env, fetchFn, 'client_deliveries?select=*&id=eq.' + body.delivery); } catch (e) { return json({ error: e.message }, 502); }
+    if (!d) return json({ error: 'This service is not saved. Tick it and Save in After shoot first.' }, 404);
+    if (!('folder_id' in d)) return json({ error: 'Run supabase/062_delivery_upload.sql in Supabase first.' }, 400);
+    try { await driveToken(env, fetchFn); } catch (e) { return json({ error: e.message }, 503); }
+    const patchD = patch => fetchFn(sbBase(env) + '/rest/v1/client_deliveries?id=eq.' + d.id, { method: 'PATCH', headers: Object.assign(serverHeaders(env), { Prefer: 'return=minimal' }), body: JSON.stringify(patch) });
+    const folderUrl = id => 'https://drive.google.com/drive/folders/' + id;
+
+    if (p === '/api/deliver/folder') {
+      const path = (Array.isArray(body.path) ? body.path : []).map(cleanName).filter(Boolean).slice(0, 12);
+      let svc = d.folder_id && await liveFolder(env, fetchFn, d.folder_id) ? d.folder_id : null;
+      if (!svc) {
+        const top = await childFolder(env, fetchFn, 'root', "Muto's deliveries", async id => shareOffice(env, fetchFn, id));
+        const client = await childFolder(env, fetchFn, top, cleanName(body.client) || cleanName(String(d.wedding_key).replace(/^[a-z]:/, '')) || 'Client', async () => shareOffice(env, fetchFn, top));
+        svc = await childFolder(env, fetchFn, client, cleanName(d.title) || 'Service');
+        await patchD({ folder_id: svc });
+      }
+      let at = svc; for (const name of path) at = await childFolder(env, fetchFn, at, name);
+      const files = []; let token = '';
+      for (let i = 0; i < 20; i++) {   // what is already there (a second try skips the files that arrived)
+        const q = "'" + at + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'";
+        const r = await (await gdrive(env, fetchFn, 'https://www.googleapis.com/drive/v3/files?pageSize=1000&fields=nextPageToken,files(name,size)&q=' + encodeURIComponent(q) + (token ? '&pageToken=' + encodeURIComponent(token) : ''))).json().catch(() => ({}));
+        (r.files || []).forEach(f => files.push({ name: f.name, size: Number(f.size) || 0 }));
+        if (!(token = r.nextPageToken)) break;
+      }
+      return json({ id: at, sig: await hmac(signKey(env), 'fold.' + d.id + '.' + at), files, link: folderUrl(svc) });
+    }
+    if (p === '/api/deliver/file') {
+      const folder = String(body.folder || '');
+      if (!body.sig || body.sig !== await hmac(signKey(env), 'fold.' + d.id + '.' + folder)) return json({ error: 'Start the upload again from After shoot.' }, 403);
+      const size = Number(body.size) || 0, mime = String(body.mime || '').toLowerCase() || 'application/octet-stream';
+      const origin = request.headers.get('Origin') || url.origin;
+      const r = await gdrive(env, fetchFn, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size', {
+        method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size), Origin: origin },
+        body: JSON.stringify({ name: String(body.name || 'file').slice(0, 250), parents: [folder], description: 'Uploaded by ' + me.email }) });
+      const at = r.headers.get('Location');
+      if (!r.ok || !at) return json({ error: r.status === 403 ? 'Google Drive is full or refused the file (403).' : 'Google Drive did not accept the upload (' + r.status + ').' }, 502);
+      return json({ upload_url: at });
+    }
+    if (p === '/api/deliver/folder-done') {
+      const n = Math.max(0, Math.min(1e6, Number(body.files) || 0));
+      await patchD({ uploaded_at: new Date().toISOString(), upload_files: (Number(d.upload_files) || 0) + n });
+      return json({ ok: true });
+    }
+    // share with the family: "anyone with the link" can view and download the service folder; the link goes on the family's page
+    if (!d.folder_id) return json({ error: 'Nothing is uploaded for this service yet.' }, 404);
+    const pr = await gdrive(env, fetchFn, fileUrl(d.folder_id) + '/permissions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone', allowFileDiscovery: false }) });
+    if (!pr.ok) return json({ error: pr.status === 404 ? 'The folder was deleted from Google Drive.' : 'Google Drive did not share the folder (' + pr.status + ').' }, 502);
+    await patchD({ link: folderUrl(d.folder_id), shared: true, status: d.status === 'delivered' ? 'delivered' : 'ready' });
+    return json({ link: folderUrl(d.folder_id) });
+  }
   return json({ error: 'Not found' }, 404);
+}
+
+// folder names as typed / picked: no line breaks, no leading dots, at most 100 letters
+const cleanName = v => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 100);
+const qName = v => v.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+async function liveFolder(env, fetchFn, id) {
+  const r = await gdrive(env, fetchFn, fileUrl(id) + '?fields=id,trashed');
+  if (!r.ok) return false;
+  const f = await r.json().catch(() => ({})); return !!f.id && !f.trashed;
+}
+// the folder <name> inside <parent> (made when missing; onNew runs once after making it). The app only sees folders it made itself.
+async function childFolder(env, fetchFn, parent, name, onNew) {
+  const q = "name = '" + qName(name) + "' and '" + parent + "' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+  const s = await (await gdrive(env, fetchFn, 'https://www.googleapis.com/drive/v3/files?fields=files(id)&q=' + encodeURIComponent(q))).json().catch(() => ({}));
+  if (s.files && s.files[0]) return s.files[0].id;
+  const r = await gdrive(env, fetchFn, 'https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parent] }) });
+  const id = (await r.json().catch(() => ({}))).id;
+  if (!id) throw new Error('Could not make the folder ' + name + ' on Google Drive (' + r.status + ').');
+  if (onNew) await onNew(id).catch(() => null);
+  return id;
+}
+// the admin's and the managers' own Gmails can open and arrange the uploads in their Drive (editor, no e-mail sent)
+async function shareOffice(env, fetchFn, id) {
+  const office = (await sbGet(env, fetchFn, 'members?select=email&role=in.(owner,manager)')).map(m => String(m.email || '').toLowerCase()).filter(Boolean);
+  const lr = await gdrive(env, fetchFn, fileUrl(id) + '/permissions?fields=permissions(emailAddress)');
+  const have = new Set(((await lr.json().catch(() => ({}))).permissions || []).map(x => String(x.emailAddress || '').toLowerCase()));
+  await Promise.all(office.filter(m => !have.has(m)).map(m => gdrive(env, fetchFn, fileUrl(id) + '/permissions?sendNotificationEmail=false',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'writer', type: 'user', emailAddress: m }) }).catch(() => null)));
 }
 
 // nightly: files past their "Download till" day are no longer shared (they stay in the studio's Drive)
 export async function unshareExpired(env, fetchFn = fetch) {
   const today = new Date(Date.now() + 330 * 60e3).toISOString().slice(0, 10);
   let rows; try { rows = await sbGet(env, fetchFn, 'client_deliveries?select=id,upload&shared=is.true&upload=not.is.null&expires_on=lt.' + today); } catch (e) { return { error: e.message }; }
+  try { (await sbGet(env, fetchFn, 'client_deliveries?select=id,folder_id&shared=is.true&folder_id=not.is.null&expires_on=lt.' + today)).forEach(r => { if (!rows.some(x => x.id === r.id)) rows.push(r); }); } catch (e) {}   // 062 not run yet: files only
   let done = 0, failed = 0;
   for (const d of rows) {
     try {
-      const up = await rowGet(env, fetchFn, d.upload);
+      if (d.folder_id) {   // an uploaded folder (062): the folder stops being shared
+        const r = await gdrive(env, fetchFn, fileUrl(d.folder_id) + '/permissions/anyoneWithLink', { method: 'DELETE' });
+        if (!r.ok && r.status !== 404) { failed++; continue; }
+      }
+      const up = d.upload && await rowGet(env, fetchFn, d.upload);
       if (up && up.drive_id) {
         const r = await gdrive(env, fetchFn, fileUrl(up.drive_id) + '/permissions/anyoneWithLink', { method: 'DELETE' });
         if (!r.ok && r.status !== 404) { failed++; continue; }

@@ -8,7 +8,7 @@
 (function () {
   const wide = () => window.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches;
   if (window.top !== window) return;                      // only the main page hosts tabs
-  const KEY = 'mutos-tabs', NAMES = { cards: 'Cards', desk: 'Work desk', gear: 'Gear desk', attendance: 'Attendance', mywork: 'My work', me: 'Team home', crew: 'Shoots (crew)', work: 'My attendance' };
+  const KEY = 'mutos-tabs', NAMES = { cards: 'Cards', desk: 'Work desk', gear: 'Gear desk', attendance: 'Attendance', mywork: 'My work', me: 'Team home', crew: 'Shoots (crew)', work: 'My attendance', uploads: '⬆ Uploads', sales: 'Sales desk' };
   const HOST = new Set(['/board.html', '/', '/index.html']);
   let tabs = [], active = 'home', seq = 0, strip = null, frames = null;
 
@@ -24,7 +24,7 @@
     if (strip) return;
     const st = document.createElement('style');
     st.textContent = '#mutos-tabs{position:sticky;top:var(--mh-bar-h,56px);z-index:70;display:flex;gap:4px;align-items:flex-end;padding:6px 12px 0;background:var(--bg,#fbf6f2);border-bottom:1px solid rgba(42,30,34,.12);overflow-x:auto;scrollbar-width:none}' +
-      '#mutos-tabs[hidden]{display:none}#mutos-tabs::-webkit-scrollbar{display:none}' +
+      'html.mutos-in-tab #mutos-tabs{z-index:1160}#mutos-tabs[hidden]{display:none}#mutos-tabs::-webkit-scrollbar{display:none}' +
       '.mt-tab{display:inline-flex;align-items:center;gap:6px;max-width:220px;min-height:34px;padding:0 6px 0 14px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;background:transparent;color:#6f5f63;font:600 13px/1 "Open Sans",system-ui,sans-serif;cursor:pointer;white-space:nowrap;flex:0 0 auto}' +
       '.mt-tab:hover{background:rgba(158,79,98,.08)}.mt-tab.on{background:#fff;color:#2a1e22;border-color:rgba(42,30,34,.12);box-shadow:0 -2px 6px -4px rgba(42,30,34,.2);margin-bottom:-1px;padding-bottom:1px}' +
       '.mt-tab .mt-t{overflow:hidden;text-overflow:ellipsis}.mt-tab.home{padding-right:14px}' +
@@ -75,8 +75,10 @@
     document.documentElement.classList.toggle('mutos-in-tab', !!t);
     draw(); save();
   }
+  const uploading = () => { try { return Number(window.__mutosUploading) || 0; } catch (e) { return 0; } };
   function close(id) {
     const i = tabs.findIndex(t => t.id === id); if (i < 0) return;
+    if (tabs[i].path === '/uploads.html' && uploading() && !confirm('Uploads are still going. Close the Uploads tab and stop them?')) return;
     const [t] = tabs.splice(i, 1); if (t.frame) t.frame.remove();
     if (active === id) show(tabs[i] ? tabs[i].id : tabs[i - 1] ? tabs[i - 1].id : 'home'); else { draw(); save(); }
   }
@@ -87,7 +89,9 @@
     ensureUi();
     const want = x.pathname + x.search + x.hash;
     let t = tabs.find(y => y.path === x.pathname && (!new URLSearchParams(x.search).get('preview') === !new URLSearchParams(y.url.split('?')[1] || '').get('preview')));
-    if (t) {
+    if (t && x.pathname === '/uploads.html') {   // the Uploads tab never reloads (that would stop its uploads): it is told what to add
+      if (x.search) { if (t.frame) { try { t.frame.contentWindow.postMessage({ mutosUpload: x.search }, location.origin); } catch (e) {} } else t.url = want; }
+    } else if (t) {
       if (t.url !== want && !(opts && opts.keep)) { t.url = want; if (t.frame) { try { t.frame.contentWindow.location.href = want; } catch (e) { t.frame.src = want; } } }
     } else {
       t = { id: 't' + (++seq), url: want, path: x.pathname, title: label(x) };
@@ -118,6 +122,8 @@
   window.MUTOS_GO = url => { if (!open(url)) assign(url); };   // home.js / team-updates.js use it for buttons that move to another page
 
   window.addEventListener('pagehide', save);
+  // a reload or close of the whole window would stop the uploads running in the Uploads tab
+  window.addEventListener('beforeunload', e => { if (uploading() && !window.__mutosLeaving) { e.preventDefault(); e.returnValue = ''; } });
   window.MUTOS_TABS = { saveNow: () => save(), open, show, close, home: () => show('home'), list: () => tabs.map(t => ({ id: t.id, url: t.url, title: t.title })), active: () => active, wide };
   // the tabs come back after a reload (the page in each loads when you open it)
   try {

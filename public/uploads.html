@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#fbf6f2">
+<title>Uploads · Muto's</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Muto's">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;600;700;800&display=swap">
+<link rel="stylesheet" href="/app.css">
+<style>
+/* Uploads to Google Drive (10 Dec 2026, Ravi): files of a client's service go straight from this computer to the studio's Drive,
+   into "Muto's deliveries › <client> › <service> › <the folders picked>". On a computer this page runs in its own tab of the app,
+   so the rest of the app can be used while it uploads. */
+.card { background: var(--surface); border-radius: 18px; padding: 14px 16px; margin: 10px 0; box-shadow: var(--shadow); }
+.crumb { font-size: 12.5px; color: var(--muted); line-height: 1.5; word-break: break-word; }
+.crumb b { color: var(--ink); font-weight: 700; }
+.pick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.pick .pillbtn { flex: 1 1 180px; }
+.sum { margin-top: 10px; font-size: 13.5px; line-height: 1.5; }
+.sum .tops { color: var(--muted); font-size: 12.5px; }
+.lbl { display: block; font-weight: 600; font-size: 13px; margin-top: 12px; }
+.lbl .in { margin-top: 4px; }
+.uj { position: relative; }
+.uj h3 { margin: 0; font-size: 15px; line-height: 1.35; }
+.bar { height: 10px; border-radius: 6px; background: var(--sand, #eadfd8); overflow: hidden; margin: 10px 0 6px; }
+.bar i { display: block; height: 100%; width: 0; background: var(--rose); transition: width .3s; }
+.uj.done .bar i { background: var(--ok, #3d7a6e); }
+.uj.bad .bar i { background: #b23a26; }
+.uj.paused .bar i { background: var(--muted); }
+.stat { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.stat b { color: var(--ink); }
+.st { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 3px 10px; margin-left: 6px; vertical-align: 2px; background: #f4f0ec; color: var(--muted); }
+.st.run { background: #fbeef1; color: #7a3a4a; } .st.ok { background: #e1efe4; color: #2f5d50; } .st.no { background: #f6dcd6; color: #8a2e1e; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.acts .chip { min-height: 36px; }
+.fails { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: #8a2e1e; max-height: 120px; overflow: auto; }
+.note { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin: 6px 2px 0; }
+.empty { text-align: center; color: var(--muted); font-size: 13.5px; padding: 26px 10px; }
+</style>
+<script src="/config.js"></script>
+<script src="/app-core.js"></script><script src="/nav.js"></script>
+<script src="/deliver.js"></script>
+</head>
+<body>
+<main class="wrap" style="padding-bottom:120px">
+  <header class="hdr topbar"><span class="logo" role="img" aria-label="Muto's"><b aria-hidden="true">Muto's</b></span><div class="hdr-acts"><a class="btn small" id="nav-home" href="/board.html">Home</a></div></header>
+  <section class="hello" style="display:block"><h1>Uploads to Google Drive</h1><p class="sub" id="sub">Loading…</p></section>
+  <section id="new"></section>
+  <section id="jobs"></section>
+  <input type="file" id="pick-dir" webkitdirectory directory multiple hidden>
+  <input type="file" id="pick-files" multiple hidden>
+  <div class="toast" id="toast" hidden></div>
+</main>
+<script>
+(async function () {
+  const $ = id => document.getElementById(id), app = window.mutosApp, D = window.MutosDeliver;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  let toastT = null;
+  const toast = (m, bad) => { const t = $('toast'); t.textContent = m; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 5000); };
+  const gb = n => n >= 1073741824 ? (n / 1073741824).toFixed(n >= 10737418240 ? 1 : 2) + ' GB' : n >= 1048576 ? Math.round(n / 1048576) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  const dur = s => !isFinite(s) || s <= 0 ? '' : s < 90 ? Math.ceil(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
+  const wide = () => window.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches;
+  const inTab = window.top !== window;
+  const JUNK = n => /^\./.test(n) || /^(thumbs\.db|desktop\.ini|icon\r?)$/i.test(n);
+  const KEY = 'mutos-uploads', PARALLEL = 3;
+  window.__mutosUploadPage = true;
+
+  let me, c;
+  try { me = await app.me(); } catch (e) { $('sub').textContent = 'Could not reach the app. Check your internet.'; return; }
+  if (!me || !me.role) { location.replace('/'); return; }
+  if (!['owner', 'manager'].includes(me.role)) { $('sub').textContent = 'Only the admin and managers upload to the families\' folders.'; return; }
+  c = await app.client();
+  $('sub').innerHTML = (inTab ? 'Uploads go on while you use the other tabs. Keep the Muto\'s window open.' : wide() ? 'Keep this page open until the uploads finish.' : 'Keep this page open and the screen on until the uploads finish.') +
+    ' Files go to the studio\'s Google Drive: <b>Muto\'s deliveries</b> › client › service.';
+
+  // ── the jobs: each = one pick (a folder or files) for one service ─────────────────────────────────────────────────────────
+  let jobs = [], seq = 0, target = null, picked = null, running = 0, wake = null;
+  const saved = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } };
+  function save() {   // what was going on, so a reload can say which uploads stopped (the files themselves cannot be kept)
+    try { localStorage.setItem(KEY, JSON.stringify(jobs.filter(j => j.files).map(j => ({ key: j.key, delivery: j.delivery, client: j.client, service: j.service, sub: j.sub, total: j.files.length, done: j.files.filter(f => f.state === 'ok' || f.state === 'skip').length, bytes: j.bytes, finished: isFinished(j), at: Date.now() })).concat(jobs.filter(j => !j.files && j.old).map(j => j.old)).slice(-30))); } catch (e) {}
+  }
+  const isFinished = j => j.files && j.files.every(f => f.state === 'ok' || f.state === 'skip' || f.state === 'fail');
+  const active = () => jobs.filter(j => j.files && !j.paused && !isFinished(j)).length;
+  function setBusy() {
+    const n = active();
+    window.__mutosUploading = n; try { window.top.__mutosUploading = n; } catch (e) {}
+    document.title = n ? '⬆ Uploading · Muto\'s' : 'Uploads · Muto\'s';
+    if (n && !wake && navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; w.addEventListener('release', () => { wake = null; }); }).catch(() => {});
+    if (!n && wake) { wake.release().catch(() => {}); wake = null; }
+  }
+  window.addEventListener('beforeunload', e => { let lv = window.__mutosLeaving; try { lv = lv || window.top.__mutosLeaving; } catch (x) {} if (active() && !lv) { e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setBusy(); });
+
+  // ── where to upload (from After shoot: ?d=<service>&c=<client>&s=<service title>&f=<functions>) ──────────────────────────
+  async function setTarget(search) {
+    const p = new URLSearchParams(search || '');
+    const d = p.get('d'); if (!d) return;
+    const { data, error } = await c.from('client_deliveries').select('*').eq('id', d).maybeSingle();
+    if (error || !data) { toast(error ? error.message : 'That service is not saved yet. Save it in After shoot first.', true); return; }
+    target = { delivery: d, client: p.get('c') || String(data.wedding_key).replace(/^[a-z]:/, ''), service: data.title, fns: (p.get('f') || '').split('|').map(x => x.trim()).filter(Boolean), row: data };
+    picked = null; drawNew();
+    try { history.replaceState(history.state, '', location.pathname); } catch (e) {}
+  }
+  window.addEventListener('message', e => { if (e.origin === location.origin && e.data && typeof e.data.mutosUpload === 'string') setTarget(e.data.mutosUpload); });
+
+  function drawNew() {
+    const box = $('new');
+    if (!target) { box.innerHTML = jobs.length ? '' : '<div class="card empty">Nothing to upload yet. Open a client\'s <b>After shoot</b> and tap <b>⬆ Upload to Google Drive</b> on a service.</div>'; return; }
+    const t = target, files = picked ? picked.files : [], tot = files.reduce((a, f) => a + f.f.size, 0);
+    const tops = picked ? [...new Set(files.map(f => f.dirs[0]).filter(Boolean))] : [];
+    box.innerHTML = '<div class="card" id="nb">' +
+      '<div class="crumb">Muto\'s deliveries › <b>' + esc(t.client) + '</b> › <b>' + esc(t.service) + '</b>' + (t.row.upload_files ? ' · ' + t.row.upload_files + ' files there already' : '') + '</div>' +
+      '<label class="lbl">Folder inside (optional)<input class="in" id="nb-sub" list="nb-fns" maxlength="100" placeholder="e.g. Haldi · leave empty to put them straight in ' + esc(t.service) + '" autocomplete="off" data-nosuggest></label>' +
+      '<datalist id="nb-fns">' + t.fns.map(f => '<option value="' + esc(f) + '">').join('') + '</datalist>' +
+      '<div class="pick"><button type="button" class="pillbtn light" id="nb-dir">📁 Choose a folder</button><button type="button" class="pillbtn light" id="nb-files">🖼 Choose files</button></div>' +
+      (picked ? '<div class="sum" id="nb-sum"><b>' + files.length + ' file' + (files.length === 1 ? '' : 's') + '</b> · ' + gb(tot) + (picked.skipped ? ' · ' + picked.skipped + ' hidden or empty files left out' : '') +
+        (tops.length ? '<div class="tops">Folders: ' + esc(tops.slice(0, 6).join(', ')) + (tops.length > 6 ? ' +' + (tops.length - 6) : '') + ' (their subfolders are kept)</div>' : '') + '</div>' +
+        '<div class="pick"><button type="button" class="pillbtn light" id="nb-x" style="flex:0 1 auto">Cancel</button><button type="button" class="pillbtn rose" id="nb-go">⬆ Start upload</button></div>'
+        : '<p class="note">A folder keeps its subfolders on Drive. Files already there with the same name and size are skipped, so picking the same folder again finishes an upload that stopped.</p>') +
+      '</div>';
+    if (picked) $('nb-sub').value = picked.sub || '';
+    $('nb-dir').addEventListener('click', () => { $('pick-dir').value = ''; $('pick-dir').click(); });
+    $('nb-files').addEventListener('click', () => { $('pick-files').value = ''; $('pick-files').click(); });
+    if (picked) {
+      $('nb-x').addEventListener('click', () => { picked = null; drawNew(); });
+      $('nb-go').addEventListener('click', start);
+    }
+  }
+  function onPick(list, isDir) {
+    const all = [...list]; if (!all.length) return;
+    const files = [], sub = $('nb-sub') ? $('nb-sub').value : ''; let skipped = 0;
+    all.forEach(f => {
+      const parts = String((isDir && f.webkitRelativePath) || f.name).split('/').filter(Boolean); parts.pop();
+      if (JUNK(f.name) || !f.size || parts.some(x => /^\./.test(x))) { skipped++; return; }
+      files.push({ f, dirs: parts, state: 'wait', sent: 0 });
+    });
+    if (!files.length) { toast('Nothing to upload in that pick (hidden or empty files only).', true); return; }
+    picked = { files, skipped, sub }; drawNew();
+  }
+  $('pick-dir').addEventListener('change', e => onPick(e.target.files, true));
+  $('pick-files').addEventListener('change', e => onPick(e.target.files, false));
+
+  function start() {
+    if (!target || !picked) return;
+    const sub = ($('nb-sub').value || '').trim().slice(0, 100);
+    const j = { key: 'j' + Date.now() + (++seq), delivery: target.delivery, client: target.client, service: target.service, sub, files: picked.files, bytes: picked.files.reduce((a, f) => a + f.f.size, 0),
+      dirs: new Map(), prep: 0, prepTotal: 0, ready: false, paused: false, xhrs: new Set(), samples: [], stopped: false, started: Date.now(), link: null, error: '' };
+    jobs.unshift(j); target = null; picked = null;
+    drawNew(); save(); prepare(j);
+  }
+
+  // ── 1. the folders on Drive, one by one (so two files never make the same folder twice), and what is already there ─────────
+  async function prepare(j) {
+    const keys = [...new Set(j.files.map(f => JSON.stringify((j.sub ? [j.sub] : []).concat(f.dirs))))];
+    j.prepTotal = keys.length; j.prep = 0; j.ready = false; j.error = ''; setBusy(); draw();
+    for (const k of keys) {
+      if (j.dirs.has(k)) { j.prep++; continue; }
+      try {
+        const r = await D.api(c, '/api/deliver/folder', { delivery: j.delivery, client: j.client, path: JSON.parse(k) });
+        j.dirs.set(k, r); j.link = r.link; j.prep++; draw();
+      } catch (e) { j.error = e.message; j.paused = true; setBusy(); draw(); save(); return; }
+    }
+    j.files.forEach(f => {
+      if (f.state !== 'wait') return;
+      const there = (j.dirs.get(JSON.stringify((j.sub ? [j.sub] : []).concat(f.dirs))).files || []);
+      if (there.some(x => x.name === f.f.name && x.size === f.f.size)) { f.state = 'skip'; f.sent = f.f.size; }
+    });
+    j.ready = true; draw(); save(); pump();
+  }
+
+  // ── 2. the files, three at a time across all uploads ──────────────────────────────────────────────────────────────────────
+  function nextFile() {
+    for (const j of jobs.slice().reverse()) {   // the oldest upload first
+      if (!j.files || !j.ready || j.paused) continue;
+      const f = j.files.find(x => x.state === 'wait'); if (f) return [j, f];
+    }
+    return null;
+  }
+  function pump() {
+    while (running < PARALLEL) { const n = nextFile(); if (!n) break; running++; one(n[0], n[1]).finally(() => { running--; pump(); }); }
+    setBusy(); draw();
+  }
+  async function one(j, f) {
+    f.state = 'run'; f.base = f.sent || 0;
+    const folder = j.dirs.get(JSON.stringify((j.sub ? [j.sub] : []).concat(f.dirs)));
+    try {
+      if (!f.url) f.url = (await D.api(c, '/api/deliver/file', { delivery: j.delivery, folder: folder.id, sig: folder.sig, name: f.f.name, mime: f.f.type || 'application/octet-stream', size: f.f.size })).upload_url;
+      await D.send(f.url, f.f, done => { f.sent = done; j.samples.push([Date.now(), sentOf(j)]); if (j.samples.length > 60) j.samples.shift(); drawSoon(); },
+        { stop: () => j.paused || j.cancelled, from: f.acked || 0, acked: n => { f.acked = n; }, xhr: x => { j.xhrs.add(x); x.addEventListener('loadend', () => j.xhrs.delete(x)); } });
+      f.state = 'ok'; f.sent = f.f.size;
+    } catch (e) {
+      if (e.message === 'stopped') { f.state = 'wait'; f.sent = f.acked || 0; }   // paused: goes on from the last piece Google confirmed
+      else { f.state = 'fail'; f.why = e.message; f.sent = 0; f.url = null; f.acked = 0; if (/full|403/.test(e.message)) { j.paused = true; j.error = e.message; } }
+    }
+    if (isFinished(j) && !j.closed) finish(j);
+    save();
+  }
+  const sentOf = j => j.files.reduce((a, f) => a + (f.state === 'skip' ? 0 : f.sent || 0), 0);
+  async function finish(j) {
+    j.closed = true; const n = j.files.filter(f => f.state === 'ok').length;
+    try { await D.api(c, '/api/deliver/folder-done', { delivery: j.delivery, files: n }); } catch (e) {}
+    setBusy(); draw(); save();
+    const bad = j.files.filter(f => f.state === 'fail').length;
+    toast(bad ? j.service + ': ' + bad + ' file' + (bad > 1 ? 's' : '') + ' did not upload. Tap "Try them again".' : j.client + ' › ' + j.service + ': all uploaded ✓', !!bad);
+  }
+
+  // ── the list ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  let drawT = null;
+  const drawSoon = () => { if (!drawT) drawT = setTimeout(() => { drawT = null; draw(); }, 400); };
+  function speedOf(j) { const s = j.samples; if (s.length < 2) return 0; const a = s[0], b = s[s.length - 1]; return b[0] > a[0] ? (b[1] - a[1]) / ((b[0] - a[0]) / 1000) : 0; }
+  function draw() {
+    const live = jobs.filter(j => j.files), old = jobs.filter(j => !j.files);
+    $('jobs').innerHTML = live.map(j => {
+      const tot = j.files.length, ok = j.files.filter(f => f.state === 'ok').length, skip = j.files.filter(f => f.state === 'skip').length, fail = j.files.filter(f => f.state === 'fail');
+      const need = j.files.filter(f => f.state !== 'skip').reduce((a, f) => a + f.f.size, 0), sent = sentOf(j), pct = need ? Math.floor(sent / need * 100) : 100;
+      const fin = isFinished(j), sp = speedOf(j), left = sp > 0 ? (need - sent) / sp : 0;
+      const [cls, st] = j.error ? ['bad', 'Stopped'] : !j.ready ? ['', 'Making folders ' + j.prep + ' of ' + j.prepTotal] : fin ? (fail.length ? ['bad', fail.length + ' failed'] : ['done', 'Done']) : j.paused ? ['paused', 'Paused'] : ['', 'Uploading'];
+      return '<div class="card uj ' + cls + '" data-j="' + j.key + '"><h3>' + esc(j.client) + ' › ' + esc(j.service) + (j.sub ? ' › ' + esc(j.sub) : '') +
+        '<span class="st ' + (cls === 'done' ? 'ok' : cls === 'bad' ? 'no' : cls === 'paused' ? '' : 'run') + '">' + esc(st) + '</span></h3>' +
+        '<div class="bar"><i style="width:' + (fin && !fail.length ? 100 : pct) + '%"></i></div>' +
+        '<div class="stat"><b>' + (ok + skip) + ' of ' + tot + '</b> files · ' + gb(sent) + ' of ' + gb(need) + (skip ? ' · ' + skip + ' already on Drive' : '') +
+          (!fin && !j.paused && sp > 0 ? ' · ' + gb(sp) + '/s · about ' + dur(left) + ' left' : '') + '</div>' +
+        (j.error ? '<p class="note" style="color:#8a2e1e">' + esc(j.error) + '</p>' : '') +
+        (fin && fail.length ? '<ul class="fails">' + fail.slice(0, 20).map(f => '<li>' + esc(f.dirs.concat(f.f.name).join(' › ')) + ': ' + esc(f.why || 'failed') + '</li>').join('') + '</ul>' : '') +
+        '<div class="acts">' +
+          (!fin && !j.paused ? '<button type="button" class="chip uj-pause">⏸ Pause</button>' : '') +
+          (!fin && j.paused ? '<button type="button" class="chip uj-resume">▶ Resume</button>' : '') +
+          (fin && fail.length ? '<button type="button" class="chip uj-retry">↻ Try them again</button>' : '') +
+          (j.link ? '<a class="chip uj-open" href="' + esc(j.link) + '" target="_blank" rel="noopener">Open in Google Drive ↗</a>' : '') +
+          (fin || j.paused ? '<button type="button" class="chip uj-x">' + (fin ? 'Clear' : 'Cancel') + '</button>' : '') +
+        '</div></div>';
+    }).join('') + (old.length ? '<p class="sb-modal-group" style="margin:16px 4px 4px;font-weight:700;font-size:13px">Stopped when the page was closed</p>' + old.map(j => '<div class="card uj paused" data-j="' + j.key + '"><h3>' + esc(j.old.client) + ' › ' + esc(j.old.service) + (j.old.sub ? ' › ' + esc(j.old.sub) : '') + '<span class="st">' + j.old.done + ' of ' + j.old.total + ' files</span></h3>' +
+      '<p class="note">Pick the same folder again to finish: files already on Drive are skipped.</p><div class="acts"><button type="button" class="chip uj-again">📁 Pick it again</button><button type="button" class="chip uj-x">Clear</button></div></div>').join('') : '');
+    $('jobs').querySelectorAll('[data-j]').forEach(el => {
+      const j = jobs.find(x => x.key === el.dataset.j); if (!j) return;
+      const on = (cls, fn) => { const b = el.querySelector(cls); if (b) b.addEventListener('click', fn); };
+      on('.uj-pause', () => { j.paused = true; setBusy(); draw(); toast('Pausing: the pieces on their way finish first.'); });
+      on('.uj-resume', () => { j.paused = false; j.error = ''; if (!j.ready) prepare(j); else pump(); });
+      on('.uj-retry', () => { j.files.forEach(f => { if (f.state === 'fail') { f.state = 'wait'; f.why = ''; } }); j.closed = false; pump(); });
+      on('.uj-x', () => { if (!isFinished(j) && j.files && !confirm('Cancel this upload? The files already on Drive stay there.')) return; if (j.files) { j.paused = true; j.cancelled = true; j.xhrs.forEach(x => { try { x.abort(); } catch (e) {} }); }
+        jobs = jobs.filter(x => x !== j); save(); setBusy(); draw(); drawNew(); });
+      on('.uj-again', () => { target = { delivery: j.old.delivery, client: j.old.client, service: j.old.service, fns: [], row: { upload_files: 0 } }; picked = null; jobs = jobs.filter(x => x !== j); save(); drawNew(); if ($('nb-sub')) $('nb-sub').value = j.old.sub || ''; window.scrollTo(0, 0); });
+    });
+    if (!target) drawNew();
+  }
+
+  // uploads that were going on when the page closed (the files cannot come back by themselves)
+  saved().filter(o => !o.finished && o.done < o.total).forEach(o => jobs.push({ key: o.key, old: o }));
+  await setTarget(location.search);
+  draw(); setBusy();
+})();
+</script>
+</body>
+</html>

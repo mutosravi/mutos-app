@@ -36,6 +36,8 @@
   async function reload() {
     const r = document.getElementById('mutos-reload');
     if (typedInWindow() && !confirm('Reload? What you typed in the open window will be lost.')) return;
+    let up = 0; try { up = window === window.top || window.__mutosUploadPage ? Number(window.top.__mutosUploading) || 0 : 0; } catch (e) {}
+    if (up && !confirm('Uploads to Google Drive are still going. Reloading stops them (you can pick the folder again later). Reload?')) return;
     if (r) { r.disabled = true; r.classList.add('spin'); }
     // the board saves 0.35 s after a change: wait until nothing has been on its way for 0.6 s (at most 8 s)
     const busy = () => (window.__mutosInflight ? window.__mutosInflight() : 0) > 0;
@@ -44,7 +46,7 @@
       await new Promise(x => setTimeout(x, 100));
       if (busy()) quietSince = 0; else if (!quietSince) quietSince = Date.now(); else if (Date.now() - quietSince >= 600) break;
     }
-    leaving = true;
+    leaving = true; window.__mutosLeaving = true;
     location.reload();
   }
   function back() {

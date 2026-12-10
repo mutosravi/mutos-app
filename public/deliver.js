@@ -1,6 +1,6 @@
 // Editors hand over finished work (27 Nov 2026, Ravi): the file goes from this browser straight to the studio's Google Drive,
 // in pieces (a dropped connection resumes from the last piece). worker/deliver.js opens the upload; supabase/047_job_handover.sql
-// keeps the rules. window.MutosDeliver = { upload, handover, peek, open, share, CHUNK }
+// keeps the rules. window.MutosDeliver = { upload, send, api, handover, peek, open, share, sheet, CHUNK }
 (function () {
   const CHUNK = 16 * 1024 * 1024;   // a multiple of 256 KB, as Google asks
   async function token(c) { const s = await c.auth.getSession(); const t = s && s.data && s.data.session && s.data.session.access_token; if (!t) throw new Error('Sign in again.'); return t; }
@@ -11,9 +11,10 @@
     return d;
   }
   // one piece; resolves { done, id?, next } (next = the first byte Google does not have yet)
-  function put(url, file, start, end, onBytes) {
+  function put(url, file, start, end, onBytes, onXhr) {
     return new Promise((ok, no) => {
-      const x = new XMLHttpRequest(); x.open('PUT', url);
+      const x = new XMLHttpRequest(); x.open('PUT', url); if (onXhr) onXhr(x);
+      x.onabort = () => no(new Error('stopped'));
       if (end > start) x.setRequestHeader('Content-Range', 'bytes ' + start + '-' + (end - 1) + '/' + file.size);
       else x.setRequestHeader('Content-Range', 'bytes */' + file.size);   // "how much do you have?"
       x.upload.onprogress = e => onBytes && onBytes(start + e.loaded);
@@ -30,24 +31,35 @@
   async function upload(c, job, file, onProgress) {
     if (!file || !file.size) throw new Error('Pick the file first.');
     const b = await api(c, '/api/deliver/begin', { job, name: file.name, mime: file.type || 'application/octet-stream', size: file.size });
-    let at = 0, tries = 0, fileId = null;
+    const fileId = await send(b.upload_url, file, onProgress);
+    await api(c, '/api/deliver/done', { id: b.id, file: fileId });
+    return b.id;
+  }
+  // one file to an open Google upload, in pieces, going on after a dropped connection; returns the Drive file id.
+  // opts.stop() → true stops it between pieces (a pause: the piece on its way still lands, so where to go on is known exactly);
+  // opts.from = the first byte Google has not got yet (from opts.acked(n), told after every piece); opts.xhr(x) gets each request
+  // (to abort it when an upload is cancelled).
+  async function send(uploadUrl, file, onProgress, opts) {
+    const b = { upload_url: uploadUrl }; opts = opts || {};
+    let at = Number(opts.from) || 0, tries = 0, fileId = null;
     const tell = n => onProgress && onProgress(Math.min(n, file.size), file.size);
     while (!fileId) {
+      if (opts.stop && opts.stop()) throw new Error('stopped');
       try {
         const step = (window.MutosDeliver && window.MutosDeliver.CHUNK) || CHUNK;
-        const r = await put(b.upload_url, file, at, Math.min(at + step, file.size), tell);
+        const r = await put(b.upload_url, file, at, Math.min(at + step, file.size), tell, opts.xhr);
         if (r.done) { fileId = r.id; break; }
-        at = r.next; tries = 0; tell(at);
+        at = r.next; tries = 0; tell(at); if (opts.acked) opts.acked(at);
       } catch (e) {
+        if (e.message === 'stopped' || (opts.stop && opts.stop())) throw new Error('stopped');
         if (++tries > 6) throw new Error(e.message === 'network' ? 'The connection keeps dropping. Try again on Wi-Fi.' : e.message);
         await new Promise(res => setTimeout(res, Math.min(30000, 1000 * 2 ** tries)));
-        try { const q = await put(b.upload_url, file, 0, 0); if (q.done) { fileId = q.id; break; } if (q.next != null) at = q.next; } catch (x) {}   // where to go on from (else the same piece again)
+        try { const q = await put(b.upload_url, file, 0, 0); if (q.done) { fileId = q.id; break; } if (q.next != null) { at = q.next; if (opts.acked) opts.acked(at); } } catch (x) {}   // where to go on from (else the same piece again)
       }
     }
     if (!fileId) throw new Error('The upload did not finish.');
-    await api(c, '/api/deliver/done', { id: b.id, file: fileId });
     tell(file.size);
-    return b.id;
+    return fileId;
   }
   async function handover(c, job, opts) {
     const { data, error } = await c.rpc('job_handover', { p_job: job, p_link: opts.link || null, p_upload: opts.upload || null, p_note: opts.note || null });
@@ -101,5 +113,5 @@
     });
     return bg;
   }
-  window.MutosDeliver = { upload, handover, peek, open, share, sheet, CHUNK };
+  window.MutosDeliver = { upload, send, api, handover, peek, open, share, sheet, CHUNK };
 })();
