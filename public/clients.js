@@ -336,7 +336,8 @@
     const fns = [...new Set((w.events || []).map(e => String(e.name || '').replace(new RegExp('^' + String(w.title || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'), '').trim()).filter(Boolean))];
     modal.querySelectorAll('.af-up').forEach(b => b.addEventListener('click', () => {
       const url = '/uploads.html?d=' + encodeURIComponent(b.dataset.del) + '&c=' + encodeURIComponent(w.title || '') + '&f=' + encodeURIComponent(fns.join('|'));
-      if (window.MUTOS_TABS && window.MUTOS_TABS.wide && window.MUTOS_TABS.wide()) { window.MUTOS_GO(url); api.toast('Uploads open in their own tab: you can go on working here.'); return; }
+      let host = window; try { if (window.parent !== window && window.parent.MUTOS_TABS) host = window.parent; } catch (e) {}   // in the Clients tab: the studio page holds the tabs
+      if (host.MUTOS_TABS && host.MUTOS_TABS.wide && host.MUTOS_TABS.wide()) { host.MUTOS_TABS.open(url); if (host === window) api.toast('Uploads open in their own tab: you can go on working here.'); return; }
       (window.MUTOS_GO || (u => { location.href = u; }))(url);
     }));
     modal.querySelectorAll('.af-shf').forEach(b => b.addEventListener('click', async () => {

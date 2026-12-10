@@ -484,7 +484,7 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, geolocation: OFFICE, permissions: ['geolocation'] }, opts || {}));
     const box = { email };
     await ctx.exposeBinding('__mockCall', (src, d) => { if (d.op === 'signout') { box.email = null; return null; } return handle(box.email, d); });
-    await ctx.addInitScript(MOCK);
+    await ctx.addInitScript(MOCK); await ctx.addInitScript(() => { window.__mutosClientsInline = true; });
     const page = await ctx.newPage(); page.errs = []; page.on('pageerror', x => page.errs.push(String(x))); page.on('dialog', dg => dg.accept(dg.type() === 'prompt' ? (page.nextPrompt || '') : undefined)); pages.push(page);
     return page;
   }
@@ -1410,6 +1410,23 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     await owner.waitForSelector(er + '.af-shared');
     await owner.evaluate(() => { const t = window.MUTOS_TABS; t.list().forEach(x => t.close(x.id)); document.querySelectorAll('.sb-modal-overlay').forEach(x => x.remove()); });
     T.client_deliveries.delete(ed); }
+  { // the Clients window in a tab of its own on a computer (10 Dec 2026, Ravi: "Client's tab does not open separately")
+    await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 });
+    await owner.evaluate(() => { window.__mutosClientsInline = false; });
+    await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]');
+    await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("Clients")');
+    const cf = owner.frameLocator('#mutos-frames iframe:not([hidden])');
+    await cf.locator('.sb-modal [data-after="' + wed.key + '"]').waitFor({ timeout: 20000 });
+    ok(!(await owner.$('#sb-active-modal')) && await cf.locator('#mutos-bar').isHidden(), 'Clients opens in its own tab (the list fills it); nothing pops up over Home');
+    await cf.locator('.sb-modal [data-after="' + wed.key + '"]').click(); await cf.locator('#af-svcs').waitFor();
+    await cf.locator('#af-back').click(); await cf.locator('.sb-modal [data-after="' + wed.key + '"]').waitFor();
+    await cf.locator('.sb-modal-x').click(); await owner.waitForTimeout(700);
+    ok(await cf.locator('.sb-modal [data-after="' + wed.key + '"]').isVisible(), 'inside the tab: After shoot opens and goes back to the list; closing the list brings it back (the tab is the Clients page)');
+    await owner.click('#mutos-tabs [data-tab="home"]'); await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]');
+    await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("Clients")');
+    ok((await owner.$$('#mutos-tabs .mt-tab:has-text("Clients")')).length === 1, 'Clients again: the same tab comes to the front (no second one)');
+    await owner.evaluate(() => { window.__mutosClientsInline = true; const t = window.MUTOS_TABS; t.list().forEach(x => t.close(x.id)); });
+  }
   if (process.env.SHOTS) await fam.screenshot({ path: path.join(SHOTS, 'client-after.png'), fullPage: true });
   { // 046: a download link has a last day; after it the family no longer gets the link and Home lists it for deleting
     const reel = [...T.client_deliveries.values()].find(d => d.link === 'https://drive.google.com/reel');

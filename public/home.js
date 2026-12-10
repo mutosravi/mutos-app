@@ -10,6 +10,18 @@
   const sup = () => who && who.role === 'supervisor'; // supervisor: Shoots (add, itinerary), Work desk, Clients without money
   const api = () => window.__boardApi || null;
   const click = id => { const el = document.getElementById(id); if (el) el.click(); };
+  // The Clients window in a tab of its own on a computer (10 Dec 2026, Ravi: "Client's tab does not open separately"): the
+  // studio page opens board.html?only=clients as a tab; in that tab only the Clients window shows, full size, and it comes back
+  // whenever a window opened from it (After shoot, Data, History…) closes.
+  const ONLY = new URLSearchParams(location.search).get('only');
+  if (ONLY === 'clients') document.documentElement.classList.add('mutos-only');
+  const clientsTab = fresh => {
+    const T = window.MUTOS_TABS;
+    // (__mutosClientsInline: tests that drive the Clients window itself keep it inline)
+    if (!ONLY && !window.__mutosClientsInline && window.top === window && T && T.wide && T.wide()) { T.open('/board.html?only=clients' + (fresh ? '&clients=new' : '')); return true; }
+    return false;
+  };
+  const openClients = opts => { if (!clientsTab(opts && opts.fresh) && window.MUTOS_CLIENTS) window.MUTOS_CLIENTS.open(opts); };
 
   // ---------- which screen is showing: Home or Board ----------
   function view() { return location.hash === '#board' ? 'board' : 'home'; }
@@ -204,7 +216,7 @@
     if (k === 'board') toBoard(() => window.scrollTo(0, 0));
     else if (k === 'mine') toBoard(() => { const f = document.querySelector('#sb-filter-chips [data-filter="mine"]'); if (f && f.getAttribute('aria-pressed') !== 'true') f.click(); window.scrollTo(0, 0); });   // My shoots (20 Nov 2026)
     else if (k === 'sync') { if (a) { a.syncTeamSheet(); toast('Syncing Team Alignment…'); } }
-    else if (k === 'clients') window.MUTOS_CLIENTS && window.MUTOS_CLIENTS.open();
+    else if (k === 'clients') openClients();
     else if (k === 'clientdata') window.MUTOS_CLIENTS && window.MUTOS_CLIENTS.data && window.MUTOS_CLIENTS.data();
     else if (k === 'packages') window.MUTOS_CLIENTS && window.MUTOS_CLIENTS.packages && window.MUTOS_CLIENTS.packages();
     else if (k === 'teamphotos') loadTeamPhotos().then(photosWin);   // People desk: profile photos the team sent, any time (24 Nov 2026)
@@ -303,7 +315,7 @@
   function runNeed(k) {
     const a = api(); if (!a) return;
     {
-      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') window.MUTOS_CLIENTS.open({ fresh: true }); else if (k === 'cpay') window.MUTOS_CLIENTS.open(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'leads') (window.MUTOS_GO || (u => location.assign(u)))('/sales.html?tab=leads'); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
+      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') openClients({ fresh: true }); else if (k === 'cpay') openClients(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'leads') (window.MUTOS_GO || (u => location.assign(u)))('/sales.html?tab=leads'); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
       else if (k === 'short' || k === 'clash') toBoard(() => { const f = document.querySelector('#sb-filter-chips [data-filter="' + (k === 'short' ? 'short' : 'clash') + '"]'); if (f) f.click(); window.scrollTo(0, 0); });
     }
   }
@@ -319,6 +331,22 @@
       clearInterval(w);
       setTimeout(() => { if (cl === 'new') window.MUTOS_CLIENTS.open({ fresh: true }); else if (need) runNeed(need); else if (desk && desks().some(x => x.k === desk)) { if (view() !== 'home') show('home'); openDesk(desk); } else if (tile) runTile(tile); }, 300);
     }, 200);
+  }
+
+  // the Clients tab (board.html?only=clients): the Clients window fills the tab and is always there
+  function onlyClients() {
+    const st = document.createElement('style');
+    st.textContent = 'html.mutos-only #mutos-bar,html.mutos-only #mutos-home,html.mutos-only .mh-bottom,html.mutos-only .mh-nav,html.mutos-only #mutos-back,html.mutos-only #mutos-reload{display:none!important}' +
+      'html.mutos-only body{overflow:hidden}html.mutos-only .sb-modal-overlay{background:var(--bg,#fbf6f2);padding:12px;align-items:stretch}' +
+      'html.mutos-only .sb-modal-overlay>.sb-modal{max-width:min(1100px,100%);max-height:none;height:100%;margin:0 auto;box-shadow:0 2px 14px rgba(42,30,34,.1)}';
+    document.head.appendChild(st);
+    let fresh = /[?&]clients=new/.test(location.search), t = null;
+    const ready = () => api() && window.MUTOS_CLIENTS;
+    const show = () => { if (!ready()) return; const o = fresh; fresh = false; window.MUTOS_CLIENTS.open(o ? { fresh: true } : undefined); };
+    const back = () => { clearTimeout(t); t = setTimeout(() => { if (!document.getElementById('sb-active-modal')) show(); }, 350); };
+    new MutationObserver(back).observe(document.body, { childList: true });
+    window.addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.mutosClients === 'new') { fresh = true; show(); } });
+    const w = setInterval(() => { if (ready()) { clearInterval(w); show(); } }, 200);
   }
 
   // my attendance today (anyone with an active employees row except the owner)
@@ -454,6 +482,7 @@
     })();
     const wait = setInterval(() => { if (api()) { clearInterval(wait); render(); } }, 300);
     deepLink();
+    if (ONLY === 'clients') onlyClients();
     // the board's own windows close back to whatever was showing; refresh Home when one closes
     new MutationObserver(() => { if (!document.getElementById('sb-active-modal')) render(); }).observe(document.body, { childList: true });
   });

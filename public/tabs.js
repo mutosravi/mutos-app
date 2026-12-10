@@ -13,9 +13,12 @@
   let tabs = [], active = 'home', seq = 0, strip = null, frames = null;
 
   const pageOf = u => { try { const x = new URL(u, location.href); return x.origin === location.origin && /\.html$/.test(x.pathname) ? x : null; } catch (e) { return null; } };
-  const isAppPage = x => x && !HOST.has(x.pathname) && !/\/(client|office|index|bill)\.html$/.test(x.pathname);
+  // board.html?only=clients (10 Dec 2026, Ravi: the Clients window as a tab of its own) counts as a page of its own
+  const onlyOf = x => x && x.pathname === '/board.html' ? new URLSearchParams(x.search).get('only') || '' : '';
+  const keyOf = x => x.pathname + (onlyOf(x) ? '?only=' + onlyOf(x) : '');
+  const isAppPage = x => x && (onlyOf(x) ? true : !HOST.has(x.pathname) && !/\/(client|office|index|bill)\.html$/.test(x.pathname));
   const baseName = x => NAMES[x.pathname.replace(/^\/|\.html$/g, '')] || x.pathname.replace(/^\/|\.html$/g, '');
-  const label = x => { const t = new URLSearchParams(x.search).get('tab'), extra = { drives: 'Drives', today: 'Reports', month: 'Month', people: 'People', copy: 'To copy', hist: 'History', away: 'Days off' }[t];
+  const label = x => { if (onlyOf(x)) return ({ clients: 'Clients' })[onlyOf(x)] || onlyOf(x); const t = new URLSearchParams(x.search).get('tab'), extra = { drives: 'Drives', today: 'Reports', month: 'Month', people: 'People', copy: 'To copy', hist: 'History', away: 'Days off' }[t];
     return x.pathname === '/desk.html' && extra ? extra : baseName(x) + (x.pathname !== '/desk.html' && extra ? ' · ' + extra : ''); };
   const liveUrl = t => { try { const l = t.frame && t.frame.contentWindow && t.frame.contentWindow.location; if (l && l.origin === location.origin && l.pathname !== 'blank') return l.pathname + l.search + l.hash; } catch (e) {} return t.url; };
   const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ tabs: tabs.map(t => ({ url: liveUrl(t), title: t.title })), active: active === 'home' ? 'home' : tabs.findIndex(t => t.id === active) })); } catch (e) {} };
@@ -57,7 +60,7 @@
     if (!t.frame) {
       t.frame = document.createElement('iframe'); t.frame.title = t.title; t.frame.src = t.url; t.frame.dataset.tab = t.id;
       t.frame.addEventListener('load', () => {
-        try { const d = t.frame.contentDocument, x = pageOf(t.frame.contentWindow.location.href); if (x) { t.url = x.pathname + x.search; t.path = x.pathname; t.title = label(x); }
+        try { const d = t.frame.contentDocument, x = pageOf(t.frame.contentWindow.location.href); if (x) { t.url = x.pathname + x.search; t.path = keyOf(x); t.title = label(x); }
           if (d && d.title && !/^Muto/.test(d.title)) t.title = t.title || d.title; } catch (e) {}
         draw(); save();
       });
@@ -88,13 +91,15 @@
     if (!wide()) return false;
     ensureUi();
     const want = x.pathname + x.search + x.hash;
-    let t = tabs.find(y => y.path === x.pathname && (!new URLSearchParams(x.search).get('preview') === !new URLSearchParams(y.url.split('?')[1] || '').get('preview')));
+    let t = tabs.find(y => y.path === keyOf(x) && (!new URLSearchParams(x.search).get('preview') === !new URLSearchParams(y.url.split('?')[1] || '').get('preview')));
     if (t && x.pathname === '/uploads.html') {   // the Uploads tab never reloads (that would stop its uploads): it is told what to add
       if (x.search) { if (t.frame) { try { t.frame.contentWindow.postMessage({ mutosUpload: x.search }, location.origin); } catch (e) {} } else t.url = want; }
+    } else if (t && onlyOf(x)) {   // the Clients tab keeps what is open in it; a "new details first" ask is passed on
+      if (/[?&]clients=new/.test(x.search)) { if (t.frame) { try { t.frame.contentWindow.postMessage({ mutosClients: 'new' }, location.origin); } catch (e) {} } else t.url = want; }
     } else if (t) {
       if (t.url !== want && !(opts && opts.keep)) { t.url = want; if (t.frame) { try { t.frame.contentWindow.location.href = want; } catch (e) { t.frame.src = want; } } }
     } else {
-      t = { id: 't' + (++seq), url: want, path: x.pathname, title: label(x) };
+      t = { id: 't' + (++seq), url: want, path: keyOf(x), title: label(x) };
       tabs.push(t);
     }
     if (!(opts && opts.background)) {

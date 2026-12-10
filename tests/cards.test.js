@@ -209,7 +209,7 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
     await ctx.route(/fonts\.googleapis|fonts\.gstatic/, r => r.abort());
     await ctx.exposeBinding('__mockCall', (src, d) => handle(email, d));
     await ctx.addInitScript(fs.readFileSync('tests/mock-supabase.js', 'utf8'));
-    await ctx.addInitScript(() => { try { sessionStorage.setItem('mutos-stay-old', '1'); } catch (e) {} });
+    await ctx.addInitScript(() => { try { sessionStorage.setItem('mutos-stay-old', '1'); } catch (e) {} window.__mutosClientsInline = true; });
     const p = await ctx.newPage(); p.on('pageerror', x => errs.push(email + ': ' + x)); p.on('dialog', dl => dl.accept(dl.type() === 'prompt' ? 'checked: empty' : undefined));
     return p;
   }
