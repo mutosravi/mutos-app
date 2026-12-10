@@ -828,7 +828,12 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
         }
         const r = d ? await c.from('sales_docs').update(row).eq('id', d.id).select().single() : await c.from('sales_docs').insert(row).select().single();
         if (r.error) throw r.error;
-        close(bg); toast((d ? 'Saved ' : 'Made ') + S.KIND[kind].toLowerCase() + ' ' + r.data.number + (autoLead ? ' · linked to the enquiry from ' + autoLead.name : ''));
+        let leadWord = autoLead ? ' · linked to the enquiry from ' + autoLead.name : '';
+        if (!d && q && !opt.lead && !autoLead && r.data.lead && leadsOk) {   // 061: the database joined it to the client's open enquiry, or made a new one
+          const had = leads.find(x => x.id === r.data.lead);
+          leadWord = had ? ' · linked to the enquiry from ' + had.name : ' · added to Leads';
+        }
+        close(bg); toast((d ? 'Saved ' : 'Made ') + S.KIND[kind].toLowerCase() + ' ' + r.data.number + leadWord);
         if (d && q && d.booked_at) {   // a booked quotation changed: new functions with a date can go on the board; removed ones stay there
           const nl = r.data.lines || [], add = nl.map((l, i) => ({ l, i })).filter(x => isShootLine(x.l) && !x.l.ev && hasDate(x.l));
           const gone = (d.lines || []).filter(l => l.ev && !nl.some(x => x.ev === l.ev)).map(l => (evOf(l.ev) || {}).name || l.event);

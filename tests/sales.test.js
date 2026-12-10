@@ -118,6 +118,17 @@ function handle(e, d) {
         const m = docRules(r, null, e); if (m) { T.sales_series.get(r.kind).next--; return { data: null, error: { message: m } }; }
         if (r.from_doc && T.sales_docs.get(r.from_doc) && T.sales_docs.get(r.from_doc).kind === 'quotation') T.sales_docs.get(r.from_doc).status = 'converted';
         log(e, 'Made ' + r.kind + ' ' + r.number + ' · ₹' + r.total);
+        if (T.auto061 && r.kind === 'quotation' && !r.lead && r.party) {   // 061: a quotation always has an enquiry (the client's open one, else a new one)
+          const pa = T.parties.get(r.party), l10 = x => String(x || '').replace(/\D/g, '').slice(-10);
+          const open = [...T.leads.values()].filter(l => ['new', 'contacted', 'quoted'].includes(l.status) && (l.party === r.party || (l10(pa.phone).length === 10 && l10(l.phone) === l10(pa.phone))));
+          if (open.length) r.lead = open[open.length - 1].id;
+          else {
+            const lid = uid(), fns = (r.lines || []).filter(x => x.event).map(x => ({ event: x.event, date: x.tbc ? undefined : x.date, slot: x.slot, place: x.place }));
+            T.leads.set(lid, { id: lid, name: pa.name, phone: pa.phone || null, source: 'other', source_note: 'From quotation ' + r.number, occasion: 'wedding', functions: fns, status: 'new', party: pa.id,
+              assigned_to: e, next_follow: istDay(3), next_note: 'Follow up on quotation ' + r.number, created_by: e, created_at: now(), updated_at: now() });
+            llog(lid, 'status', 'Enquiry added (other: From quotation ' + r.number + ')', e); r.lead = lid;
+          }
+        }
         if (r.lead && r.kind === 'quotation' && T.leads.get(r.lead)) { const l = T.leads.get(r.lead); l.quote_doc = id; l.party = l.party || r.party; if (['new', 'contacted'].includes(l.status)) leadStatus(l, 'quoted', e); llog(l.id, 'quote', 'Quotation ' + r.number + ' · ₹' + r.total, e); }
       } else if (d.table === 'money_txns') {
         Object.assign(r, { id, number: r.number || next(r.kind), status: 'ok', created_by: e, created_at: now(), alloc: r.alloc || [], txn_date: r.txn_date || istDay() });
@@ -511,6 +522,18 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   const ldp = await as(MGR, { width: 390, height: 844 }); await ldp.goto(B + '/sales.html?lead=' + kl.id); await ldp.waitForSelector('#lv-edit');
   ok(await ldp.evaluate(() => document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth + 1), 'phone: ?lead= opens the enquiry, and it fits the screen');
   await shot(ldp, 'sales-lead-phone.png');
+  // a quotation for a brand-new party goes to Leads by itself (061, 10 Dec 2026, Ravi)
+  T.auto061 = true;
+  await L.goto(B + '/sales.html?tab=quotation'); await L.waitForSelector('#tab-bills [data-new="quotation"]');
+  await L.click('#tab-bills [data-new="quotation"]'); await L.waitForSelector('#de-party');
+  await L.fill('#de-party', 'Mr Tandon'); await L.dispatchEvent('#de-party', 'input'); await L.waitForSelector('#de-phone', { state: 'visible' }); await L.fill('#de-phone', '9822233333');
+  await L.fill('#de-lines [data-i="0"] [data-k="name"]', 'Wedding (Standard)'); await L.dispatchEvent('#de-lines [data-i="0"] [data-k="name"]', 'change');
+  await L.click('#de-save'); await toastHas(L, /added to Leads/);
+  const tl = [...T.leads.values()].find(x => x.name === 'Mr Tandon');
+  ok(tl && tl.status === 'quoted' && tl.phone === '9822233333' && tl.assigned_to === MGR && tl.next_follow === istDay(3), 'a quotation for a new party: "added to Leads" — quoted, the mobile, followed up by the maker in 3 days');
+  await L.goto(B + '/sales.html?tab=leads'); await L.waitForSelector('#ld-views'); await L.click('[data-lv="open"]');
+  ok((await L.textContent('#tab-leads')).includes('Mr Tandon'), 'it is in Leads → Open');
+  T.auto061 = false;
 
   // ── overall discount on a quotation (052): ₹ / % / final amount, carried to the bill, printed ──
   await L.goto(B + '/sales.html?tab=quotation'); await L.waitForSelector('#tab-bills [data-new="quotation"]');
