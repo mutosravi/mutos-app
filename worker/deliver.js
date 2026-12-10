@@ -138,6 +138,7 @@ export async function deliverApi(request, env, fetchFn = fetch) {
         await patchD({ folder_id: svc });
       }
       let at = svc; for (const name of path) at = await childFolder(env, fetchFn, at, name);
+      if (['waiting', 'editing'].includes(d.status)) await patchD({ status: 'uploading' }).catch(() => null);   // 063: the family sees "Uploading" (refused quietly before 063)
       const files = []; let token = '';
       for (let i = 0; i < 20; i++) {   // what is already there (a second try skips the files that arrived)
         const q = "'" + at + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'";

@@ -36,6 +36,7 @@
 .dl .dl-go { min-height: 38px; padding: 0 16px; text-decoration: none; display: inline-flex; align-items: center; }
 .dst { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 9px; white-space: nowrap; background: #eee6e3; color: var(--ink); }
 .dst.editing, .dst.wait { background: #f2dfa7; color: #5c4410; }
+.dst.uploading { background: #dfe6f3; color: #2c3f66; }
 .dst.ready, .dst.delivered, .dst.ok { background: #d6ebd9; color: #1f5a2c; }
 .dst.no { background: #f6d5cf; color: #7a2d1e; }
 .pay { margin-top: 14px; border-top: 1px solid rgba(42,30,34,.08); padding-top: 12px; }
@@ -393,7 +394,7 @@
       (onDrive && ans.refs.length < 40 ? '<label class="addrow" style="display:block;text-align:center;cursor:pointer">＋ Add photos<input type="file" accept="image/*" multiple id="add-r" hidden></label><div class="upbar" id="r-bar" hidden><i></i></div>' : '') + '</div>' + doneBtn);
     let afH = '';
     if (after && after.deliveries.length) {
-      const D = after.deliveries, ready = D.filter(d => d.status === 'ready' || d.status === 'delivered').length, SW = { waiting: 'Not started', editing: 'Being edited', ready: 'Ready', delivered: 'Delivered' };
+      const D = after.deliveries, ready = D.filter(d => d.status === 'ready' || d.status === 'delivered').length, SW = { waiting: 'Not started', editing: 'Being edited', uploading: 'Uploading', ready: 'Ready', delivered: 'Delivered' };
       afH += '<div class="sechead2">After the shoot</div>' + fcard('deliv', ' sec', '<span class="txt"><h2>Your photos &amp; films</h2><span class="meta">' + (ready ? ready + ' of ' + D.length + ' ready' : D.length + ' on the way') + (after.open ? '' : ' · 🔒 links open at 90% paid') + '</span></span><span class="go' + (after.open && ready ? ' ok' : '') + '">' + (after.open && ready ? 'Open' : 'See') + '</span>',
         (after.open ? '' : '<div class="lock">🔒 Your download links open once 90% is paid' + (after.need ? ' (' + inr(after.need) + ' more)' : '') + '. Paid already? Tell us under <b>' + (bk ? 'Your package' : 'Your payments') + ' → We paid</b>.</div>') +
         '<div class="dls">' + D.map(d => '<div class="dl"><div><b>' + esc(d.title) + '</b>' + (d.note ? '<div class="meta">' + esc(d.note) + '</div>' : '') + '</div><span class="dst ' + esc(d.status) + '">' + esc(SW[d.status] || d.status) + '</span>' +

@@ -1392,6 +1392,7 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     const ed = crypto.randomUUID(); T.client_deliveries.set(ed, { id: ed, wedding_key: wed.key, title: 'Edited Photos', status: 'editing', sort: 7, link: null, note: null, folder_id: 'FOLDER-edited-1', upload_files: 412, uploaded_at: new Date().toISOString(), shared: false });
     await owner.evaluate(k => window.MUTOS_CLIENTS._afterWin(k), wed.key); await owner.waitForSelector('#af-svcs .af-up');
     const er = '#af-svcs .af-svc[data-title="Edited Photos"] ';
+    ok(await owner.$$eval(er + '.af-st option', o => o.map(x => x.value).join()) === 'waiting,editing,uploading,ready,delivered', 'After shoot: every service has the status "Uploading" (063)');
     ok(await owner.$(er + '.af-up') && /412 files uploaded/.test(await owner.textContent(er + '.af-upst')) && await owner.getAttribute(er + '.af-dopen', 'href') === 'https://drive.google.com/drive/folders/FOLDER-edited-1' && await owner.$(er + '.af-shf'),
       'After shoot: a saved service has "⬆ Upload to Google Drive", its Drive folder (412 files), "Open folder" and "Share with the family"');
     ok(!(await owner.$('#af-svcs .af-svc[data-title="Pendrive"] .af-up')) && /Save first/.test(await owner.textContent('#af-svcs .af-svc[data-title="Raw JPGs"] .af-upl')), 'a pendrive has no upload; a service not saved yet says "Save first"');

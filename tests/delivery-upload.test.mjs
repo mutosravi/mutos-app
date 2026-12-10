@@ -59,6 +59,7 @@ ok(dels[0].folder_id && nameOf(dels[0].folder_id) === 'Edited Photos' && r.data.
 const top = [...drive.entries()].find(([, f]) => f.name === "Muto's deliveries")[0];
 ok(['o@x.com', 'm@x.com'].every(e => perms.some(p => p.file === top && p.body.emailAddress === e && p.body.role === 'writer' && p.quiet)), 'the top folder is shared with the admin and the manager (editor, no e-mail)');
 ok(!dels[0].link && !dels[0].shared, 'nothing reaches the family yet (no link, not shared)');
+ok(dels[0].status === 'uploading', 'the service turns "Uploading" when its upload starts (063)');
 const before = drive.size;
 r = await call('/api/deliver/folder', { tok: 'tok-mgr', body: { delivery: D1, client: 'Sharma Wedding', path: ['Haldi', 'Traditional'] } });
 ok(r.status === 200 && drive.size === before + 1 && pathOf(r.data.id).endsWith('Edited Photos › Haldi › Traditional'), 'a second folder reuses Haldi: only "Traditional" is made (the manager can upload too)');

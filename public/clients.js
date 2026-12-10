@@ -220,7 +220,7 @@
   // Services to deliver (ticked from the package items, or typed) with status + link; the family sees the status any time and the
   // links once approved payments reach 90 % of the package (or when opened by hand). Payments the family reports wait here for the
   // admin / manager: Approve (it becomes a payment in Package & payments) or Not received (with a reason the family sees).
-  const DSTAT = [['waiting', 'Not started'], ['editing', 'Editing'], ['ready', 'Ready'], ['delivered', 'Delivered']];
+  const DSTAT = [['waiting', 'Not started'], ['editing', 'Editing'], ['uploading', 'Uploading'], ['ready', 'Ready'], ['delivered', 'Delivered']];
   const claimRow = (x, withName) => '<div class="sb-manage-row af-claim" data-claim="' + esc(x.id) + '" style="display:block;padding:9px 8px">' +
     (withName ? '<b>' + esc((links.find(l => l.wedding_key === x.wedding_key) || {}).title || x.wedding_key.replace(/^w:/, '')) + '</b><br>' : '') +
     '<b>' + inr(x.amount) + '</b> · ' + esc(x.mode) + ' · paid ' + esc(dayName(x.paid_on)) + (x.upi_ref ? ' · ref ' + esc(x.upi_ref) : '') + (x.note ? '<br><span class="sb-manage-sub">' + esc(x.note) + '</span>' : '') +
@@ -442,7 +442,7 @@
     const all = weddings(true), nameOf = k => { const w = all.find(x => x.key === k), l = links.find(x => x.wedding_key === k); return (w && w.title) || (l && l.title) || k.replace(/^[a-z]:/, ''); };
     const who = j => { const p = peopleList.find(x => x.id === j.assignee) || peopleList.find(x => x.email === j.hand_by); return p ? p.name : String(j.hand_by || '').split('@')[0]; };
     const when = t => t ? new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
-    const opts = j => '<option value="">— not on the family\'s page —</option>' + dels.filter(d => d.wedding_key === j.wedding_key).map(d => '<option value="' + d.id + '"' + (d.id === j.delivery ? ' selected' : '') + '>' + esc(d.title) + ' (' + esc(({ waiting: 'Not started', editing: 'Being edited', ready: 'Ready', delivered: 'Delivered' })[d.status] || d.status) + ')</option>').join('');
+    const opts = j => '<option value="">— not on the family\'s page —</option>' + dels.filter(d => d.wedding_key === j.wedding_key).map(d => '<option value="' + d.id + '"' + (d.id === j.delivery ? ' selected' : '') + '>' + esc(d.title) + ' (' + esc(({ waiting: 'Not started', editing: 'Being edited', uploading: 'Uploading', ready: 'Ready', delivered: 'Delivered' })[d.status] || d.status) + ')</option>').join('');
     const modal = api.makeModal(api.modalHead('Ready to check', 'Work the editors handed over. Watch it, then Approve: it becomes Ready on the family\'s page with the link (paid 90% or opened by hand). Or ask for changes: it goes back to the editor.') +
       '<div class="sb-modal-list" id="rv-list">' + (reviewJobs.length ? reviewJobs.map(j => '<div class="sb-manage-row rv-row" data-rv="' + j.id + '" style="display:block;padding:10px">' +
         '<b>' + esc(nameOf(j.wedding_key)) + '</b> · ' + esc(jobLabel(j)) + (j.round > 1 ? ' · round ' + j.round : '') +
