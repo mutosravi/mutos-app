@@ -332,6 +332,26 @@
           (r.shared ? '<span class="sb-manage-sub af-shared" style="display:inline;color:#2f5d50;font-weight:700">✓ Shared with the family</span>' : '<button type="button" class="sb-btn-sm secondary af-shf" data-del="' + r.id + '">Share with the family</button>') +
           '<span class="sb-manage-sub af-upst" style="display:block;width:100%">📁 ' + (r.files ? r.files + ' file' + (r.files === 1 ? '' : 's') + ' uploaded' : 'Folder made on Drive') + (r.upAt ? ' · last ' + new Date(r.upAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '') +
             (r.shared ? '' : ' · the family gets the link when you tap Share') + '</span>' : '')) + '</div>';
+  // "Download all" on the family's page (11 Dec 2026, public/download.js, worker/download.js): After shoot checks that the app can
+  // read the folder. A folder made by hand on Drive must be shared with the app's service account (Viewer) for it to work.
+  const isDriveLink = l => /^https:\/\/(drive|docs)\.google\.com\//i.test(String(l || ''));
+  const dlLine = r => !r.id || isKwik(r.title) || isPhysical(r.title) || !['owner', 'manager'].includes(window.__mutosRole) || !(r.folder || isDriveLink(r.link)) ? ''
+    : '<span class="sb-manage-sub af-dlchk" data-dlchk="' + r.id + '" style="grid-column:1/-1;display:block">Checking "Download all" for the family…</span>';
+  async function checkDownloads(modal) {
+    const spots = [...modal.querySelectorAll('[data-dlchk]')]; if (!spots.length || !window.MutosDeliver) { spots.forEach(x => x.remove()); return; }
+    const c = await app.client();
+    await Promise.all(spots.map(async el => {
+      let j; try { j = await window.MutosDeliver.api(c, '/api/dl/probe', { delivery: el.dataset.dlchk }); } catch (e) { el.textContent = ''; return; }
+      if (j.ok) { el.innerHTML = '<span style="color:#2f5d50;font-weight:700">⬇ Download all works:</span> the family can save the whole ' + (j.folder ? 'folder' : 'file') + ' from their page, no 2 GB parts.'; return; }
+      if (j.why === 'noaccess') {
+        el.innerHTML = '<span style="color:#9a5a00;font-weight:700">⚠ Only "Open in Google Drive" for now</span> (Drive cuts big folders into 2 GB zips). For "Download all": open the folder in Google Drive → Share → add ' +
+          (j.email ? '<b class="af-sa" style="user-select:all">' + esc(j.email) + '</b> <button type="button" class="sb-btn-sm secondary af-sacopy" style="min-height:26px;padding:0 8px">Copy</button>' : 'the app\'s service account') + ' as Viewer (no need to notify), then open this window again.';
+        const b = el.querySelector('.af-sacopy'); if (b) b.addEventListener('click', async () => api.toast(await copyText(j.email) ? 'Email copied: paste it in Share on Google Drive.' : 'Select the email and copy it.'));
+        return;
+      }
+      el.textContent = '';
+    }));
+  }
   function wireUploads(modal, w, again) {
     const fns = [...new Set((w.events || []).map(e => String(e.name || '').replace(new RegExp('^' + String(w.title || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'), '').trim()).filter(Boolean))];
     modal.querySelectorAll('.af-up').forEach(b => b.addEventListener('click', () => {
@@ -372,7 +392,7 @@
       (isKwik(r.title) ? '<div class="af-kwik" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input class="sb-field af-code" placeholder="Kwikpic code" maxlength="40" value="' + esc(r.code || '') + '" style="flex:0 1 150px;width:auto" data-nosuggest autocomplete="off">' +
         '<button type="button" class="sb-btn-sm secondary af-copy" title="Copy the link and the code">Copy link + code</button><a class="sb-btn-sm wa af-wa1" href="#" target="_blank" rel="noopener">WhatsApp to the family</a></div>'
         : '<div class="af-lact" style="grid-column:1/-1;display:flex;gap:6px"><button type="button" class="sb-btn-sm secondary af-copy1" title="Copy this link">Copy link</button></div>') +
-      upLine(r) +
+      upLine(r) + dlLine(r) +
       '<input class="sb-field af-note" placeholder="Note for the family (optional)" maxlength="300" value="' + esc(r.note) + '" style="grid-column:1/-1" data-nosuggest>' +
       '<div class="af-expbox" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="sb-manage-sub" style="display:inline">Download till</span>' +
         '<input class="sb-field af-exp" type="date" value="' + esc(r.exp || '') + '" style="width:auto;flex:0 1 160px">' +
@@ -408,6 +428,7 @@
     wireClaims(modal, () => afterWin(w));
     wireReqs(modal, () => afterWin(w));
     wireUploads(modal, w, () => afterWin(w));
+    checkDownloads(modal).catch(() => {});
     const wa = q('#af-wa'); if (wa) {
       const t0 = todayIST(), ready = mine.filter(d => d.status === 'ready' || d.status === 'delivered').map(d => d.title + (d.link && d.expires_on && d.expires_on >= t0 ? ' (download before ' + dShort(d.expires_on) + ')' : ''));
       const msg = 'Namaste! This is Muto\'s. ' + (ready.length ? 'Ready for ' + w.title + ': ' + ready.join(', ') + '. ' : 'Updates for ' + w.title + ' are on your page. ') +

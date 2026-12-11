@@ -455,6 +455,7 @@ function photoApi(q, s) {
     // 047: editors' files (worker/deliver.js), faked; "Google" is /fake-google/<id> on this server
     if (u.pathname === '/api/deliver/begin') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'), id = crypto.randomUUID(); deliverUploads.set(id, { id, job: b.job, name: b.name, size: b.size, got: 0 }); return send({ id, upload_url: '/fake-google/' + id }); }
     if (u.pathname === '/api/deliver/done') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'), r = deliverUploads.get(b.id); if (!r || b.file !== 'DF-' + b.id) return send({ error: 'The file did not reach Google Drive.' }, 400); r.ok = true; return send({ ok: true }); }
+    if (u.pathname === '/api/dl/probe') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'), d = T.client_deliveries.get(b.delivery) || {}; return send(d.folder_id ? { ok: true, src: 'a', folder: true } : { ok: false, why: 'noaccess', email: 'reader@mutos.iam.gserviceaccount.com' }); }
     if (u.pathname === '/api/deliver/open') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'); return send({ url: 'https://drive.google.com/file/d/DRIVE-' + b.id + '/view' }); }
     if (u.pathname === '/api/deliver/peek') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'); return send({ url: '/api/deliver/stream/' + b.id + '?e=1&s=x' }); }
     if (u.pathname === '/api/deliver/share-folder') { const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'), d = T.client_deliveries.get(b.delivery); if (!d || !d.folder_id) return send({ error: 'Nothing is uploaded for this service yet.' }, 404);
@@ -472,7 +473,7 @@ function photoApi(q, s) {
     send({ error: 'Not found' }, 404);
   });
 }
-const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/') || q.url.startsWith('/api/deliver/') || q.url.startsWith('/fake-google/')) return photoApi(q, s); let p = decodeURIComponent(q.url.split('?')[0]); if (p === '/') p = '/index.html'; const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); });
+const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/') || q.url.startsWith('/api/deliver/') || q.url.startsWith('/api/dl/') || q.url.startsWith('/fake-google/')) return photoApi(q, s); let p = decodeURIComponent(q.url.split('?')[0]); if (p === '/') p = '/index.html'; const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); });
 const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
 
 (async () => {
@@ -1387,6 +1388,11 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
         'family: the Kwikpic gallery shows its code, "Copy link + code" and "Share on WhatsApp" (link and code)'); }
     await fam.evaluate(() => { window.__copied = null; }); await fam.click('[data-card="deliv"] .dl:has(a[href="https://drive.google.com/reel"]) .dl-copy'); await fam.waitForFunction(() => window.__copied);
     ok(await fam.evaluate(() => window.__copied) === 'https://drive.google.com/reel', 'family: the Reel has "Copy link" too (the link itself)');
+    ok(await fam.$('[data-card="deliv"] .dl:has(a[href="https://drive.google.com/reel"]) .dl-all') && /Open in Google Drive/.test(await fam.textContent('[data-card="deliv"] .dl:has(a[href="https://drive.google.com/reel"]) .dl-gd')) && !(await fam.$('[data-card="deliv"] .dl:has(.dl-code) .dl-all')),
+      'family: a Google Drive link has "⬇ Download all" and "Open in Google Drive"; a Kwikpic gallery does not');
+    await fam.click('[data-card="deliv"] .dl:has(a[href="https://drive.google.com/reel"]) .dl-all'); await fam.waitForSelector('#mdl');
+    ok(await fam.getAttribute('#mdl #dl-gd', 'href') === 'https://drive.google.com/reel', 'family: Download all opens its window (Open in Google Drive there too)');
+    await fam.evaluate(() => document.getElementById('mdl').remove());
     T.client_deliveries.delete(kd); }
   { // ⬆ Upload to Google Drive from After shoot (062, 10 Dec 2026): saved, uploadable services only; the Uploads page opens in its own tab
     const ed = crypto.randomUUID(); T.client_deliveries.set(ed, { id: ed, wedding_key: wed.key, title: 'Edited Photos', status: 'editing', sort: 7, link: null, note: null, folder_id: 'FOLDER-edited-1', upload_files: 412, uploaded_at: new Date().toISOString(), shared: false });
@@ -1395,6 +1401,8 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     ok(await owner.$$eval(er + '.af-st option', o => o.map(x => x.value).join()) === 'waiting,editing,uploading,ready,delivered', 'After shoot: every service has the status "Uploading" (063)');
     ok(await owner.$(er + '.af-up') && /412 files uploaded/.test(await owner.textContent(er + '.af-upst')) && await owner.getAttribute(er + '.af-dopen', 'href') === 'https://drive.google.com/drive/folders/FOLDER-edited-1' && await owner.$(er + '.af-shf'),
       'After shoot: a saved service has "⬆ Upload to Google Drive", its Drive folder (412 files), "Open folder" and "Share with the family"');
+    await owner.waitForFunction(() => { const x = document.querySelector('#af-svcs .af-svc[data-title="Edited Photos"] .af-dlchk'); return x && /works/.test(x.textContent); });
+    ok(/Download all works/.test(await owner.textContent(er + '.af-dlchk')), 'After shoot: the app\'s own upload folder says "Download all works" for the family');
     ok(!(await owner.$('#af-svcs .af-svc[data-title="Pendrive"] .af-up')) && /Save first/.test(await owner.textContent('#af-svcs .af-svc[data-title="Raw JPGs"] .af-upl')), 'a pendrive has no upload; a service not saved yet says "Save first"');
     await owner.click(er + '.af-up');
     await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("Uploads")');

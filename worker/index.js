@@ -6,6 +6,7 @@ import { runBackup, listAll } from './backup.js';
 import { parseServiceAccount, exportSheetXlsx } from './google.js';
 import { photosApi, moveTick } from './photos.js';
 import { deliverApi, unshareExpired } from './deliver.js';
+import { downloadApi } from './download.js';
 import { runDailyLogs } from './logs.js';
 
 const pad = n => String(n).padStart(2, '0');
@@ -428,6 +429,9 @@ export default {
     }
     if (url.pathname.startsWith('/api/deliver/')) {   // editors hand over finished work (worker/deliver.js)
       try { return await deliverApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
+    }
+    if (url.pathname.startsWith('/api/dl/')) {   // the family downloads a whole delivery folder (worker/download.js)
+      try { return await downloadApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
     if (url.pathname.startsWith('/api/photos/')) {   // photos on the studio's Google Drive (worker/photos.js)
       try { return await photosApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
