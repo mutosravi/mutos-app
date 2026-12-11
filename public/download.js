@@ -15,6 +15,7 @@
   const gb = n => n >= 1e12 ? (n / 1e12).toFixed(2) + ' TB' : n >= 1e9 ? (n / 1e9).toFixed(n >= 1e11 ? 0 : 1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
   const dur = s => !isFinite(s) || s <= 0 ? '' : s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
   const clean = n => String(n || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '_').trim().slice(0, 200) || 'file';
+  const num = n => Number(n).toLocaleString('en-IN');
   const isPhone = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
   const canFolder = () => typeof window.showDirectoryPicker === 'function' && window.isSecureContext;
   const canSave = () => typeof window.showSaveFilePicker === 'function' && window.isSecureContext;
@@ -174,7 +175,7 @@
       body.innerHTML = '<div class="note">Downloading everything at once works on a computer (Chrome or Edge is best). Open this page on a computer with the same Gmail, or use <b>Open in Google Drive</b> to see the files on this phone.</div>' + foot();
       return wireFoot();
     }
-    walk(o.c, o.token, o.delivery, found => { const s = $('dl-scan'); if (s) s.textContent = 'Checking what is in the folder… ' + found.length + ' files, ' + gb(found.reduce((a, f) => a + f.size, 0)); })
+    walk(o.c, o.token, o.delivery, found => { const s = $('dl-scan'); if (s) s.textContent = 'Checking what is in the folder… ' + num(found.length) + ' files, ' + gb(found.reduce((a, f) => a + f.size, 0)); })
       .then(d => { data = d; choose(); })
       .catch(e => { body.innerHTML = '<div class="note bad">' + esc(e.message) + '</div>' + foot(); wireFoot(); });
 
@@ -182,9 +183,9 @@
     function choose() {
       const all = data.files, sum = l => l.reduce((a, f) => a + f.size, 0), P = all.filter(f => f.kind === 'photos'), V = all.filter(f => f.kind === 'videos');
       if (!all.length) { body.innerHTML = '<div class="note">This folder is empty for now.</div>' + foot(); return wireFoot(); }
-      const seg = (k, label, l) => '<button type="button" data-w="' + k + '" aria-pressed="' + (what === k) + '">' + label + '<small>' + l.length + ' · ' + gb(sum(l)) + '</small></button>';
+      const seg = (k, label, l) => '<button type="button" data-w="' + k + '" aria-pressed="' + (what === k) + '">' + label + '<small>' + num(l.length) + ' · ' + gb(sum(l)) + '</small></button>';
       const segs = [seg('all', 'Everything', all)].concat(P.length && P.length < all.length ? [seg('photos', 'Only photos', P)] : [], V.length && V.length < all.length ? [seg('videos', 'Only videos', V)] : []);
-      body.innerHTML = '<p class="m">' + all.length + ' files · ' + gb(sum(all)) + ', downloaded straight from Muto\'s Google Drive: no 2 GB parts.</p>' +
+      body.innerHTML = '<p class="m">' + num(all.length) + ' files · ' + gb(sum(all)) + ', downloaded straight from Muto\'s Google Drive: no 2 GB parts.</p>' +
         (segs.length > 1 ? '<div class="seg" id="dl-what" role="group" aria-label="What to download">' + segs.join('') + '</div>' : '') +
         (canFolder() ? '<button type="button" class="big main" id="dl-folder"><b>Save into a folder on this computer</b><span class="m">Best for big data. Folders and subfolders as they are. Stopped? Start again: files already saved are skipped.</span></button>' : '') +
         (canSave() || canSw() ? '<button type="button" class="big' + (canFolder() ? '' : ' main') + '" id="dl-zip"><b>Download as one zip file</b><span class="m">One file, however big. Unzip it on a computer.</span></button>' : '') +
@@ -206,7 +207,7 @@
       const tick = setInterval(() => {
         const sec = (Date.now() - t0) / 1000, spd = st.bytes / Math.max(sec, 1), left = (total - st.bytes) / Math.max(spd, 1);
         $('dl-bar').style.width = Math.min(100, total ? st.bytes / total * 100 : 0).toFixed(1) + '%';
-        $('dl-st').textContent = (st.done + st.already) + ' of ' + files.length + ' files · ' + gb(st.bytes) + ' of ' + gb(total) + (spd > 1e4 ? ' · ' + gb(spd) + '/s' : '') + (st.bytes > 1e6 && left > 1 ? ' · about ' + dur(left) + ' left' : '');
+        $('dl-st').textContent = num(st.done + st.already) + ' of ' + num(files.length) + ' files · ' + gb(st.bytes) + ' of ' + gb(total) + (spd > 1e4 ? ' · ' + gb(spd) + '/s' : '') + (st.bytes > 1e6 && left > 1 ? ' · about ' + dur(left) + ' left' : '');
         $('dl-cur').textContent = cur;
       }, 500);
       const onFile = f => { cur = f.path.concat(f.name).join(' › '); };
