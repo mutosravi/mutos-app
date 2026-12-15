@@ -17,7 +17,7 @@ const keyOf = (t, r) => (KEY[t] || (r => r.id))(r);
 let seq = 1; const newId = () => 'id' + (seq++);
 T.att_settings.set('1', { id: 1, office_lat: null, office_lng: null, radius_m: 150, code_on: true, late_night_min: 120 });
 const role = e => (T.members.get(e) || {}).role || null;
-const isOwner = e => role(e) === 'owner', staff = e => ['owner', 'manager'].includes(role(e)), payroll = e => ['owner', 'accountant'].includes(role(e));
+const isOwner = e => role(e) === 'owner', staff = e => ['owner', 'manager'].includes(role(e)), payroll = e => ['owner', 'accountant', 'manager'].includes(role(e)); // 065: managers too
 const pkOf = e => (T.members.get(e) || {}).person_key;
 const keeper = e => { const p = [...T.people.values()].find(x => e && x.email === e && x.active); return !!(p && (p.skills || []).includes('data')); };
 const canDrive = (e, id) => staff(e) || ((T.drives.get(id) || {}).holder && T.drives.get(id).holder === myPerson(e)); // 016: the keeper only hands over
@@ -35,7 +35,7 @@ function canSee(t, r, e) {
   if (t === 'team_photos') return staff(e) || r.by_email === e || r.status === 'approved';
   // same rules as 007_work_desk.sql
   if (t === 'people') return staff(e) || payroll(e) || r.id === myPerson(e);
-  if (t === 'people_private') return payroll(e) || r.person === myPerson(e);
+  if (t === 'people_private') return ['owner', 'accountant'].includes(role(e)) || r.person === myPerson(e); // 065 keeps managers out
   if (t === 'work_jobs') return staff(e) || (r.assignee && r.assignee === myPerson(e));
   if (t === 'work_reports') return staff(e) || r.person === myPerson(e);
   // same rules as 008_drives.sql
@@ -49,7 +49,8 @@ function canWrite(t, r, e) {
   if (!e) return false;
   if (t === 'members') return isOwner(e) && r.role !== 'owner';
   if (t === 'docs' || t === 'crew_feed' || t === 'client_links' || t === 'client_feed' || t === 'client_itinerary') return staff(e);
-  if (['employees', 'att_settings', 'holidays', 'payslips', 'att_punch'].includes(t)) return isOwner(e);
+  if (t === 'holidays') return staff(e); // 065
+  if (['employees', 'att_settings', 'payslips', 'att_punch'].includes(t)) return isOwner(e);
   if (t === 'payroll_runs') return payroll(e);
   if (t === 'att_requests') return true;
   if (t === 'people') return staff(e);
@@ -74,7 +75,12 @@ function before(t, r, old, e) {
     if (r.kind === 'advance') { const open = [...T.att_requests.values()].filter(x => x.email === e && x.kind === 'advance' && x.status !== 'declined').reduce((s, x) => s + x.amount - x.recovered, 0); if (open + r.amount > emp.monthly_salary) return 'Advances can be up to one month\'s salary.'; }
   }
   if (t === 'att_requests' && old) {
-    if (!isOwner(e)) return 'Only the admin can decide requests.';
+    if (!isOwner(e)) { // 065: a manager approves / declines leave and corrections, not advances, not his own
+      if (role(e) !== 'manager') return 'Only the admin or a manager can decide requests.';
+      if (old.kind === 'advance') return 'Only Ravi decides advances.';
+      if (old.email === e) return 'You cannot decide your own request. Ask Ravi.';
+      if (old.status !== 'pending') return 'This request is already decided.';
+    }
     if (r.kind === 'fix' && r.status === 'approved' && old.status !== 'approved') T.att_punch.set('p' + seq, { id: 'p' + (seq++), email: r.email, day: r.day, kind: r.fix_kind, at: new Date(r.day + 'T' + r.fix_time + ':00+05:30').toISOString(), by_fix: true });
   }
   if (t === 'payroll_runs') { if (old && old.status === 'locked') return 'This month is locked.'; if (r.status === 'locked' && !isOwner(e)) return 'Only the admin can lock a month.'; if (r.status === 'locked') r.locked_at = new Date().toISOString(); }
@@ -385,7 +391,8 @@ function rpc(fn, a, e) {
   }
   if (fn === 'att_office_code') return ['owner', 'kiosk'].includes(role(e)) ? { data: { code: CODE, seconds_left: 25 }, error: null } : err('Only the office screen can show the code.');
   if (fn === 'att_fix_day') { // same as 064_att_fix_day.sql (owner only, reason, by_fix punches replace earlier corrections, '' removes)
-    if (role(e) !== 'owner') return { data: { error: 'Only the admin can correct attendance.' }, error: null };
+    if (!staff(e)) return { data: { error: 'Only the admin or a manager can correct attendance.' }, error: null }; // 065
+    if (!isOwner(e) && a.p_email === e) return { data: { error: 'You cannot correct your own attendance. Ask Ravi.' }, error: null };
     if (!String(a.p_why || '').trim()) return { data: { error: 'Write why you are correcting this day.' }, error: null };
     let n = 0; Object.entries(a.p_set || {}).forEach(([k, v]) => {
       [...T.att_punch.values()].filter(x => x.email === a.p_email && x.day === a.p_day && x.kind === k && (v === '' || x.by_fix)).forEach(x => T.att_punch.delete(x.id));
@@ -869,6 +876,22 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   const PP = n => [...T.people.values()].find(p => p.name === n);
   const PARTNER = 'partner.test@gmail.com', IMRAN = 'imran.album@gmail.com';
   T.members.set(PARTNER, { email: PARTNER, role: 'manager', display_name: 'Partner' });
+  { // 15 Dec 2026 (065): managers get every Attendance tab; they decide leave / corrections (not advances), mark holidays, correct a day
+    const lv = newId(); T.att_requests.set(lv, { id: lv, email: STAFF, kind: 'leave', day: istDay(4), status: 'pending', reason: 'cousin wedding', recovered: 0, created_at: new Date().toISOString() });
+    const av = newId(); T.att_requests.set(av, { id: av, email: STAFF, kind: 'advance', amount: 2000, status: 'pending', reason: 'bike', recovered: 0, created_at: new Date().toISOString() });
+    const mg = await as(PARTNER, { viewport: { width: 1280, height: 900 } });
+    await mg.goto(B + '/board.html'); await mg.waitForSelector('[data-desk="people"]'); await mg.click('[data-desk="people"]');
+    ok(await mg.$('#mh-desk a.tile[href="/attendance.html"]') && await mg.$('#mh-desk a.tile[href="/attendance.html?tab=hist"]'), 'manager: People desk has Attendance and Salary history');
+    await mg.goto(B + '/attendance.html'); await mg.waitForSelector('#tab-today .card');
+    ok(/manager/.test(await mg.textContent('#who')) && await mg.$('.tab[data-tab="pay"]') && await mg.$('#tab-today [data-fix]'), 'manager: Attendance opens with every tab and ✎ Correct');
+    await mg.click('.tab[data-tab="req"]'); await mg.waitForSelector('#tab-req .card');
+    ok(await mg.$('[data-ok="' + lv + '"]') && !(await mg.$('[data-ok="' + av + '"]')), 'manager: Approve on the leave, not on the advance');
+    await mg.click('[data-ok="' + lv + '"]'); await mg.waitForFunction(() => /Approved/.test(document.getElementById('toast').textContent));
+    ok(T.att_requests.get(lv).status === 'approved' && T.att_requests.get(av).status === 'pending', 'manager approved the leave; the advance waits for Ravi');
+    await mg.click('.tab[data-tab="pay"]'); await mg.waitForSelector('#tab-pay .tbl'); ok(!(await mg.$('#p-lock')), 'manager sees salaries but has no Lock button');
+    await mg.click('.tab[data-tab="hol"]'); ok(await mg.$('#h-add'), 'manager can mark a holiday');
+    await mg.context().close();
+  }
   owner.on('dialog', dg => dg.accept().catch(() => {}));
   await owner.goto(B + '/desk.html?tab=people'); await owner.waitForSelector('[data-p]');
   await owner.waitForFunction(() => /Filled 1 Gmail/.test(document.getElementById('toast').textContent));

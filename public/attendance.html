@@ -81,11 +81,12 @@
   const app = window.mutosApp; let me, c;
   try { me = await app.me(); } catch (e) { $('who').innerHTML = '<span class="err">Could not reach the app.</span>'; return; }
   if (!me || !me.role) { location.replace('/'); return; }
-  if (me.role !== 'owner' && me.role !== 'accountant') { location.replace('/'); return; }
+  if (!['owner', 'manager', 'accountant'].includes(me.role)) { location.replace('/'); return; }
   c = await app.client();
-  const owner = me.role === 'owner';
-  if (owner) $('to-home').hidden = false;
-  $('who').textContent = me.email + ' · ' + (owner ? 'admin' : 'accountant (prepares salaries; Ravi approves and locks)');
+  const owner = me.role === 'owner', mgr = me.role === 'manager', decider = owner || mgr;   // managers (15 Dec 2026, 065): requests, holidays, corrections
+  const canDecide = r => owner || (mgr && r.kind !== 'advance' && r.email !== me.email);
+  if (owner || mgr) $('to-home').hidden = false;
+  $('who').textContent = me.email + ' · ' + (owner ? 'admin' : mgr ? 'manager (approves leave and corrections; Ravi approves advances and locks salaries)' : 'accountant (prepares salaries; Ravi approves and locks)');
 
   let emps = [], people = [], feeds = [], shootsBy = new Map(), today = A.todayIST(), cur = null, payMonth = null, payData = null;
   async function loadBase() {
@@ -101,7 +102,7 @@
   const empOf = email => emps.find(e => e.email === email) || { name: email, email };
   // tap a name anywhere → that employee's attendance profile (att-profile.js)
   const whoBtn = (e, inner) => '<button type="button" class="who" data-prof="' + esc(e.email) + '" title="Open ' + esc(e.name) + '\'s attendance">' + inner + '</button>';
-  document.addEventListener('click', ev => { const b = ev.target.closest('[data-prof]'); if (!b) return; const e = emps.find(x => x.email === b.dataset.prof); if (e) window.MutosAttProfile.open({ c, emp: e, shoots: shootsBy.get(e.person_key) || [], month: b.dataset.month || undefined, day: b.dataset.pday || undefined, fix: !!b.dataset.fix, owner,
+  document.addEventListener('click', ev => { const b = ev.target.closest('[data-prof]'); if (!b) return; const e = emps.find(x => x.email === b.dataset.prof); if (e) window.MutosAttProfile.open({ c, emp: e, shoots: shootsBy.get(e.person_key) || [], month: b.dataset.month || undefined, day: b.dataset.pday || undefined, fix: !!b.dataset.fix, isAdmin: owner, owner: decider && (owner || e.email !== me.email),
     onFix: async day => { monthData.delete(A.monthOf(day)); await loadBase(); if (A.monthOf(day) !== A.monthOf(today)) { try { await dataFor(day); } catch (x) {} } renderToday(); } }); });
   const pill = st => { const s = A.STATUS[st] || [st, '#fff', '#000']; return '<span class="pill" style="background:' + s[1] + ';color:' + s[2] + '">' + esc(s[0]) + '</span>'; };
 
@@ -131,7 +132,7 @@
         (isToday ? '' : '<button type="button" class="chip yes" id="td-today">Today</button>') + '</div></section>' +
       '<div class="statgrid" style="margin-top:14px;grid-template-columns:repeat(4,minmax(0,1fr))"><div class="stat"><b>' + count(['open', 'present', 'late', 'half', 'short', 'shoot_office']) + '</b><span>in office</span></div><div class="stat honey"><b>' + count(['late', 'half']) + '</b><span>late</span></div><div class="stat lilac"><b>' + count(['shoot', 'shoot_paid']) + '</b><span>on shoot</span></div><div class="stat peach"><b>' + (isToday ? count(['today']) : count(['absent', 'missing'])) + '</b><span>' + (isToday ? 'not in yet' : 'absent / no check-out') + '</span></div></div>' +
       (flagged.length ? '<div class="ans wait">' + flagged.length + ' came in on today\'s holiday without being asked. Add them to the holiday\'s "asked to come in" list (Holidays tab) if you want to pay them for it.</div>' : '') +
-      '<div style="margin-top:12px">' + (rows.length ? rows.map(({ e, d }) => '<div class="card row2">' + whoBtn(e, '<b>' + esc(e.name) + '</b><div class="meta">' + esc([A.t12(e.start_time) + ' start', d.inAt ? 'in ' + d.inAt : '', d.outAt ? 'out ' + d.outAt : '', d.note].filter(Boolean).join(' · ')) + '</div>') + '<span style="display:flex;gap:6px;align-items:center">' + pill(d.status || 'today') + (owner ? '<button type="button" class="chip" data-prof="' + esc(e.email) + '" data-pday="' + viewDay + '" data-fix="1" title="Correct ' + esc(e.name) + '\'s times on this day">✎ Correct</button>' : '') + '</span></div>').join('') : '<div class="empty">No employees yet. Add them in People.</div>') + '</div>';
+      '<div style="margin-top:12px">' + (rows.length ? rows.map(({ e, d }) => '<div class="card row2">' + whoBtn(e, '<b>' + esc(e.name) + '</b><div class="meta">' + esc([A.t12(e.start_time) + ' start', d.inAt ? 'in ' + d.inAt : '', d.outAt ? 'out ' + d.outAt : '', d.note].filter(Boolean).join(' · ')) + '</div>') + '<span style="display:flex;gap:6px;align-items:center">' + pill(d.status || 'today') + (decider && (owner || e.email !== me.email) ? '<button type="button" class="chip" data-prof="' + esc(e.email) + '" data-pday="' + viewDay + '" data-fix="1" title="Correct ' + esc(e.name) + '\'s times on this day">✎ Correct</button>' : '') + '</span></div>').join('') : '<div class="empty">No employees yet. Add them in People.</div>') + '</div>';
     $('td-prev').addEventListener('click', () => goDay(dayShift(viewDay, -1)));
     $('td-next').addEventListener('click', () => { if (viewDay < today) goDay(dayShift(viewDay, 1)); });
     $('td-date').addEventListener('change', e => goDay(e.target.value));
@@ -149,8 +150,8 @@
     const rs = cur.requests.slice().sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.created_at.localeCompare(a.created_at));
     $('tab-req').innerHTML = '<div class="sechead"><h2>Requests</h2></div>' + (rs.length ? rs.map(r => '<div class="card"><div class="row2"><div><b>' + esc(empOf(r.email).name) + '</b> · ' + esc(reqText(r)) + '<div class="meta">' + esc(r.reason || 'no reason given') + ' · asked ' + esc(new Date(r.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '</div></div>' +
       '<span class="pill ' + ({ pending: 'wait', approved: 'ok', declined: 'no' }[r.status]) + '">' + r.status + '</span></div>' +
-      (r.status === 'pending' && owner ? '<div class="acts"><button type="button" class="chip yes" data-ok="' + r.id + '">Approve</button><button type="button" class="chip" data-no="' + r.id + '">Decline</button></div>' : '') + '</div>').join('') : '<div class="empty">No requests.</div>') +
-      (owner ? '' : '<p class="sub">Only Ravi can approve requests.</p>');
+      (r.status === 'pending' && canDecide(r) ? '<div class="acts"><button type="button" class="chip yes" data-ok="' + r.id + '">Approve</button><button type="button" class="chip" data-no="' + r.id + '">Decline</button></div>' : '') + '</div>').join('') : '<div class="empty">No requests.</div>') +
+      (owner ? '' : mgr ? '<p class="sub">Advances and your own requests are decided by Ravi.</p>' : '<p class="sub">Only Ravi can approve requests.</p>');
     $('tab-req').querySelectorAll('[data-ok]').forEach(b => b.addEventListener('click', async () => {
       const r = cur.requests.find(x => x.id === b.dataset.ok), patch = { status: 'approved' };
       if (r.kind === 'advance') { const v = prompt('Approve ' + A.rs(r.amount) + ' for ' + empOf(r.email).name + '.\nHow much to cut from salary each month (₹)?', String(Math.ceil(r.amount / 4 / 100) * 100)); if (v == null) return; patch.per_month = Math.max(1, Number(v) || r.amount); }
@@ -302,9 +303,9 @@
   // ---------- holidays ----------
   async function renderHol() {
     const y = today.slice(0, 4), { data: hs } = await c.from('holidays').select('*').gte('day', y + '-01-01').order('day');
-    $('tab-hol').innerHTML = '<div class="sechead"><h2>Holidays</h2>' + (owner ? '<button type="button" class="allbtn" id="h-add">＋ Mark a holiday</button>' : '') + '</div><p class="sub">Paid for everyone they apply to. People you ask to come in get holiday pay + a day\'s pay for working.</p>' +
+    $('tab-hol').innerHTML = '<div class="sechead"><h2>Holidays</h2>' + (decider ? '<button type="button" class="allbtn" id="h-add">＋ Mark a holiday</button>' : '') + '</div><p class="sub">Paid for everyone they apply to. People you ask to come in get holiday pay + a day\'s pay for working.</p>' +
       ((hs || []).length ? hs.map(h => '<div class="card row2"><div><b>' + esc(h.name) + '</b> <span class="meta" style="display:inline">' + esc(new Date(h.day + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) + (h.half ? ' · half day' : '')) + '</span><div class="meta">' + esc((h.only_for ? 'Only: ' + h.only_for.map(e => empOf(e).name).join(', ') : 'Everyone') + (h.ask_in.length ? ' · Asked to come in: ' + h.ask_in.map(e => empOf(e).name).join(', ') : '')) + '</div></div>' +
-        (owner ? '<div class="acts" style="margin:0"><button type="button" class="chip" data-hedit="' + h.id + '">Edit</button><button type="button" class="chip" data-hdel="' + h.id + '">Remove</button></div>' : '') + '</div>').join('') : '<div class="empty">No holidays marked this year.</div>');
+        (decider ? '<div class="acts" style="margin:0"><button type="button" class="chip" data-hedit="' + h.id + '">Edit</button><button type="button" class="chip" data-hdel="' + h.id + '">Remove</button></div>' : '') + '</div>').join('') : '<div class="empty">No holidays marked this year.</div>');
     const add = $('h-add'); if (add) add.addEventListener('click', () => editHol(null));
     $('tab-hol').querySelectorAll('[data-hedit]').forEach(b => b.addEventListener('click', () => editHol(hs.find(h => h.id === b.dataset.hedit))));
     $('tab-hol').querySelectorAll('[data-hdel]').forEach(b => b.addEventListener('click', async () => { if (!confirm('Remove this holiday?')) return; const { error } = await c.from('holidays').delete().eq('id', b.dataset.hdel); if (error) toast(error.message, true); else { renderHol(); toast('Removed.'); } }));

@@ -153,7 +153,7 @@
     { k: 'clients', ic: 'heart', title: 'Clients', tools: [
       ['clients', 'heart', 'Clients', 'main'], ['clientdata', 'drive', 'Client data'], ['packages', 'money', 'Packages']] },
     { k: 'people', ic: 'idcard', title: 'People', tools: [
-      ['/desk.html?tab=people', 'idcard', 'People', 'main'], ['teamphotos', 'camera', 'Profile photos'], ['/attendance.html', 'clock', 'Attendance', '', 'owner'], ['/attendance.html?tab=hist', 'list', 'Salary history', '', 'owner']] },
+      ['/desk.html?tab=people', 'idcard', 'People', 'main'], ['teamphotos', 'camera', 'Profile photos'], ['/attendance.html', 'clock', 'Attendance', '', 'att'], ['/attendance.html?tab=hist', 'list', 'Salary history', '', 'att']] },
     // Sales desk (23 Nov 2026, Ravi: everything from myBillBook moves here; 041_sales.sql, public/sales.html), admin + manager only
     { k: 'sales', ic: 'rupee', title: 'Sales desk', tools: [
       ['/sales.html', 'rupee', 'Sales desk', 'main'], ['/sales.html?tab=leads', 'crew', 'Leads'], ['/sales.html?tab=bills', 'list', 'Quotations & bills'], ['/sales.html?new=quotation', 'plus', 'New quotation'],
@@ -165,7 +165,7 @@
   const desks = () => sup() ? DESKS.filter(d => SUP[d.k]) : DESKS;
   function deskTools(d) {
     const a = api();
-    return (d.tools || []).filter(([k, , , , only]) => (k !== 'sync' || (a && a.canSyncTeam())) && (only !== 'owner' || who.role === 'owner') && (!sup() || (SUP[d.k] || []).includes(k)));
+    return (d.tools || []).filter(([k, , , , only]) => (k !== 'sync' || (a && a.canSyncTeam())) && (only !== 'owner' || who.role === 'owner') && (only !== 'att' || who.role === 'owner' || who.role === 'manager') && (!sup() || (SUP[d.k] || []).includes(k)));
   }
   // one line under each desk card: what needs attention there
   function deskLine(d, ctx) {
@@ -176,7 +176,7 @@
     if (d.k === 'shoots' && sup()) return ctx.today + ' today · add shoots, itinerary, client contact';
     if (d.k === 'clients') return ctx.cs ? [ctx.cs.toCheck ? ctx.cs.toCheck + ' to check' : '', ctx.cs.overdue ? ctx.cs.overdue + ' payment' + (ctx.cs.overdue > 1 ? 's' : '') + ' overdue' : ''].filter(Boolean).join(' · ') || 'Itineraries, packages, payments' : 'Itineraries, packages, payments';
     if (d.k === 'sales') return 'Quotations, bills, payments, banks';
-    if (d.k === 'people') return who.role === 'owner' ? 'People, attendance, salaries' : 'Everyone at Muto\'s';
+    if (d.k === 'people') return (who.role === 'owner' || who.role === 'manager') ? 'People, attendance, salaries' : 'Everyone at Muto\'s';
     return 'Logins, backups, export';
   }
   function deskCount(d, ctx) { return d.k === 'work' ? (cardSum && !sup() ? cardSum.hold + cardSum.toOffice : 0) : d.k === 'shoots' ? ctx.short + ctx.inbox : d.k === 'gear' ? ctx.rent : d.k === 'clients' && ctx.cs ? ctx.cs.toCheck + ctx.cs.overdue : 0; }

@@ -123,10 +123,10 @@
         const btn = el.querySelector('#apf-go'); btn.disabled = true; btn.textContent = 'Saving…';
         const { data: r, error } = await c.rpc('att_fix_day', { p_email: emp.email, p_day: sel, p_set: set, p_why: why });
         btn.disabled = false; btn.textContent = 'Save correction';
-        const msg = error ? (/att_fix_day|does not exist|schema cache/i.test(error.message) ? 'Run 064_att_fix_day.sql in Supabase first.' : error.message) : r && r.error;
+        const msg = error ? (/att_fix_day|does not exist|schema cache/i.test(error.message) ? 'Run 064_att_fix_day.sql in Supabase first.' : error.message) : r && r.error && /^Only the admin can correct/.test(r.error) && !o.isAdmin ? 'Run 065_manager_attendance.sql in Supabase first.' : r && r.error;
         if (msg) return err(msg);
         fixing = false; await load(); if (o.onFix) o.onFix(sel);
-        const t = box.querySelector('#ap-day'); if (t) t.insertAdjacentHTML('afterbegin', '<div class="ans ok" style="margin:0 0 8px">✓ Corrected. It is in the attendance log with your reason.</div>');
+        const t = box.querySelector('#ap-day'); if (t) t.insertAdjacentHTML('afterbegin', '<div class="ans ok" style="margin:0 0 8px">✓ Corrected. It is in the attendance log with your name and reason.</div>');
       });
     }
 
