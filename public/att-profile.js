@@ -216,7 +216,12 @@
         el.querySelectorAll('input[data-k]').forEach(i => { const v = to24(i.value, i.dataset.ap); if (v == null) { bad = bad || i; return; } if (v !== was[i.dataset.k]) set[i.dataset.k] = v; });
         if (bad) { bad.focus(); return err(KIND[bad.dataset.k] + ': write the time like 10:30 or 6:45 pm.'); }
         const why = el.querySelector('#apf-why').value.trim();
-        if (!Object.keys(set).length) return err('Nothing changed.');
+        // 15 Dec 2026 (Ravi: "Any problem like such must be told in error instead of saying nothing changed"): say exactly why
+        if (!Object.keys(set).length) {
+          const kept = Object.keys(KIND).filter(k => was[k]);
+          if (!kept.length) { el.querySelector('#apf-in').focus(); return err('All the boxes are empty. Type at least one time (e.g. check-in 10:00 AM), then save.'); }
+          return err('These times are already saved for ' + dn(sel) + ': ' + kept.map(k => KIND[k] + ' ' + to12(was[k]) + ' ' + (Number(was[k].slice(0, 2)) >= 12 ? 'PM' : 'AM')).join(' · ') + '. Type a different time or tap Clear on the wrong one, or tap Cancel.');
+        }
         if (!why) { el.querySelector('#apf-why').focus(); return err('Write why you are correcting this day.'); }
         const btn = el.querySelector('#apf-go'); btn.disabled = true; btn.textContent = 'Saving…';
         const { data: r, error } = await c.rpc('att_fix_day', { p_email: emp.email, p_day: sel, p_set: set, p_why: why });

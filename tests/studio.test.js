@@ -787,6 +787,10 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
       ok(at('in') === new Date(istDay(-1) + 'T10:02:00+05:30').toISOString() && at('lunch_out') === new Date(istDay(-1) + 'T14:00:00+05:30').toISOString() && at('lunch_in') === new Date(istDay(-1) + 'T14:30:00+05:30').toISOString(), 'typed 10:02 / 2:00 / 2:30 pm are saved as 10:02 am, 2:00 pm, 2:30 pm');
       await owner.click('#ap-fix'); await owner.fill('#apf-out', '25:99'); await owner.fill('#apf-why', 'x'); await owner.click('#apf-go');
       ok(/Check-out: write the time/.test(await owner.textContent('#apf-err')), 'a time that is not a time is named, not "Nothing changed"');
+      await owner.fill('#apf-out', '7:30'); await owner.click('#apf-go');   // same as saved (7:30 PM)
+      const same = await owner.textContent('#apf-err');
+      ok(!/Nothing changed/.test(same) && /already saved/.test(same) && /Check-out 7:30 PM/.test(same) && /Check-in 10:02 AM/.test(same), 'saving the times already on record names them instead of "Nothing changed": ' + same);
+      await owner.click('#apf-x');
     }
     await owner.click('#ap-close'); await owner.click('#td-today'); await owner.waitForFunction(() => /^Today$/.test(document.querySelector('#tab-today h1').textContent));
   }
