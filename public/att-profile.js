@@ -179,23 +179,42 @@
       if (!p.length) return ''; const fx = p.filter(x => x.by_fix);
       return hhmm(P().istMin((fx.length ? fx[fx.length - 1] : kind === 'out' ? p[p.length - 1] : p[0]).at));
     }
+    // '14:30' → '2:30'; and back: '2:30' + pm → '14:30', '6:32 pm' / '18:32' / '6.32' / '1830' / '7' all work; '' = cleared; null = not a time
+    const to12 = v => { if (!v) return ''; const h = Number(v.slice(0, 2)), m = v.slice(3, 5); return (h % 12 || 12) + ':' + m; };
+    function to24(text, ap) {
+      const t = String(text || '').trim().toLowerCase(); if (!t) return '';
+      const mm = t.match(/^(\d{1,2})(?:[:.\s]?(\d{2}))?\s*(a\.?m?\.?|p\.?m?\.?)?$/); if (!mm) return null;
+      let h = Number(mm[1]); const m = Number(mm[2] || 0); if (m > 59 || h > 23) return null;
+      const side = mm[3] ? (mm[3][0] === 'p' ? 'pm' : 'am') : (h >= 13 || h === 0 ? null : ap);
+      if (side === 'pm' && h < 12) h += 12; else if (side === 'am' && h === 12) h = 0;
+      return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    }
     function fixForm() {
       const el = box.querySelector('#ap-day'); if (!el || !sel) return; fixing = true;
       const was = {}; Object.keys(KIND).forEach(k => { was[k] = nowOf(k); });
       el.innerHTML = '<div class="card" id="ap-fixform" style="background:var(--surface);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow)"><b>Correct ' + esc(dn(sel)) + '</b>' +
         '<p class="sub" style="font-size:12.5px;margin:4px 0 8px">Change a time, or clear it if it should not be there (e.g. a lunch break tapped by mistake). ' + esc(emp.name) + ' will see it marked "corrected".</p>' +
-        Object.keys(KIND).map(k => '<div style="display:flex;align-items:center;gap:8px;margin:6px 0"><label for="apf-' + k + '" style="flex:0 0 128px;font-size:14px">' + esc(KIND[k]) + '</label>' +
-          '<input type="time" class="in" id="apf-' + k + '" data-k="' + k + '" value="' + was[k] + '" style="flex:1;min-width:0">' +
-          '<button type="button" class="chip apf-clr" data-clr="' + k + '" aria-label="Clear ' + esc(KIND[k]) + '">Clear</button></div>').join('') +
+        // 15 Dec 2026 (Ravi's screenshot: "Nothing changed"): the browser's own time box stays EMPTY until AM/PM is picked too, so a
+        // typed 10:02 was never seen. Now a plain box ("10:02", "6:32 pm", "18:32") + an AM / PM switch that typing a pm / 24-hour time sets.
+        Object.keys(KIND).map(k => { const v = to12(was[k]), ap = was[k] ? (Number(was[k].slice(0, 2)) >= 12 ? 'pm' : 'am') : (k === 'in' ? 'am' : 'pm');
+          return '<div class="apf-row" style="display:flex;align-items:center;gap:8px;margin:6px 0"><label for="apf-' + k + '" style="flex:0 0 128px;font-size:14px">' + esc(KIND[k]) + '</label>' +
+          '<input class="in" id="apf-' + k + '" data-k="' + k + '" data-ap="' + ap + '" value="' + v + '" inputmode="numeric" autocomplete="off" data-nosuggest placeholder="e.g. ' + (k === 'in' ? '10:00' : k === 'out' ? '7:30' : k === 'lunch_out' ? '2:00' : '2:30') + '" style="flex:1;min-width:0">' +
+          '<span class="apf-ap" role="group" aria-label="AM or PM" style="display:inline-flex;border-radius:999px;background:var(--sand);padding:2px">' + ['am', 'pm'].map(x => '<button type="button" data-ap="' + x + '" data-for="' + k + '" aria-pressed="' + (x === ap) + '" style="border:0;border-radius:999px;padding:6px 10px;font:600 12.5px var(--font-body);cursor:pointer;background:' + (x === ap ? 'var(--ink);color:#fff' : 'transparent;color:var(--ink)') + '">' + x.toUpperCase() + '</button>').join('') + '</span>' +
+          '<button type="button" class="chip apf-clr" data-clr="' + k + '" aria-label="Clear ' + esc(KIND[k]) + '">Clear</button></div>'; }).join('') +
         '<p class="sub" style="font-size:12px;margin:2px 0 8px">A check-out earlier than the check-in counts as after midnight.</p>' +
         '<input class="in" id="apf-why" placeholder="Why? e.g. forgot to check out, left at 7:30 pm" maxlength="200" style="width:100%">' +
         '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn primary small" id="apf-go">Save correction</button><button type="button" class="chip" id="apf-x">Cancel</button></div>' +
         '<p class="err" id="apf-err" hidden></p></div>';
+      const setAp = (k, ap) => { const i = el.querySelector('#apf-' + k); i.dataset.ap = ap; el.querySelectorAll('.apf-ap [data-for="' + k + '"]').forEach(b => { const on = b.dataset.ap === ap; b.setAttribute('aria-pressed', on); b.style.background = on ? 'var(--ink)' : 'transparent'; b.style.color = on ? '#fff' : 'var(--ink)'; }); };
+      el.querySelectorAll('.apf-ap [data-ap]').forEach(b => b.addEventListener('click', () => setAp(b.dataset.for, b.dataset.ap)));
+      el.querySelectorAll('input[data-k]').forEach(i => i.addEventListener('input', () => { const t = i.value.toLowerCase(); if (/p\.?m?\.?\s*$/.test(t) || /\bp/.test(t)) setAp(i.dataset.k, 'pm'); else if (/a\.?m?\.?\s*$/.test(t)) setAp(i.dataset.k, 'am'); else { const h = Number((t.match(/^\s*(\d{1,2})/) || [])[1]); if (h >= 13 && h <= 23) setAp(i.dataset.k, 'pm'); } }));
       el.querySelectorAll('.apf-clr').forEach(b => b.addEventListener('click', () => { el.querySelector('#apf-' + b.dataset.clr).value = ''; }));
       el.querySelector('#apf-x').addEventListener('click', () => { fixing = false; redraw(); });
       el.querySelector('#apf-go').addEventListener('click', async () => {
         const err = m => { const x = el.querySelector('#apf-err'); x.textContent = m; x.hidden = !m; };
-        const set = {}; el.querySelectorAll('input[data-k]').forEach(i => { if (i.value !== was[i.dataset.k]) set[i.dataset.k] = i.value; });
+        const set = {}; let bad = null;
+        el.querySelectorAll('input[data-k]').forEach(i => { const v = to24(i.value, i.dataset.ap); if (v == null) { bad = bad || i; return; } if (v !== was[i.dataset.k]) set[i.dataset.k] = v; });
+        if (bad) { bad.focus(); return err(KIND[bad.dataset.k] + ': write the time like 10:30 or 6:45 pm.'); }
         const why = el.querySelector('#apf-why').value.trim();
         if (!Object.keys(set).length) return err('Nothing changed.');
         if (!why) { el.querySelector('#apf-why').focus(); return err('Write why you are correcting this day.'); }

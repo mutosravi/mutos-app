@@ -777,7 +777,17 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     const fx = [...T.att_punch.values()].find(x => x.email === STAFF && x.day === istDay(-1) && x.kind === 'out' && x.by_fix);
     ok(fx && fx.at === new Date(istDay(-1) + 'T19:30:00+05:30').toISOString() && /7:30 pm/.test(await owner.textContent('#ap-day')) && /corrected/.test(await owner.textContent('#ap-day')), 'saved: check-out 7:30 pm, shown as corrected on the day');
     ok([...T.att_log.values()].some(l => /forgot to check out/.test(l.what)), 'the reason is in the attendance log');
-    if (process.env.SHOTS) { await owner.click('#ap-fix'); await owner.waitForSelector('#ap-fixform'); await owner.locator('#ap-fixform').screenshot({ path: path.join(SHOTS, 'att-fix.png') }); }
+    { // Ravi's screenshot (15 Dec): times typed as 10:02 / 2:00 without AM/PM were "Nothing changed" in the browser's time box
+      await owner.click('#ap-fix'); await owner.waitForSelector('#ap-fixform');
+      ok(await owner.getAttribute('#apf-in', 'data-ap') === 'am' && await owner.getAttribute('#apf-lunch_out', 'data-ap') === 'pm', 'empty boxes start with AM for check-in, PM for lunch');
+      await owner.fill('#apf-in', '10:02'); await owner.fill('#apf-lunch_out', '2:00'); await owner.fill('#apf-lunch_in', '2:30 pm'); await owner.fill('#apf-why', 'Not on app');
+      if (process.env.SHOTS) await owner.locator('#ap-fixform').screenshot({ path: path.join(SHOTS, 'att-fix.png') });
+      await owner.click('#apf-go'); await owner.waitForFunction(() => /Corrected/.test((document.getElementById('ap-day') || {}).textContent || ''));
+      const at = k => { const p = [...T.att_punch.values()].find(x => x.email === STAFF && x.day === istDay(-1) && x.kind === k && x.by_fix); return p && p.at; };
+      ok(at('in') === new Date(istDay(-1) + 'T10:02:00+05:30').toISOString() && at('lunch_out') === new Date(istDay(-1) + 'T14:00:00+05:30').toISOString() && at('lunch_in') === new Date(istDay(-1) + 'T14:30:00+05:30').toISOString(), 'typed 10:02 / 2:00 / 2:30 pm are saved as 10:02 am, 2:00 pm, 2:30 pm');
+      await owner.click('#ap-fix'); await owner.fill('#apf-out', '25:99'); await owner.fill('#apf-why', 'x'); await owner.click('#apf-go');
+      ok(/Check-out: write the time/.test(await owner.textContent('#apf-err')), 'a time that is not a time is named, not "Nothing changed"');
+    }
     await owner.click('#ap-close'); await owner.click('#td-today'); await owner.waitForFunction(() => /^Today$/.test(document.querySelector('#tab-today h1').textContent));
   }
   await owner.click('.tab[data-tab="req"]'); await owner.waitForSelector('[data-ok]');
