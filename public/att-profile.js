@@ -1,5 +1,5 @@
 // Muto's app · one employee's attendance profile (12 Nov 2026, Ravi: "How to see attendance profile of an employee?").
-// MutosAttProfile.open({ c, emp, shoots, month?, onFix? }) opens a full-screen sheet (owner + accountant, attendance.html):
+// MutosAttProfile.open({ c, emp, shoots, month?, day?, owner?, fix?, onFix? }) opens a full-screen sheet (owner + accountant, attendance.html):
 // month summary, colour calendar (tap a day: in / lunch / out and corrections), habits over 3 months, requests and advances,
 // payslips and the salary sheet from before the app. MutosAttProfile.summaryHtml(calc, emp) is also used on the employee's own Month tab.
 // Reads only what RLS already allows (payroll roles read everyone; an employee reads their own rows). Needs payroll.js + att-data.js.
@@ -37,7 +37,7 @@
 
   function open(o) {
     const { c, emp } = o, shoots = o.shoots || [], today = A().todayIST();
-    let month = o.month || A().monthOf(today), sel = null, d = null, calc = null;
+    let month = o.day ? A().monthOf(o.day) : (o.month || A().monthOf(today)), sel = o.day || null, d = null, calc = null, fixing = !!(o.fix && o.day && o.owner);
     const bg = document.createElement('div'); bg.className = 'ap-bg'; bg.id = 'att-profile';
     bg.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(42,30,34,.45);display:flex;justify-content:center;align-items:flex-end';
     bg.innerHTML = '<div class="ap" role="dialog" aria-modal="true" aria-label="Attendance of ' + esc(emp.name) + '" style="background:var(--bg,#fbf6f2);width:100%;max-width:680px;max-height:96vh;overflow:auto;border-radius:24px 24px 0 0;padding:18px 16px max(20px,env(safe-area-inset-bottom))"></div>';
@@ -58,6 +58,7 @@
       catch (e) { box.innerHTML = head() + '<p class="err">Could not load: ' + esc(e.message) + '</p>'; wire(); return; }
       calc = A().calcFor(emp, d, shoots, { upto: month === A().monthOf(today) ? today : null });
       draw(); habits(); extras();
+      if (fixing) { fixForm(); box.querySelector('#ap-day').scrollIntoView({ block: 'nearest' }); }
     }
     function wire() { const x = box.querySelector('#ap-close'); if (x) x.addEventListener('click', close); }
 
@@ -79,14 +80,54 @@
         '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:12px" id="ap-cal">' + cal + '</div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">' + Object.entries(A().STATUS).filter(([k]) => used.has(k)).map(([, s]) => '<span style="font-size:11px;border-radius:999px;padding:3px 9px;background:' + s[1] + ';color:' + s[2] + '">' + esc(s[0]) + '</span>').join('') + '</div>' +
         '<div id="ap-day" style="margin-top:12px">' + (r ? '<div class="card" style="background:var(--surface);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow)"><b>' + esc(r.day + ' · ' + (r.label || '')) + '</b>' + (r.note ? '<div class="sub" style="font-size:12.5px">' + esc(r.note) + '</div>' : '') +
-          (taps.length ? '<div style="margin-top:6px;font-size:13.5px;line-height:1.7">' + taps.map(p => esc(KIND[p.kind] || p.kind) + ' <b>' + esc(P().fmtT(P().istMin(p.at))) + '</b>' + (p.by_fix ? ' <span class="pill mute" style="font-size:11px">corrected</span>' : '') + (p.flag ? ' <span class="pill mute" style="font-size:11px">' + esc(String(p.flag).replace(/_/g, ' ')) + '</span>' : '')).join('<br>') + '</div>' : '<div class="sub" style="font-size:12.5px">No taps this day.</div>') + '</div>' : '<p class="sub">Tap a day to see the check-in, lunch and check-out times.</p>') + '</div>' +
+          (taps.length ? '<div style="margin-top:6px;font-size:13.5px;line-height:1.7">' + taps.map(p => esc(KIND[p.kind] || p.kind) + ' <b>' + esc(P().fmtT(P().istMin(p.at))) + '</b>' + (p.by_fix ? ' <span class="pill mute" style="font-size:11px">corrected</span>' : '') + (p.flag ? ' <span class="pill mute" style="font-size:11px">' + esc(String(p.flag).replace(/_/g, ' ')) + '</span>' : '')).join('<br>') + '</div>' : '<div class="sub" style="font-size:12.5px">No taps this day.</div>') +
+          (o.owner && sel <= today ? '<button type="button" class="chip" id="ap-fix" style="margin-top:8px">✎ Correct this day</button>' : '') + '</div>' : '<p class="sub">Tap a day to see the check-in, lunch and check-out times.</p>') + '</div>' +
         '<div class="sechead" style="margin-top:18px"><h2>Habits · last 3 months</h2></div><div id="ap-habits"><p class="sub">Loading…</p></div>' +
         '<div class="sechead" style="margin-top:18px"><h2>Requests</h2></div><div id="ap-req">' + reqHtml() + '</div>' +
         '<div class="sechead" style="margin-top:18px"><h2>Payslips</h2></div><div id="ap-slips"><p class="sub">Loading…</p></div>';
       wire();
       box.querySelector('#ap-prev').addEventListener('click', () => { month = A().shiftMonth(month, -1); sel = null; load(); });
       box.querySelector('#ap-next').addEventListener('click', () => { if (month < A().monthOf(today)) { month = A().shiftMonth(month, 1); sel = null; load(); } });
-      box.querySelectorAll('#ap-cal [data-d]').forEach(b => b.addEventListener('click', () => { sel = b.dataset.d; const keep = { h: box.querySelector('#ap-habits').innerHTML, s: box.querySelector('#ap-slips').innerHTML }; draw(); box.querySelector('#ap-habits').innerHTML = keep.h; box.querySelector('#ap-slips').innerHTML = keep.s; box.querySelector('#ap-day').scrollIntoView({ block: 'nearest' }); }));
+      if (box.querySelector('#ap-fix')) box.querySelector('#ap-fix').addEventListener('click', fixForm);
+      box.querySelectorAll('#ap-cal [data-d]').forEach(b => b.addEventListener('click', () => { sel = b.dataset.d; fixing = false; const keep = { h: box.querySelector('#ap-habits').innerHTML, s: box.querySelector('#ap-slips').innerHTML }; draw(); box.querySelector('#ap-habits').innerHTML = keep.h; box.querySelector('#ap-slips').innerHTML = keep.s; box.querySelector('#ap-day').scrollIntoView({ block: 'nearest' }); }));
+    }
+
+    // the admin corrects the day himself (15 Dec 2026, supabase/064_att_fix_day.sql): each entry gets a time or is removed,
+    // a reason is required, and it is saved as a correction ("corrected", ✎ on the calendar) + one attendance-log line.
+    const hhmm = m => m == null ? '' : String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');
+    function nowOf(kind) {   // the time that counts now (same rule as payroll.js officeDay)
+      const p = d.punches.filter(x => x.email === emp.email && x.day === sel && x.kind === kind).sort((a, b) => a.at.localeCompare(b.at));
+      if (!p.length) return ''; const fx = p.filter(x => x.by_fix);
+      return hhmm(P().istMin((fx.length ? fx[fx.length - 1] : kind === 'out' ? p[p.length - 1] : p[0]).at));
+    }
+    function fixForm() {
+      const el = box.querySelector('#ap-day'); if (!el || !sel) return; fixing = true;
+      const was = {}; Object.keys(KIND).forEach(k => { was[k] = nowOf(k); });
+      el.innerHTML = '<div class="card" id="ap-fixform" style="background:var(--surface);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow)"><b>Correct ' + esc(dn(sel)) + '</b>' +
+        '<p class="sub" style="font-size:12.5px;margin:4px 0 8px">Change a time, or clear it if it should not be there (e.g. a lunch break tapped by mistake). ' + esc(emp.name) + ' will see it marked "corrected".</p>' +
+        Object.keys(KIND).map(k => '<div style="display:flex;align-items:center;gap:8px;margin:6px 0"><label for="apf-' + k + '" style="flex:0 0 128px;font-size:14px">' + esc(KIND[k]) + '</label>' +
+          '<input type="time" class="in" id="apf-' + k + '" data-k="' + k + '" value="' + was[k] + '" style="flex:1;min-width:0">' +
+          '<button type="button" class="chip apf-clr" data-clr="' + k + '" aria-label="Clear ' + esc(KIND[k]) + '">Clear</button></div>').join('') +
+        '<p class="sub" style="font-size:12px;margin:2px 0 8px">A check-out earlier than the check-in counts as after midnight.</p>' +
+        '<input class="in" id="apf-why" placeholder="Why? e.g. forgot to check out, left at 7:30 pm" maxlength="200" style="width:100%">' +
+        '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn primary small" id="apf-go">Save correction</button><button type="button" class="chip" id="apf-x">Cancel</button></div>' +
+        '<p class="err" id="apf-err" hidden></p></div>';
+      el.querySelectorAll('.apf-clr').forEach(b => b.addEventListener('click', () => { el.querySelector('#apf-' + b.dataset.clr).value = ''; }));
+      el.querySelector('#apf-x').addEventListener('click', () => { fixing = false; const keep = { h: box.querySelector('#ap-habits').innerHTML, s: box.querySelector('#ap-slips').innerHTML }; draw(); box.querySelector('#ap-habits').innerHTML = keep.h; box.querySelector('#ap-slips').innerHTML = keep.s; });
+      el.querySelector('#apf-go').addEventListener('click', async () => {
+        const err = m => { const x = el.querySelector('#apf-err'); x.textContent = m; x.hidden = !m; };
+        const set = {}; el.querySelectorAll('input[data-k]').forEach(i => { if (i.value !== was[i.dataset.k]) set[i.dataset.k] = i.value; });
+        const why = el.querySelector('#apf-why').value.trim();
+        if (!Object.keys(set).length) return err('Nothing changed.');
+        if (!why) { el.querySelector('#apf-why').focus(); return err('Write why you are correcting this day.'); }
+        const btn = el.querySelector('#apf-go'); btn.disabled = true; btn.textContent = 'Saving…';
+        const { data: r, error } = await c.rpc('att_fix_day', { p_email: emp.email, p_day: sel, p_set: set, p_why: why });
+        btn.disabled = false; btn.textContent = 'Save correction';
+        const msg = error ? (/att_fix_day|does not exist|schema cache/i.test(error.message) ? 'Run 064_att_fix_day.sql in Supabase first.' : error.message) : r && r.error;
+        if (msg) return err(msg);
+        fixing = false; await load(); if (o.onFix) o.onFix(sel);
+        const t = box.querySelector('#ap-day'); if (t) t.insertAdjacentHTML('afterbegin', '<div class="ans ok" style="margin:0 0 8px">✓ Corrected. It is in the attendance log with your reason.</div>');
+      });
     }
 
     function reqHtml() {

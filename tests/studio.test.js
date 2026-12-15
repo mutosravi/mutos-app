@@ -384,6 +384,16 @@ function rpc(fn, a, e) {
     return { data: { vip: d.vip || [], contacts: (d.contacts || []).filter(c => !c.fn || c.fn === a.p_event), couple: { bride: (d.couple || {}).bride || '', groom: (d.couple || {}).groom || '' }, refs: (d.refs || []).filter(r => !r.fn || r.fn === a.p_event) }, error: null }; // 025, 026
   }
   if (fn === 'att_office_code') return ['owner', 'kiosk'].includes(role(e)) ? { data: { code: CODE, seconds_left: 25 }, error: null } : err('Only the office screen can show the code.');
+  if (fn === 'att_fix_day') { // same as 064_att_fix_day.sql (owner only, reason, by_fix punches replace earlier corrections, '' removes)
+    if (role(e) !== 'owner') return { data: { error: 'Only the admin can correct attendance.' }, error: null };
+    if (!String(a.p_why || '').trim()) return { data: { error: 'Write why you are correcting this day.' }, error: null };
+    let n = 0; Object.entries(a.p_set || {}).forEach(([k, v]) => {
+      [...T.att_punch.values()].filter(x => x.email === a.p_email && x.day === a.p_day && x.kind === k && (v === '' || x.by_fix)).forEach(x => T.att_punch.delete(x.id));
+      if (v) T.att_punch.set('p' + seq, { id: 'p' + (seq++), email: a.p_email, day: a.p_day, kind: k, at: new Date(a.p_day + 'T' + v + ':00+05:30').toISOString(), by_fix: true });
+      n++; });
+    T.att_log.set(newId(), { id: newId(), at: new Date().toISOString(), by_email: e, what: 'Attendance corrected by admin · Why: ' + a.p_why });
+    return { data: { ok: true, changed: n }, error: null };
+  }
   if (fn === 'att_undo') { // same as 013_undo_punch.sql
     const today = istDay(), mine = [...T.att_punch.values()].filter(x => x.email === e && x.day === today).sort((x, y) => x.at.localeCompare(y.at)), l = mine[mine.length - 1];
     if (!l) return { data: { error: 'Nothing to undo today.' }, error: null };
@@ -733,6 +743,20 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     await owner.click('#td-today'); await owner.waitForFunction(() => /^Today$/.test(document.querySelector('#tab-today h1').textContent));
     ok((await owner.textContent('#tab-today')).includes('Neha Office'), '"Today" comes back to today');
   }
+  { // 15 Dec 2026: the admin corrects a day himself (064_att_fix_day.sql): ✎ Correct on the day list → the profile opens on that day with the form
+    await owner.click('#td-prev'); await owner.waitForFunction(() => /Yesterday/.test(document.querySelector('#tab-today h1').textContent));
+    await owner.click('#tab-today [data-fix][data-prof="' + STAFF + '"]'); await owner.waitForSelector('#ap-fixform');
+    ok(await owner.$('#apf-in') && await owner.$('#apf-lunch_out') && await owner.$('#apf-out'), '✎ Correct opens the profile on that day with check-in, lunch and check-out boxes');
+    await owner.fill('#apf-out', '19:30'); await owner.click('#apf-go');
+    ok(/Write why/.test(await owner.textContent('#apf-err')), 'a reason is required');
+    await owner.fill('#apf-why', 'forgot to check out'); await owner.click('#apf-go');
+    await owner.waitForFunction(() => /Corrected/.test((document.getElementById('ap-day') || {}).textContent || ''));
+    const fx = [...T.att_punch.values()].find(x => x.email === STAFF && x.day === istDay(-1) && x.kind === 'out' && x.by_fix);
+    ok(fx && fx.at === new Date(istDay(-1) + 'T19:30:00+05:30').toISOString() && /7:30 pm/.test(await owner.textContent('#ap-day')) && /corrected/.test(await owner.textContent('#ap-day')), 'saved: check-out 7:30 pm, shown as corrected on the day');
+    ok([...T.att_log.values()].some(l => /forgot to check out/.test(l.what)), 'the reason is in the attendance log');
+    if (process.env.SHOTS) { await owner.click('#ap-fix'); await owner.waitForSelector('#ap-fixform'); await owner.locator('#ap-fixform').screenshot({ path: path.join(SHOTS, 'att-fix.png') }); }
+    await owner.click('#ap-close'); await owner.click('#td-today'); await owner.waitForFunction(() => /^Today$/.test(document.querySelector('#tab-today h1').textContent));
+  }
   await owner.click('.tab[data-tab="req"]'); await owner.waitForSelector('[data-ok]');
   const adv = reqs.find(r => r.kind === 'advance'), lv = reqs.find(r => r.kind === 'leave');
   owner.nextPrompt = '3000'; await owner.click('[data-ok="' + adv.id + '"]'); await owner.waitForTimeout(400);
@@ -778,6 +802,7 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   // ── 7. accountant prepares only; employee sees the payslip; office screen shows the code ──
   const acc = await as(ACC, { viewport: { width: 1280, height: 900 } });
   await acc.goto(B + '/'); await acc.waitForURL('**/attendance.html'); await acc.waitForSelector('#tab-today .card');
+  ok(!(await acc.$('#tab-today [data-fix]')), 'accountant has no ✎ Correct button');
   await acc.click('.tab[data-tab="req"]'); ok((await acc.$$('[data-ok]')).length === 0, 'accountant cannot approve requests');
   await acc.click('.tab[data-tab="pay"]'); await acc.waitForSelector('#tab-pay .tbl'); ok(!(await acc.$('#p-lock')), 'accountant has no Lock button');
   await acc.click('.tab[data-tab="people"]'); await acc.click('#tab-people button.chip[data-prof="' + STAFF + '"]'); await acc.waitForSelector('#att-profile .ap-sum');
