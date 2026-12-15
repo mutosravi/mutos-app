@@ -9,7 +9,7 @@ const OWNER = 'owner.test@gmail.com', STAFF = 'office.staff@gmail.com', ACC = 'a
 const OFFICE = { latitude: 26.8467, longitude: 80.9462 }, FAR = { latitude: 26.90, longitude: 81.00 }, CODE = '482913';
 const pad = n => String(n).padStart(2, '0');
 const istDay = (o = 0) => new Date(Date.now() + 330 * 60000 + o * 864e5).toISOString().slice(0, 10);
-const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests'].forEach(t => { T[t] = new Map(); });
+const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests', 'salary_payments'].forEach(t => { T[t] = new Map(); });
 const BILLS = {}, BILLDOCS = {};
 T.bank_accounts.set('acc-hdfc', { id: 'acc-hdfc', name: 'HDFC Current', kind: 'bank', active: true, sort: 0 }); T.bank_accounts.set('acc-cash', { id: 'acc-cash', name: 'Cash', kind: 'cash', active: true, sort: 1 });
 const KEY = { docs: r => r.collection + '/' + r.id, members: r => r.email, crew_feed: r => r.person_key, client_links: r => r.wedding_key, client_feed: r => r.wedding_key, client_itinerary: r => r.wedding_key, employees: r => r.email, att_settings: r => String(r.id), payroll_runs: r => r.month, payslips: r => r.month + '|' + r.email, crew_status: r => r.person_key + '|' + r.event_id, people_private: r => r.person, bookings: r => r.wedding_key, salary_history: r => r.person + '|' + r.month };
@@ -29,7 +29,7 @@ function canSee(t, r, e) {
   if (t === 'docs' || t.startsWith('client_') || t === 'gear_feed') return staff(e) || (t === 'gear_feed' && role(e) === 'gear');
   if (t === 'members') return r.email === e || isOwner(e);
   if (t === 'crew_feed') return staff(e) || role(e) === 'accountant' || r.person_key === pkOf(e);
-  if (['employees', 'att_punch', 'att_requests', 'payslips'].includes(t)) return r.email === e || payroll(e);
+  if (['employees', 'att_punch', 'att_requests', 'payslips', 'salary_payments'].includes(t)) return r.email === e || payroll(e);
   if (t === 'payroll_runs' || t === 'att_log') return payroll(e);
   if (t === 'att_settings' || t === 'holidays') return true;
   if (t === 'team_photos') return staff(e) || r.by_email === e || r.status === 'approved';
@@ -52,6 +52,7 @@ function canWrite(t, r, e) {
   if (t === 'holidays') return staff(e); // 065
   if (['employees', 'att_settings', 'payslips', 'att_punch'].includes(t)) return isOwner(e);
   if (t === 'payroll_runs') return payroll(e);
+  if (t === 'salary_payments') return false; // 066: only through salary_paid_add / salary_paid_cancel
   if (t === 'att_requests') return true;
   if (t === 'people') return staff(e);
   if (t === 'people_private') return isOwner(e) || r.person === myPerson(e);
@@ -390,6 +391,21 @@ function rpc(fn, a, e) {
     return { data: { vip: d.vip || [], contacts: (d.contacts || []).filter(c => !c.fn || c.fn === a.p_event), couple: { bride: (d.couple || {}).bride || '', groom: (d.couple || {}).groom || '' }, refs: (d.refs || []).filter(r => !r.fn || r.fn === a.p_event) }, error: null }; // 025, 026
   }
   if (fn === 'att_office_code') return ['owner', 'kiosk'].includes(role(e)) ? { data: { code: CODE, seconds_left: 25 }, error: null } : err('Only the office screen can show the code.');
+  if (fn === 'salary_paid_add') { // same as 066_salary_paid.sql
+    if (!staff(e)) return { data: { error: 'Only the admin or a manager can mark a salary paid.' }, error: null };
+    if (!T.employees.get(a.p_email)) return { data: { error: 'This person is not on the employee list.' }, error: null };
+    if (!isOwner(e) && a.p_email === e) return { data: { error: 'You cannot mark your own salary paid. Ask Ravi.' }, error: null };
+    if (!(Number(a.p_amount) > 0)) return { data: { error: 'Enter the amount paid.' }, error: null };
+    if (!a.p_paid_on || a.p_paid_on > istDay()) return { data: { error: 'Pick the day it was paid (today or earlier).' }, error: null };
+    const id = crypto.randomUUID(); T.salary_payments.set(id, { id, email: a.p_email, month: a.p_month, amount: Number(a.p_amount), paid_on: a.p_paid_on, mode: a.p_mode, ref: a.p_ref || null, note: a.p_note || null, by_email: e, created_at: new Date().toISOString(), cancelled_at: null });
+    return { data: { ok: true, id }, error: null };
+  }
+  if (fn === 'salary_paid_cancel') {
+    const r = T.salary_payments.get(a.p_id); if (!r || r.cancelled_at) return { data: { error: 'Not found.' }, error: null };
+    if (!(isOwner(e) || r.by_email === e)) return { data: { error: 'Only Ravi can remove this.' }, error: null };
+    if (!String(a.p_why || '').trim()) return { data: { error: 'Write why you are removing it.' }, error: null };
+    r.cancelled_at = new Date().toISOString(); r.cancel_why = a.p_why; return { data: { ok: true }, error: null };
+  }
   if (fn === 'att_fix_day') { // same as 064_att_fix_day.sql (owner only, reason, by_fix punches replace earlier corrections, '' removes)
     if (!staff(e)) return { data: { error: 'Only the admin or a manager can correct attendance.' }, error: null }; // 065
     if (!isOwner(e) && a.p_email === e) return { data: { error: 'You cannot correct your own attendance. Ask Ravi.' }, error: null };
@@ -803,8 +819,25 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   await owner.click('#ap-cal [data-d="' + lateDay + '"]'); await owner.waitForFunction(() => /Check-in/.test(document.getElementById('ap-day').textContent));
   ok((await owner.textContent('#ap-day')).includes('10:40 am') && (await owner.textContent('#ap-day')).includes('Late'), 'tap a day: late, check-in 10:40 am and the other taps');
   await owner.screenshot({ path: path.join(SHOTS, 'att-profile.png') });
+  { // 15 Dec 2026 (066): mark salary paid on the profile, part now and the rest later; the Salary tab and the employee follow
+    await owner.waitForSelector('#ap-paid [data-pm="' + lm + '"]');
+    ok(/Not paid/.test(await owner.textContent('#ap-paid [data-pm="' + lm + '"]')), 'profile: the locked month shows "Not paid"');
+    await owner.click('#ap-paid [data-pmark="' + lm + '"]'); await owner.waitForSelector('#app-form');
+    ok(Number(await owner.inputValue('#app-amt')) === slip.data.net && await owner.inputValue('#app-m') === lm, 'Mark paid: month and the full amount to pay are filled in');
+    await owner.fill('#app-amt', '10000'); await owner.click('#app-mode [data-m="upi"]'); await owner.fill('#app-ref', 'UPI42'); await owner.click('#app-go');
+    await owner.waitForFunction(m => /Part paid/.test(document.querySelector('#ap-paid [data-pm="' + m + '"]').textContent), lm);
+    const p1 = [...T.salary_payments.values()].find(x => x.email === STAFF && x.month === lm);
+    ok(p1 && p1.amount === 10000 && p1.mode === 'upi' && p1.ref === 'UPI42' && p1.paid_on === istDay(), 'saved: ₹10,000 by UPI today, shown as "Part paid"');
+    await owner.click('#ap-paid [data-pmark="' + lm + '"]'); await owner.waitForSelector('#app-form');
+    ok(Number(await owner.inputValue('#app-amt')) === slip.data.net - 10000, 'the next payment starts with what is left');
+    await owner.click('#app-go'); await owner.waitForFunction(m => /\bPaid\b/.test(document.querySelector('#ap-paid [data-pm="' + m + '"] .pill').textContent), lm);
+    ok(true, 'paid in full: the month says "Paid"');
+    if (process.env.SHOTS) await owner.locator('#ap-paid').screenshot({ path: path.join(SHOTS, 'att-paid.png') });
+  }
   await owner.click('#ap-prev'); await owner.waitForSelector('#att-profile .ap-sum'); ok(true, 'move between months');
   await owner.click('#ap-close'); ok(!(await owner.$('#att-profile')), 'profile closes');
+  await owner.waitForFunction(e => { const t = document.querySelector('#tab-pay .p-paid[data-pe="' + e + '"]'); return t && /Paid/.test(t.textContent); }, STAFF);
+  ok(true, 'Salary tab: the person shows "Paid"');
 
   // ── 7. accountant prepares only; employee sees the payslip; office screen shows the code ──
   const acc = await as(ACC, { viewport: { width: 1280, height: 900 } });
@@ -825,6 +858,7 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   await gm.click('#my-att'); await gm.waitForURL('**/me.html'); await gm.waitForSelector('#att [data-punch="in"]');
   ok(await gm.isVisible('#to-gear'), 'it opens the team home with Check in, and a Gear desk link back');
   await st.click('.tab[data-tab="pay"]'); await st.waitForSelector('#slips [data-slip]');
+  ok(/Paid \d/.test(await st.textContent('#slips [data-slip="' + lm + '"]')), 'employee: the payslip says when it was paid (066)');
   await st.click('#slips [data-slip]'); await st.waitForSelector('#slip .lines');
   ok((await st.textContent('#slip')).includes('Diwali bonus') && (await st.textContent('#slip')).includes('Advance recovery'), 'employee sees the payslip with every line');
   await st.screenshot({ path: path.join(SHOTS, 'work-payslip.png') });

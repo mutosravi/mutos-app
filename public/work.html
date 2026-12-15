@@ -260,8 +260,10 @@
   async function renderPay() {
     const tc = todayCalc();
     $('pay-now').innerHTML = linesHtml(tc.lines, tc.net) + '<p class="sub" style="margin-top:8px">Up to today. Salary is paid on the 5th of next month, after Ravi checks it.</p>';
-    const { data: slips } = await c.from('payslips').select('*').eq('email', emp.email).order('month', { ascending: false });
-    $('slips').innerHTML = (slips || []).length ? slips.map(s => '<button type="button" class="evrow" data-slip="' + s.month + '"><span class="txt"><b>' + esc(A.monthLabel(s.month)) + '</b><span>Paid days ' + esc(s.data.paidDays) + '</span></span><b>' + A.rs(s.data.net) + '</b></button>').join('') : '<div class="empty">Your first payslip shows here after the month is closed.</div>';
+    const [{ data: slips }, pp] = await Promise.all([c.from('payslips').select('*').eq('email', emp.email).order('month', { ascending: false }), c.from('salary_payments').select('month, amount, paid_on, mode, cancelled_at').eq('email', emp.email)]);
+    const paidIn = m => (pp.error ? [] : (pp.data || [])).filter(p => p.month === m && !p.cancelled_at);   // 066: salary marked paid
+    const paidTxt = s => { const l = paidIn(s.month); if (!l.length) return ' · <span class="pill no" style="font-size:11px">Not paid yet</span>'; const g = l.reduce((t, p) => t + Number(p.amount), 0), last = l.map(p => p.paid_on).sort().pop(); return ' · <span class="pill ' + (g >= Number(s.data.net) - 0.5 ? 'ok' : 'wait') + '" style="font-size:11px">' + (g >= Number(s.data.net) - 0.5 ? 'Paid ' : 'Part paid ' + A.rs(g) + ', ') + new Date(last + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + '</span>'; };
+    $('slips').innerHTML = (slips || []).length ? slips.map(s => '<button type="button" class="evrow" data-slip="' + s.month + '"><span class="txt"><b>' + esc(A.monthLabel(s.month)) + '</b><span>Paid days ' + esc(s.data.paidDays) + paidTxt(s) + '</span></span><b>' + A.rs(s.data.net) + '</b></button>').join('') : '<div class="empty">Your first payslip shows here after the month is closed.</div>';
     $('slips').querySelectorAll('[data-slip]').forEach(b => b.addEventListener('click', () => {
       const s = slips.find(x => x.month === b.dataset.slip);
       $('slip').innerHTML = '<div class="sechead"><h2>Payslip · ' + esc(A.monthLabel(s.month)) + '</h2><button type="button" class="allbtn noprint" onclick="window.print()">Save as PDF</button></div><p class="sub">' + esc(emp.name) + ' · Muto\'s</p>' + linesHtml(s.data.lines || [], s.data.net);

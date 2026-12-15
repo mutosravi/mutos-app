@@ -1,5 +1,5 @@
 // Muto's app · one employee's attendance profile (12 Nov 2026, Ravi: "How to see attendance profile of an employee?").
-// MutosAttProfile.open({ c, emp, shoots, month?, day?, owner?, fix?, onFix? }) opens a full-screen sheet (owner + accountant, attendance.html):
+// MutosAttProfile.open({ c, emp, shoots, month?, day?, owner?, fix?, onFix?, canPay?, isAdmin?, me?, onPaid? }) opens a full-screen sheet (owner + accountant, attendance.html):
 // month summary, colour calendar (tap a day: in / lunch / out and corrections), habits over 3 months, requests and advances,
 // payslips and the salary sheet from before the app. MutosAttProfile.summaryHtml(calc, emp) is also used on the employee's own Month tab.
 // Reads only what RLS already allows (payroll roles read everyone; an employee reads their own rows). Needs payroll.js + att-data.js.
@@ -57,7 +57,7 @@
       try { d = await A().loadMonth(c, month, [emp.email]); }
       catch (e) { box.innerHTML = head() + '<p class="err">Could not load: ' + esc(e.message) + '</p>'; wire(); return; }
       calc = A().calcFor(emp, d, shoots, { upto: month === A().monthOf(today) ? today : null });
-      draw(); habits(); extras();
+      draw(); habits(); extras(); paid();
       if (fixing) { fixForm(); box.querySelector('#ap-day').scrollIntoView({ block: 'nearest' }); }
     }
     function wire() { const x = box.querySelector('#ap-close'); if (x) x.addEventListener('click', close); }
@@ -84,12 +84,91 @@
           (o.owner && sel <= today ? '<button type="button" class="chip" id="ap-fix" style="margin-top:8px">✎ Correct this day</button>' : '') + '</div>' : '<p class="sub">Tap a day to see the check-in, lunch and check-out times.</p>') + '</div>' +
         '<div class="sechead" style="margin-top:18px"><h2>Habits · last 3 months</h2></div><div id="ap-habits"><p class="sub">Loading…</p></div>' +
         '<div class="sechead" style="margin-top:18px"><h2>Requests</h2></div><div id="ap-req">' + reqHtml() + '</div>' +
-        '<div class="sechead" style="margin-top:18px"><h2>Payslips</h2></div><div id="ap-slips"><p class="sub">Loading…</p></div>';
+        '<div class="sechead" style="margin-top:18px"><h2>Payslips</h2></div><div id="ap-slips"><p class="sub">Loading…</p></div>' +
+        '<div class="sechead" style="margin-top:18px"><h2>Salary paid</h2>' + (o.canPay ? '<button type="button" class="allbtn" id="ap-pay">＋ Mark salary paid</button>' : '') + '</div><div id="ap-paid"><p class="sub">Loading…</p></div>';
       wire();
       box.querySelector('#ap-prev').addEventListener('click', () => { month = A().shiftMonth(month, -1); sel = null; load(); });
       box.querySelector('#ap-next').addEventListener('click', () => { if (month < A().monthOf(today)) { month = A().shiftMonth(month, 1); sel = null; load(); } });
       if (box.querySelector('#ap-fix')) box.querySelector('#ap-fix').addEventListener('click', fixForm);
-      box.querySelectorAll('#ap-cal [data-d]').forEach(b => b.addEventListener('click', () => { sel = b.dataset.d; fixing = false; const keep = { h: box.querySelector('#ap-habits').innerHTML, s: box.querySelector('#ap-slips').innerHTML }; draw(); box.querySelector('#ap-habits').innerHTML = keep.h; box.querySelector('#ap-slips').innerHTML = keep.s; box.querySelector('#ap-day').scrollIntoView({ block: 'nearest' }); }));
+      if (box.querySelector('#ap-pay')) box.querySelector('#ap-pay').addEventListener('click', () => payForm());
+      box.querySelectorAll('#ap-cal [data-d]').forEach(b => b.addEventListener('click', () => { sel = b.dataset.d; fixing = false; redraw(); box.querySelector('#ap-day').scrollIntoView({ block: 'nearest' }); }));
+    }
+
+    // redraw the top part, keeping the sections that are read separately
+    function redraw() {
+      const keep = ['#ap-habits', '#ap-slips', '#ap-paid'].map(q => [q, (box.querySelector(q) || {}).innerHTML]);
+      draw(); keep.forEach(([q, h]) => { const x = box.querySelector(q); if (x && h != null) x.innerHTML = h; }); wirePaid();
+    }
+
+    // Salary paid (15 Dec 2026, supabase/066_salary_paid.sql): payments per month against the payslip's "to pay";
+    // admin / manager add (o.canPay), the admin or whoever added it (same day) removes with a reason.
+    let pays = [], slipNet = {}, payErr = null;
+    const MODES = { bank: 'Bank', upi: 'UPI', cash: 'Cash', cheque: 'Cheque', other: 'Other' };
+    const live = m => pays.filter(p => p.month === m && !p.cancelled_at);
+    const paidOf = m => live(m).reduce((t, p) => t + Number(p.amount), 0);
+    async function paid() {
+      const [pr, sr] = await Promise.all([c.from('salary_payments').select('*').eq('email', emp.email).order('paid_on', { ascending: false }), c.from('payslips').select('month, data').eq('email', emp.email)]);
+      payErr = pr.error ? pr.error.message : null; pays = pr.data || []; slipNet = {}; (sr.data || []).forEach(x => { slipNet[x.month] = Number(x.data && x.data.net) || 0; });
+      paidHtml();
+    }
+    function paidHtml() {
+      const el = box.querySelector('#ap-paid'); if (!el) return;
+      if (payErr) { el.innerHTML = o.canPay ? '<p class="sub">' + (/salary_payments|does not exist|schema cache/i.test(payErr) ? 'Run 066_salary_paid.sql in Supabase first.' : esc(payErr)) + '</p>' : '<p class="sub">Not available yet.</p>'; return; }
+      const months = [...new Set(Object.keys(slipNet).concat(pays.map(p => p.month)))].sort().reverse().slice(0, 12);
+      if (!months.length) { el.innerHTML = '<div class="empty">No salary marked paid yet.</div>'; wirePaid(); return; }
+      el.innerHTML = months.map(m => {
+        const due = slipNet[m], got = paidOf(m), left = due != null ? Math.round(due - got) : null;
+        const st = due == null ? (got ? ['ok', 'Paid ' + A().rs(got) + ' (month not locked yet)'] : ['mute', 'Month not locked yet'])
+          : left <= 0 ? ['ok', left < 0 ? 'Paid · ' + A().rs(-left) + ' more than the payslip' : 'Paid'] : got > 0 ? ['wait', 'Part paid · ' + A().rs(left) + ' left'] : ['no', 'Not paid'];
+        const lines = pays.filter(p => p.month === m).map(p => {
+          const off = !!p.cancelled_at, mayX = !off && o.canPay && (o.isAdmin || (p.by_email === o.me && Date.now() - Date.parse(p.created_at) < 864e5));
+          return '<div class="ap-pl" data-pid="' + p.id + '" style="display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;padding:5px 0;border-top:1px dashed var(--sand)' + (off ? ';opacity:.55;text-decoration:line-through' : '') + '"><span><b>' + A().rs(p.amount) + '</b> · ' + esc(dn(p.paid_on)) + ' · ' + esc(MODES[p.mode] || p.mode) + (p.ref ? ' · ' + esc(p.ref) : '') + (p.note ? '<br><span class="sub" style="font-size:12px">' + esc(p.note) + '</span>' : '') + (off ? '<br><span class="sub" style="font-size:12px;text-decoration:none">removed: ' + esc(p.cancel_why || '') + '</span>' : '') + '</span>' +
+            (mayX ? '<button type="button" class="chip" data-pcx="' + p.id + '" aria-label="Remove this payment">Remove</button>' : '') + '</div>';
+        }).join('');
+        return '<div class="card ap-pm" data-pm="' + m + '" style="background:var(--surface);border-radius:14px;padding:10px 12px;margin:6px 0;box-shadow:var(--shadow)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b>' + esc(A().monthLabel(m)) + '</b>' + (due != null ? '<br><span class="sub" style="font-size:12px">To pay ' + A().rs(due) + (got ? ' · paid ' + A().rs(got) : '') + '</span>' : '') + '</span><span style="display:flex;gap:6px;align-items:center"><span class="pill ' + st[0] + '">' + esc(st[1]) + '</span>' +
+          (o.canPay && (left == null || left > 0) ? '<button type="button" class="chip yes" data-pmark="' + m + '">Mark paid</button>' : '') + '</span></div>' + lines + '</div>';
+      }).join('');
+      wirePaid();
+    }
+    function wirePaid() {
+      const el = box.querySelector('#ap-paid'); if (!el) return;
+      el.querySelectorAll('[data-pmark]').forEach(b => b.onclick = () => payForm(b.dataset.pmark));
+      el.querySelectorAll('[data-pcx]').forEach(b => b.onclick = async () => {
+        const why = prompt('Why remove this payment? (kept in the log)', ''); if (why == null) return;
+        const { data: r, error } = await c.rpc('salary_paid_cancel', { p_id: b.dataset.pcx, p_why: why });
+        const msg = error ? error.message : r && r.error; if (msg) { alert(msg); return; }
+        await paid(); if (o.onPaid) o.onPaid();
+      });
+      const add = box.querySelector('#ap-pay'); if (add) add.onclick = () => payForm();
+    }
+    function payForm(m) {
+      const el = box.querySelector('#ap-paid'); if (!el) return;
+      const opts = [...new Set(Object.keys(slipNet).concat([A().shiftMonth(A().monthOf(today), -1), A().monthOf(today)]))].sort().reverse().slice(0, 14);
+      if (!m) m = opts.find(x => slipNet[x] != null && slipNet[x] - paidOf(x) > 0.5) || A().shiftMonth(A().monthOf(today), -1);
+      const left = mm => slipNet[mm] != null ? Math.max(0, Math.round(slipNet[mm] - paidOf(mm))) : '';
+      el.insertAdjacentHTML('afterbegin', '<div class="card" id="app-form" style="background:var(--surface);border-radius:16px;padding:12px 14px;margin:6px 0;box-shadow:var(--shadow)"><b>Mark ' + esc(emp.name) + '\'s salary paid</b>' +
+        '<div class="form-grid" style="margin-top:8px"><label>Salary of<select class="in" id="app-m">' + opts.map(x => '<option value="' + x + '"' + (x === m ? ' selected' : '') + '>' + esc(A().monthLabel(x)) + (slipNet[x] != null ? ' · to pay ' + A().rs(slipNet[x] - paidOf(x)) : '') + '</option>').join('') + '</select></label>' +
+        '<label>Amount ₹<input class="in" id="app-amt" inputmode="decimal" value="' + left(m) + '"></label>' +
+        '<label>Paid on<input class="in" type="date" id="app-d" value="' + today + '" max="' + today + '"></label></div>' +
+        '<div class="seg" id="app-mode" role="group" aria-label="How it was paid" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + Object.entries(MODES).map(([k, v], i) => '<button type="button" class="chip' + (i === 0 ? ' yes' : '') + '" data-m="' + k + '" aria-pressed="' + (i === 0) + '">' + v + '</button>').join('') + '</div>' +
+        '<div class="form-grid" style="margin-top:8px"><label>UTR / reference<input class="in" id="app-ref" maxlength="80" placeholder="optional"></label><label>Note<input class="in" id="app-note" maxlength="200" placeholder="optional"></label></div>' +
+        '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn primary small" id="app-go">Mark paid</button><button type="button" class="chip" id="app-x">Cancel</button></div><p class="err" id="app-err" hidden></p></div>');
+      const f = el.querySelector('#app-form'); let mode = 'bank';
+      f.querySelector('#app-m').onchange = e => { f.querySelector('#app-amt').value = left(e.target.value); };
+      f.querySelectorAll('#app-mode [data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; f.querySelectorAll('#app-mode [data-m]').forEach(x => { const on = x === b; x.classList.toggle('yes', on); x.setAttribute('aria-pressed', on); }); });
+      f.querySelector('#app-x').onclick = () => f.remove();
+      f.querySelector('#app-go').onclick = async () => {
+        const err = t => { const x = f.querySelector('#app-err'); x.textContent = t; x.hidden = !t; };
+        const amt = Number(String(f.querySelector('#app-amt').value).replace(/[,₹\s]/g, ''));
+        if (!(amt > 0)) return err('Enter the amount paid.');
+        const btn = f.querySelector('#app-go'); btn.disabled = true;
+        const { data: r, error } = await c.rpc('salary_paid_add', { p_email: emp.email, p_month: f.querySelector('#app-m').value, p_amount: amt, p_paid_on: f.querySelector('#app-d').value, p_mode: mode, p_ref: f.querySelector('#app-ref').value, p_note: f.querySelector('#app-note').value });
+        btn.disabled = false;
+        const msg = error ? (/salary_paid_add|does not exist|schema cache/i.test(error.message) ? 'Run 066_salary_paid.sql in Supabase first.' : error.message) : r && r.error;
+        if (msg) return err(msg);
+        await paid(); if (o.onPaid) o.onPaid();
+      };
+      f.scrollIntoView({ block: 'nearest' });
     }
 
     // the admin corrects the day himself (15 Dec 2026, supabase/064_att_fix_day.sql): each entry gets a time or is removed,
@@ -113,7 +192,7 @@
         '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn primary small" id="apf-go">Save correction</button><button type="button" class="chip" id="apf-x">Cancel</button></div>' +
         '<p class="err" id="apf-err" hidden></p></div>';
       el.querySelectorAll('.apf-clr').forEach(b => b.addEventListener('click', () => { el.querySelector('#apf-' + b.dataset.clr).value = ''; }));
-      el.querySelector('#apf-x').addEventListener('click', () => { fixing = false; const keep = { h: box.querySelector('#ap-habits').innerHTML, s: box.querySelector('#ap-slips').innerHTML }; draw(); box.querySelector('#ap-habits').innerHTML = keep.h; box.querySelector('#ap-slips').innerHTML = keep.s; });
+      el.querySelector('#apf-x').addEventListener('click', () => { fixing = false; redraw(); });
       el.querySelector('#apf-go').addEventListener('click', async () => {
         const err = m => { const x = el.querySelector('#apf-err'); x.textContent = m; x.hidden = !m; };
         const set = {}; el.querySelectorAll('input[data-k]').forEach(i => { if (i.value !== was[i.dataset.k]) set[i.dataset.k] = i.value; });
