@@ -13,6 +13,9 @@
 //        (signed-in family Gmail of that wedding, or the studio; the service must show its link to them: open and not past "Download till")
 //   GET  /api/dl/file/<id>?d=&r=&e=&s=&n=   one file, streamed from Google (Range works), signed for 24 hours
 //   POST /api/dl/probe { delivery } → { ok, src, name, folder } | { ok: false, why, email }   (admin / manager: can the family download it?)
+//   POST /api/dl/link  { link, folder?, src?, fsig?, key? } → like list, for ANY shared Google Drive link (the Downloader, 17 Dec 2026, Ravi:
+//        "download data from a google drive link shared to me mostly by a freelancer or a vendor … without 2gb splitting"). Admin / manager only.
+//        Read by the service account (works for "Anyone with the link" and for links shared with its email as Viewer); files signed as d = 'link'.
 import { whoIs, rpcAs, serverHeaders, gdrive, hmac } from './photos.js';
 import { parseServiceAccount, accessToken } from './google.js';
 
@@ -32,6 +35,15 @@ export function driveIdOf(link) {
   m = s.match(/\/file\/d\/([A-Za-z0-9_-]{10,})/) || s.match(/[?&]id=([A-Za-z0-9_-]{10,})/); if (m) return { id: m[1], folder: null };
   return null;
 }
+
+// a pasted link: its Drive id and, for older shared links, its resource key (Google asks for it in a header)
+export function linkOf(link) {
+  const r = driveIdOf(String(link || '').trim()); if (!r) return null;
+  const m = String(link).match(/[?&]resourcekey=([A-Za-z0-9_-]{4,200})/i); if (m) r.key = m[1];
+  return r;
+}
+const rkey = (id, key) => key ? { 'X-Goog-Drive-Resource-Keys': id + '/' + key } : {};
+const okKey = v => !v || /^[A-Za-z0-9_-]{4,200}$/.test(String(v));
 
 // a fetch to Google Drive as 'a' (studio Gmail) or 's' (service account)
 async function as(env, fetchFn, src, url, init = {}) {
@@ -64,10 +76,18 @@ async function reach(env, fetchFn, root) {
   }
   return null;
 }
-async function fileLink(env, id, src, delivery, name) {
+async function fileLink(env, id, src, delivery, name, key) {
   const e = Date.now() + DAY;
-  const s = await hmac(signKey(env), 'dlf.' + id + '.' + src + '.' + delivery + '.' + e);
-  return '/api/dl/file/' + id + '?d=' + delivery + '&r=' + src + '&e=' + e + '&s=' + encodeURIComponent(s) + '&n=' + encodeURIComponent(name);
+  const s = await hmac(signKey(env), 'dlf.' + id + '.' + src + '.' + delivery + '.' + e + (key ? '.' + key : ''));
+  return '/api/dl/file/' + id + '?d=' + delivery + '&r=' + src + '&e=' + e + '&s=' + encodeURIComponent(s) + '&n=' + encodeURIComponent(name) + (key ? '&k=' + encodeURIComponent(key) : '');
+}
+// why Google did not send a file, in plain words (403 has several reasons)
+async function whyNot(r) {
+  const t = await r.text().catch(() => '');
+  if (/downloadQuotaExceeded|quotaExceeded/i.test(t)) return 'Google has blocked downloads of this file for now because it was downloaded too many times. Try again in 24 hours, or ask the sender for a new copy.';
+  if (/cannotDownloadFile|cannotCopyFile/i.test(t)) return 'The owner of this file has turned off downloading. Ask them to allow downloads.';
+  if (r.status === 404) return 'This file is not on Google Drive any more.';
+  return 'Google Drive did not send the file (' + r.status + ').';
 }
 const isGoogleDoc = m => /^application\/vnd\.google-apps\./.test(m || '');
 
@@ -79,11 +99,12 @@ export async function downloadApi(request, env, fetchFn = fetch) {
   const fm = p.match(/^\/api\/dl\/file\/([A-Za-z0-9_-]{10,200})$/);
   if (fm && (request.method === 'GET' || request.method === 'HEAD')) {
     const q = url.searchParams, src = q.get('r'), d = q.get('d') || '', e = q.get('e') || '', s = q.get('s') || '';
-    if (!['a', 's'].includes(src) || !/^[0-9a-f-]{36}$/i.test(d) || Number(e) < Date.now() || s !== await hmac(signKey(env), 'dlf.' + fm[1] + '.' + src + '.' + d + '.' + e))
+    const k = q.get('k') || '';
+    if (!['a', 's'].includes(src) || !(/^[0-9a-f-]{36}$/i.test(d) || d === 'link') || !okKey(k) || Number(e) < Date.now() || s !== await hmac(signKey(env), 'dlf.' + fm[1] + '.' + src + '.' + d + '.' + e + (k ? '.' + k : '')))
       return json({ error: 'This download link has expired. Start the download again from the app.' }, 403);
     const range = request.headers.get('Range');
-    const r = await as(env, fetchFn, src, API + '/' + fm[1] + '?alt=media&supportsAllDrives=true&acknowledgeAbuse=true', { headers: range ? { Range: range } : {} });
-    if (!r.ok && r.status !== 206) return json({ error: r.status === 404 ? 'This file is not on Google Drive any more.' : 'Google Drive did not send the file (' + r.status + ').' }, r.status === 404 ? 404 : 502);
+    const r = await as(env, fetchFn, src, API + '/' + fm[1] + '?alt=media&supportsAllDrives=true&acknowledgeAbuse=true', { headers: Object.assign(range ? { Range: range } : {}, rkey(fm[1], k)) });
+    if (!r.ok && r.status !== 206) return json({ error: await whyNot(r), hard: r.status === 403 || r.status === 404 }, r.status === 404 ? 404 : r.status === 403 ? 403 : 502);
     const name = String(q.get('n') || 'file').replace(/[\r\n"\\]/g, '').slice(0, 250);
     const h = new Headers({ 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store',
       'Content-Disposition': 'attachment; filename="' + name.replace(/[^\x20-\x7e]/g, '_') + '"; filename*=UTF-8\'\'' + encodeURIComponent(name) });
@@ -94,6 +115,7 @@ export async function downloadApi(request, env, fetchFn = fetch) {
   const me = await whoIs(request, env, fetchFn);
   if (!me) return json({ error: 'Sign in again.' }, 401);
   const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
+  if (p === '/api/dl/link' && request.method === 'POST') return linkList(env, fetchFn, me, body);
   const delivery = String(body.delivery || '');
   if (!/^[0-9a-f-]{36}$/i.test(delivery)) return json({ error: 'Bad request.' }, 400);
   const rows = await fetchFn(sbBase(env) + '/rest/v1/client_deliveries?select=*&id=eq.' + delivery, { headers: serverHeaders(env) });
@@ -146,4 +168,47 @@ export async function downloadApi(request, env, fetchFn = fetch) {
     return json({ src, name, folders, files, skipped });
   }
   return json({ error: 'Not found' }, 404);
+}
+
+// ---------- the Downloader: any shared Google Drive link (admin / manager) ----------
+async function linkList(env, fetchFn, me, body) {
+  if (!['owner', 'manager'].includes(me.role)) return json({ error: 'Only the admin or a manager can use the Downloader.' }, 403);
+  let src, folder, key = '', name = '';
+  if (body.folder) {   // a subfolder this route gave out earlier (signed)
+    src = body.src; key = String(body.key || '');
+    if (!['a', 's'].includes(src) || !okId(body.folder) || !okKey(key) || body.fsig !== await hmac(signKey(env), 'dl.link.' + src + '.' + body.folder + '.' + key)) return json({ error: 'Check the link again.' }, 403);
+    folder = body.folder;
+  } else {
+    const root = linkOf(body.link);
+    if (!root) return json({ error: 'This is not a Google Drive link. Paste a link that starts with https://drive.google.com/', why: 'notdrive' }, 400);
+    let at = null;
+    for (const s of ['s', 'a']) {   // the service account first: it reads links shared with "Anyone with the link"
+      let r; try { r = await as(env, fetchFn, s, API + '/' + root.id + '?supportsAllDrives=true&fields=id,name,mimeType,size,trashed,resourceKey,modifiedTime', { headers: rkey(root.id, root.key) }); } catch (e) { continue; }
+      if (!r.ok) continue;
+      const f = await r.json().catch(() => ({}));
+      if (f.id && !f.trashed) { at = Object.assign({ src: s }, f); break; }
+    }
+    if (!at) return json({ error: 'The app cannot open this link. Ask the sender to set it to "Anyone with the link", or to share it with the app\'s email as Viewer.', why: 'noaccess', email: saEmail(env) }, 403);
+    src = at.src; name = at.name || ''; key = at.resourceKey || root.key || '';
+    if (at.mimeType !== FOLDER) {
+      if (isGoogleDoc(at.mimeType)) return json({ src, name, folders: [], files: [], skipped: [{ name, why: 'Google Docs file' }] });
+      return json({ src, name, folders: [], skipped: [], single: true, files: [{ name: name || 'file', size: Number(at.size) || 0, mime: at.mimeType || '', mtime: at.modifiedTime || null, url: await fileLink(env, root.id, src, 'link', name || 'file', key) }] });
+    }
+    folder = root.id;
+  }
+  const folders = [], files = [], skipped = []; let page = '';
+  for (let i = 0; i < 50; i++) {
+    const q = "'" + folder + "' in parents and trashed = false";
+    const r = await as(env, fetchFn, src, API + '?pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=name&fields=nextPageToken,files(id,name,mimeType,size,modifiedTime,resourceKey)&q=' + encodeURIComponent(q) + (page ? '&pageToken=' + encodeURIComponent(page) : ''), { headers: rkey(folder, key) });
+    if (!r.ok) return json({ error: 'Google Drive did not list the folder (' + r.status + ').' }, 502);
+    const j = await r.json().catch(() => ({}));
+    for (const f of j.files || []) {
+      const fk = f.resourceKey || '';
+      if (f.mimeType === FOLDER) folders.push({ id: f.id, name: f.name, key: fk, sig: await hmac(signKey(env), 'dl.link.' + src + '.' + f.id + '.' + fk) });
+      else if (isGoogleDoc(f.mimeType)) skipped.push({ name: f.name, why: 'Google Docs file' });
+      else files.push({ name: f.name, size: Number(f.size) || 0, mime: f.mimeType || '', mtime: f.modifiedTime || null, url: await fileLink(env, f.id, src, 'link', f.name, fk) });
+    }
+    if (!(page = j.nextPageToken)) break;
+  }
+  return json({ src, name, folders, files, skipped });
 }

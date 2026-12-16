@@ -40,6 +40,7 @@ head = '''<!doctype html>
 <script src="/home.js"></script>
 <script src="/tabs.js"></script>
 <script src="/pencils.js"></script>
+<script src="/dl-engine.js"></script>
 </head>
 <body>
 '''

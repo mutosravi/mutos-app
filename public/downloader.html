@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#fbf6f2">
+<title>Downloader · Muto's</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Muto's">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;600;700;800&display=swap">
+<link rel="stylesheet" href="/app.css">
+<style>
+/* The Downloader (17 Dec 2026, Ravi): paste a Google Drive link a freelancer or vendor shared; the files come straight into a folder on
+   this computer, folders kept, no 2 GB parts. The download itself runs in the studio window (public/dl-engine.js), so this tab can be
+   closed: the ⬇ at the top right of the studio window shows how it is going. */
+.card { background: var(--surface); border-radius: 18px; padding: 14px 16px; margin: 10px 0; box-shadow: var(--shadow); }
+.card h2 { margin: 0 0 6px; font-size: 16px; }
+.lbl { display: block; font-weight: 600; font-size: 13px; margin-top: 10px; }
+.lbl .in { margin-top: 4px; }
+.linkrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.linkrow .in { flex: 1 1 280px; }
+.found { margin-top: 12px; }
+.found .nm { font-weight: 700; font-size: 15px; word-break: break-word; }
+.m { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.seg { display: flex; background: var(--bg, #f6eeea); border-radius: 12px; padding: 3px; gap: 3px; margin: 12px 0 4px; max-width: 520px; }
+.seg button { flex: 1; border: 0; background: none; border-radius: 9px; padding: 8px 6px; font: inherit; font-size: 13.5px; font-weight: 600; color: inherit; cursor: pointer; line-height: 1.25; }
+.seg button[aria-pressed=true] { background: var(--surface); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.seg small { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; }
+.note { border-radius: 12px; padding: 10px 12px; font-size: 13.5px; line-height: 1.5; margin-top: 10px; background: #fbf1d9; color: #5c4410; }
+.note.bad { background: #f6dcd6; color: #7a2d1e; } .note.ok { background: #e1efe4; color: #1f5a2c; }
+.mail { display: inline-flex; gap: 6px; align-items: center; background: #fff; border-radius: 8px; padding: 3px 8px; font-family: ui-monospace, monospace; font-size: 12.5px; margin-top: 6px; word-break: break-all; }
+.dj { border-top: 1px dashed var(--sand, #eadfd8); padding: 10px 0; }
+.dj:first-of-type { border-top: 0; }
+.dj h3 { margin: 0; font-size: 14.5px; line-height: 1.35; word-break: break-word; }
+.bar { height: 8px; border-radius: 5px; background: var(--sand, #eadfd8); overflow: hidden; margin: 8px 0 4px; }
+.bar i { display: block; height: 100%; width: 0; background: var(--rose); transition: width .4s; }
+.dj.ok .bar i { background: var(--ok, #3d7a6e); } .dj.bad .bar i { background: #b23a26; } .dj.paused .bar i { background: var(--muted); }
+.st { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 9px; margin-left: 6px; vertical-align: 1px; background: #f4f0ec; color: var(--muted); }
+.st.run { background: #fbeef1; color: #7a3a4a; } .st.ok { background: #e1efe4; color: #2f5d50; } .st.no { background: #f6dcd6; color: #8a2e1e; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.acts .chip { min-height: 34px; }
+.cur { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fails { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: #8a2e1e; max-height: 110px; overflow: auto; }
+.empty { text-align: center; color: var(--muted); font-size: 13.5px; padding: 20px 10px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.form-grid .wide { grid-column: 1 / -1; }
+@media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
+</style>
+<script src="/config.js"></script>
+<script src="/app-core.js"></script><script src="/nav.js"></script>
+<script src="/work-core.js"></script>
+<script src="/dl-engine.js"></script>
+</head>
+<body>
+<main class="wrap" style="padding-bottom:120px">
+  <header class="hdr topbar"><span class="logo" role="img" aria-label="Muto's"><b aria-hidden="true">Muto's</b></span><div class="hdr-acts"><span class="badge-w" style="background:var(--surface);box-shadow:var(--shadow)">Downloader</span><a class="btn small" id="nav-home" href="/board.html">Home</a></div></header>
+  <section class="hello" style="display:block"><h1>Downloader</h1><p class="sub" id="sub">Loading…</p></section>
+  <section id="new"></section>
+  <section id="jobs"></section>
+  <div class="toast" id="toast" hidden></div>
+</main>
+<script>
+(async function () {
+  const $ = id => document.getElementById(id), app = window.mutosApp, W = window.MutosWork;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  let toastT = null;
+  const toast = (m, bad) => { const t = $('toast'); t.textContent = m; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 5000); };
+  // the engine of the studio window when this page is one of its tabs (the download then survives closing this tab), else its own
+  const E = (() => { try { if (window.top !== window && window.top.MUTOS_DL) return window.top.MUTOS_DL; } catch (e) {} return window.MUTOS_DL; })();
+  const inStudio = E !== window.MUTOS_DL;
+  const isPhone = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
+  const { gb, num, clean } = E;
+
+  let me, c;
+  try { me = await app.me(); } catch (e) { $('sub').textContent = 'Could not reach the app. Check your internet.'; return; }
+  if (!me || !me.role) { location.replace('/'); return; }
+  if (!['owner', 'manager'].includes(me.role)) { $('sub').textContent = 'The Downloader is for the admin and managers.'; return; }
+  c = await app.client();
+  $('sub').innerHTML = 'Paste a Google Drive link a freelancer or vendor shared with you. The files come straight into a folder on this computer, folders and subfolders as they are: <b>no 2 GB parts</b>.' +
+    (inStudio ? ' You can close this tab once it starts: the <b>⬇</b> at the top right shows how it is going.' : ' Keep this page open until it finishes.');
+
+  // ── a new download ─────────────────────────────────────────────────────────────────────────────────────────────────
+  let found = null, what = 'all', scanning = false;
+  function drawNew(msg) {
+    const box = $('new');
+    if (isPhone()) { box.innerHTML = '<div class="card"><div class="note">The Downloader saves into a folder on a computer. Open Muto\'s on your Mac or PC (Google Chrome or Microsoft Edge).</div></div>'; return; }
+    const prev = $('dlr-link') ? $('dlr-link').value : '';
+    let h = '<div class="card"><h2>New download</h2><label class="lbl" for="dlr-link">Google Drive link</label><div class="linkrow">' +
+      '<input class="in" id="dlr-link" type="url" inputmode="url" autocomplete="off" data-nosuggest placeholder="https://drive.google.com/drive/folders/…" value="' + esc(prev) + '">' +
+      '<button type="button" class="pillbtn" id="dlr-check"' + (scanning ? ' disabled' : '') + '>' + (scanning ? 'Checking…' : 'Check link') + '</button></div>';
+    if (!E.canFolder()) h += '<div class="note bad">This browser cannot save into a folder. Open Muto\'s in <b>Google Chrome</b> or <b>Microsoft Edge</b> on this computer to use the Downloader.</div>';
+    if (msg) h += msg;
+    if (found) {
+      const all = found.files, sum = l => l.reduce((a, f) => a + f.size, 0), P = all.filter(f => f.kind === 'photos'), V = all.filter(f => f.kind === 'videos');
+      const seg = (k, label, l) => '<button type="button" data-w="' + k + '" aria-pressed="' + (what === k) + '">' + label + '<small>' + num(l.length) + ' · ' + gb(sum(l)) + '</small></button>';
+      const segs = [seg('all', 'Everything', all)].concat(P.length && P.length < all.length ? [seg('photos', 'Only photos', P)] : [], V.length && V.length < all.length ? [seg('videos', 'Only videos', V)] : []);
+      h += '<div class="found" id="dlr-found"><div class="nm">📁 ' + esc(found.name) + '</div>' +
+        '<p class="m">' + num(all.length) + ' file' + (all.length === 1 ? '' : 's') + ' · ' + gb(sum(all)) + (found.folders ? ' · ' + num(found.folders) + ' folder' + (found.folders > 1 ? 's' : '') + ' inside' : '') + '</p>' +
+        (segs.length > 1 ? '<div class="seg" id="dlr-what" role="group" aria-label="What to download">' + segs.join('') + '</div>' : '') +
+        (found.skipped.length ? '<p class="m">' + found.skipped.length + ' Google Docs / Sheets file' + (found.skipped.length > 1 ? 's are' : ' is') + ' left out (not real files): ' + esc(found.skipped.slice(0, 3).map(s => s.name).join(', ')) + (found.skipped.length > 3 ? '…' : '') + '</p>' : '') +
+        (all.length ? '<div class="acts"><button type="button" class="pillbtn" id="dlr-go"' + (E.canFolder() ? '' : ' disabled') + '>Choose where to save and start</button></div>' +
+          '<p class="m" style="margin-top:6px">It asks which folder on this computer to save in, then makes the folder "' + esc(clean(found.name)) + '" there.</p>' : '<div class="note">This folder is empty.</div>') + '</div>';
+    }
+    box.innerHTML = h + '</div>';
+    $('dlr-check').addEventListener('click', check);
+    $('dlr-link').addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+    box.querySelectorAll('#dlr-what [data-w]').forEach(b => b.addEventListener('click', () => { what = b.dataset.w; drawNew(); }));
+    if ($('dlr-go')) $('dlr-go').addEventListener('click', go);
+    const cp = $('dlr-copy'); if (cp) cp.addEventListener('click', () => { navigator.clipboard.writeText(cp.dataset.email).then(() => toast('Email copied.'), () => toast(cp.dataset.email)); });
+  }
+  async function check() {
+    const link = $('dlr-link').value.trim();
+    if (!link) { toast('Paste the Google Drive link first.', true); $('dlr-link').focus(); return; }
+    if (!/^https:\/\/(drive|docs)\.google\.com\//i.test(link)) { found = null; drawNew('<div class="note bad">This is not a Google Drive link. It should start with https://drive.google.com/</div>'); return; }
+    scanning = true; found = null; what = 'all'; drawNew('<p class="m" id="dlr-scan" style="margin-top:10px">Reading the folder…</p>');
+    try {
+      found = await E.scan(link, (n, bytes, folders) => { const s = $('dlr-scan'); if (s) s.textContent = 'Reading the folder… ' + num(n) + ' files, ' + gb(bytes) + (folders ? ' in ' + num(folders) + ' folders' : ''); });
+      scanning = false; drawNew();
+    } catch (e) {
+      scanning = false;
+      const how = e.why === 'noaccess' ? '<br>Ask the sender to set the link to <b>Anyone with the link</b> (Share → General access), or to share it with this email as Viewer:<br><span class="mail">' + esc(e.email || '') + '</span> <button type="button" class="chip" id="dlr-copy" data-email="' + esc(e.email || '') + '">Copy email</button>' : '';
+      drawNew('<div class="note bad">' + esc(e.message) + how + '</div>');
+    }
+  }
+  async function go() {
+    if (!found) return;
+    let dir;
+    try { dir = await E.pickFolder(); }
+    catch (e) { if (e && e.name === 'AbortError') return; toast(e.message || String(e), true); return; }
+    E.start({ link: found.link, name: found.name, files: found.files, skipped: found.skipped, what, dir });
+    toast('Downloading into ' + (dir.name ? dir.name + ' › ' : '') + clean(found.name) + (what !== 'all' ? ' (' + what + ')' : '') + '.' + (inStudio ? ' You can close this tab.' : ''));
+    found = null; $('dlr-link').value = ''; drawNew();
+  }
+
+  // ── the downloads (from the engine) ──────────────────────────────────────────────────────────────────────────────────
+  const STATE = { wait: ['Starting', 'run'], run: ['Downloading', 'run'], paused: ['Paused', ''], stopped: ['Stopped', ''], done: ['Done', 'ok'], part: ['Some missing', 'no'], error: ['Stopped', 'no'] };
+  const statsOf = j => {
+    const n = j.done + j.already;
+    return j.state === 'run' ? num(n) + ' of ' + num(j.count) + ' files · ' + gb(j.bytes) + ' of ' + gb(j.total) + (j.speed > 1e4 ? ' · ' + gb(j.speed) + '/s' : '') + (j.bytes > 1e6 && j.left > 1 ? ' · about ' + E.dur(j.left) + ' left' : '')
+      : j.state === 'done' ? '✓ ' + num(j.count) + ' files · ' + gb(j.total) + (j.already ? ' (' + num(j.already) + ' were there already)' : '')
+      : j.state === 'part' ? num(n) + ' of ' + num(j.count) + ' files saved · ' + num(j.failed.length) + ' did not download'
+      : j.state === 'error' ? esc(j.err) : num(n) + ' of ' + num(j.count) + ' files · ' + gb(j.bytes) + ' of ' + gb(j.total);
+  };
+  const pctOf = j => j.total ? Math.min(100, j.bytes / j.total * 100) : j.state === 'done' ? 100 : 0;
+  function drawJobs(list) {
+    list = (list || E.jobs()).slice().reverse();
+    const box = $('jobs');
+    if (!list.length) { box.innerHTML = ''; box.dataset.shape = ''; return; }
+    // the engine reports every second: when only the numbers changed they are updated in place (a click is never lost to a redraw)
+    const shape = list.map(j => j.id + ':' + j.state + ':' + (j.registered ? 1 : 0) + ':' + (j.cur ? 1 : 0)).join('|');
+    if (box.dataset.shape === shape) {
+      list.forEach(j => { const el = box.querySelector('[data-j="' + j.id + '"]'); if (!el) return; const bi = el.querySelector('.bar i'), sl = el.querySelector('.st-l'), cu = el.querySelector('.cur');
+        if (bi) bi.style.width = pctOf(j).toFixed(1) + '%'; if (sl) sl.innerHTML = statsOf(j); if (cu) cu.textContent = j.cur; });
+      return;
+    }
+    box.dataset.shape = shape;
+    box.innerHTML = '<div class="card"><h2>Downloads</h2>' + list.map(j => {
+      const s = STATE[j.state] || ['', ''], p = pctOf(j), stats = statsOf(j);
+      return '<div class="dj ' + (j.state === 'done' ? 'ok' : j.state === 'part' || j.state === 'error' ? 'bad' : j.state === 'paused' || j.state === 'stopped' ? 'paused' : '') + '" data-j="' + j.id + '">' +
+        '<h3>' + esc(j.name) + '<span class="st ' + s[1] + '">' + s[0] + '</span></h3><div class="bar"><i style="width:' + p.toFixed(1) + '%"></i></div>' +
+        '<div class="m st-l">' + stats + '</div>' + (j.cur ? '<div class="m cur">' + esc(j.cur) + '</div>' : '') +
+        '<div class="m">Saving in: <b>' + esc(j.folder.replace('/', ' › ')) + '</b> on this computer' + (j.skipped ? ' · ' + j.skipped + ' Google Docs left out' : '') + '</div>' +
+        (j.state === 'part' && j.failed.some(f => f.name) ? '<ul class="fails">' + j.failed.slice(0, 20).map(f => '<li>' + esc(f.name) + (f.why ? ': ' + esc(f.why) : '') + '</li>').join('') + '</ul>' : '') +
+        (j.registered ? '<div class="note ok">✓ On the Drive register: ' + esc(j.registered.drive + (j.registered.path ? ' › ' + j.registered.path : '')) + '</div>' : '') +
+        '<div class="acts">' + (j.state === 'run' ? '<button type="button" class="chip" data-a="pause">Pause</button><button type="button" class="chip" data-a="stop">Stop</button>'
+          : j.state === 'wait' ? '' : (j.state === 'done' ? '' : '<button type="button" class="chip on" data-a="resume">' + (j.state === 'part' ? 'Try the missing again' : 'Resume') + '</button>') +
+            ((j.state === 'done' || j.state === 'part') && !j.registered ? '<button type="button" class="chip' + (j.state === 'done' ? ' on' : '') + '" data-a="reg">Add to Drive register</button>' : '') +
+            '<button type="button" class="chip" data-a="clear">Clear</button>') + '</div></div>';
+    }).join('') + '</div>';
+    box.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => {
+      const id = b.closest('[data-j]').dataset.j, a = b.dataset.a;
+      if (a === 'pause') E.pause(id); else if (a === 'stop') { if (confirm('Stop this download? What is saved stays; Resume finishes the rest.')) E.stop(id); }
+      else if (a === 'resume') E.resume(id); else if (a === 'clear') E.clear(id); else if (a === 'reg') register(id);
+    }));
+  }
+  const off = E.on(list => drawJobs(list));
+  window.addEventListener('pagehide', () => { try { off(); } catch (e) {} });
+
+  // ── Add to Drive register: the downloaded data becomes a line on a drive (so its backup is followed like card copies) ─
+  async function register(id) {
+    const j = E.get(id); if (!j) return;
+    if (document.querySelector('.sheet-bg')) return;
+    let drives = [], weddings = [];
+    try {
+      const [dr, evs] = await Promise.all([c.from('drives').select('id,name,status,size_label').order('name'), W.loadDocs(c, 'events').catch(() => [])]);
+      if (dr.error) throw dr.error;
+      drives = (dr.data || []).filter(d => !['retired', 'delivered'].includes(d.status)); weddings = W.weddingsFrom(evs);
+    } catch (e) { toast('Could not read the drives: ' + (e.message || e), true); return; }
+    const files = j.done + j.already;
+    const guess = weddings.find(w => w.title && j.name.toLowerCase().includes(String(w.title).toLowerCase()));
+    const bg = W.sheet('<h3>Add to Drive register</h3><p class="sub" style="margin:-4px 0 10px">' + esc(j.name) + ' · ' + num(files) + ' files · ' + gb(j.total) + '</p><div class="form-grid">' +
+      '<label class="lbl">Drive it is on<select class="in" id="rg-d"><option value="">Pick the drive</option>' + drives.map(d => '<option value="' + d.id + '">' + esc(d.name) + '</option>').join('') + '</select></label>' +
+      '<label class="lbl">What<select class="in" id="rg-w"><option value="raw">Raw (as shot)</option><option value="backup">Backup copy</option><option value="project">Project</option><option value="render">Render</option><option value="final">Final</option><option value="other">Other</option></select></label>' +
+      '<label class="lbl wide">Folder on the drive<input class="in" id="it-p" maxlength="300" value="' + esc(clean(j.name)) + '" placeholder="e.g. Sharma/Haldi/Drone"></label>' +
+      '<label class="lbl wide">Client<input class="in" id="rg-c" list="rg-cl" maxlength="120" value="' + esc(guess ? guess.title : '') + '" placeholder="Client name (to find it later in Client data)"></label>' +
+      '<label class="lbl wide">What it is<input class="in" id="rg-t" maxlength="200" value="' + esc(j.name) + '"></label>' +
+      '<label class="lbl">Files<input class="in" id="rg-f" type="number" min="0" value="' + files + '"></label>' +
+      '<label class="lbl">Size<input class="in" id="rg-s" maxlength="20" value="' + esc(gb(j.total)) + '"></label>' +
+      '<label class="lbl wide">Shared by (freelancer / vendor)<input class="in" id="rg-by" maxlength="80" placeholder="e.g. Aman drone"></label></div>' +
+      '<datalist id="rg-cl">' + weddings.map(w => '<option value="' + esc(w.title) + '">').join('') + '</datalist>' +
+      '<p class="m">Copy the folder from this computer onto that drive first (or download straight onto it), then add it here.</p>' +
+      '<div class="pillrow"><button type="button" class="pillbtn light" id="rg-x">Cancel</button><button type="button" class="pillbtn" id="rg-go">Add to the drive</button></div><p class="m" id="rg-err" style="color:#8a2e1e"></p>');
+    const g = s => bg.querySelector(s), err = m => { g('#rg-err').textContent = m; };
+    g('#rg-x').addEventListener('click', () => bg.remove());
+    g('#rg-go').addEventListener('click', async () => {
+      const d = drives.find(x => x.id === g('#rg-d').value);
+      if (!d) return err('Pick the drive the data is on.');
+      const title = g('#rg-t').value.trim(); if (!title) return err('Write what it is (e.g. Sharma Haldi drone footage).');
+      const cn = g('#rg-c').value.trim(), w = cn ? weddings.find(x => String(x.title).toLowerCase() === cn.toLowerCase()) : null;
+      if (cn && !w) return err('"' + cn + '" is not a client on the board. Pick one from the list or leave Client empty.');
+      const fv = g('#rg-f').value.trim(), by = g('#rg-by').value.trim();
+      const row = { drive: d.id, title: (w && !title.toLowerCase().includes(String(w.title).toLowerCase()) ? w.title + ' · ' : '') + title, path: g('#it-p').value.trim() || null, what: g('#rg-w').value,
+        size_label: g('#rg-s').value.trim() || null, wedding_key: w ? w.key : null,
+        note: ('Downloaded from a Google Drive link' + (by ? ' shared by ' + by : '') + ' · ' + j.link).slice(0, 500) };
+      if (fv) row.files = Math.max(0, Math.round(Number(fv)) || 0);
+      const btn = g('#rg-go'); btn.disabled = true;
+      const { error } = await c.from('drive_items').insert(row);
+      btn.disabled = false;
+      if (error) return err('Could not add: ' + error.message);
+      E.setRegistered(id, { drive: d.name, path: row.path || '' });
+      bg.remove(); toast('Added to ' + d.name + (row.path ? ' › ' + row.path : '') + '.');
+    });
+  }
+
+  drawNew(); drawJobs();
+  const reg = new URLSearchParams(location.search).get('reg');
+  if (reg) { try { history.replaceState(history.state, '', location.pathname); } catch (e) {} if (E.get(reg)) register(reg); }
+  window.addEventListener('message', e => { if (e.origin === location.origin && e.data && typeof e.data.mutosReg === 'string' && E.get(e.data.mutosReg)) register(e.data.mutosReg); });
+})();
+</script>
+</body>
+</html>

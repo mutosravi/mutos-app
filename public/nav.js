@@ -38,6 +38,8 @@
     if (typedInWindow() && !confirm('Reload? What you typed in the open window will be lost.')) return;
     let up = 0; try { up = window === window.top || window.__mutosUploadPage ? Number(window.top.__mutosUploading) || 0 : 0; } catch (e) {}
     if (up && !confirm('Uploads to Google Drive are still going. Reloading stops them (you can pick the folder again later). Reload?')) return;
+    let dn = 0; try { dn = window === window.top ? Number(window.__mutosDownloading) || 0 : 0; } catch (e) {}   // the Downloader runs in the studio window
+    if (dn && !confirm('Downloads are still going. Reloading pauses them (tap ⬇ → Resume afterwards: what is saved is skipped). Reload?')) return;
     if (r) { r.disabled = true; r.classList.add('spin'); }
     // the board saves 0.35 s after a change: wait until nothing has been on its way for 0.6 s (at most 8 s)
     const busy = () => (window.__mutosInflight ? window.__mutosInflight() : 0) > 0;

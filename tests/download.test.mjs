@@ -1,7 +1,7 @@
 // "Download all" for families (worker/download.js /api/dl/list|file|probe), fake Supabase / Google / KV.
 // Run: node tests/download.test.mjs
 import crypto from 'node:crypto';
-import { downloadApi, driveIdOf } from '../worker/download.js';
+import { downloadApi, driveIdOf, linkOf } from '../worker/download.js';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const SB = 'https://sb.test';
 const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -9,7 +9,7 @@ const sa = { type: 'service_account', client_email: 'reader@mutos.iam.gserviceac
 const kv = new Map([['gdrive:auth', JSON.stringify({ refresh: 'rt1', root: 'ROOT', account: 'studio@gmail.com' })]]);
 const env = { SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: 'pub', SUPABASE_SECRET_KEY: 'sb_secret_x', GDRIVE_CLIENT_ID: 'cid', GDRIVE_CLIENT_SECRET: 'csecret', GOOGLE_SERVICE_ACCOUNT: JSON.stringify(sa),
   BACKUPS: { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kv.set(k, v); } } };
-const users = { 'tok-owner': ['o@x.com', 'owner'], 'tok-fam': ['fam@gmail.com', null], 'tok-other': ['x@gmail.com', null] };
+const users = { 'tok-mgr': ['m@x.com', 'manager'], 'tok-crew': ['c@x.com', 'crew'], 'tok-owner': ['o@x.com', 'owner'], 'tok-fam': ['fam@gmail.com', null], 'tok-other': ['x@gmail.com', null] };
 const A = '11111111-1111-1111-1111-111111111111', B = '22222222-2222-2222-2222-222222222222', C = '33333333-3333-3333-3333-333333333333', E = '44444444-4444-4444-4444-444444444444';
 const dels = [
   { id: A, wedding_key: 'w:sharma', title: 'Raw JPGs', folder_id: 'APPFOLDER01', link: 'https://drive.google.com/drive/folders/APPFOLDER01', upload: null },   // uploaded by the app
@@ -28,7 +28,18 @@ const drive = {
   V1000000001: { name: 'C0001.MP4', size: 3000, parent: 'SUB0000001', by: ['a'], mime: 'video/mp4' },
   DOC0000001: { name: 'Notes', parent: 'APPFOLDER01', by: ['a'], mime: 'application/vnd.google-apps.document' },
   HANDMADE01: { name: 'Raw data', folder: true, by: [] },   // not shared with the service account yet
-  H100000001: { name: 'A.CR3', size: 500, parent: 'HANDMADE01', by: [], mime: 'image/x-canon-cr3' } };
+  H100000001: { name: 'A.CR3', size: 500, parent: 'HANDMADE01', by: [], mime: 'image/x-canon-cr3' },
+  // the Downloader: a vendor's folder shared "Anyone with the link" (older link with a resource key), and one not shared
+  VENDOR0001: { name: 'Sharma Haldi (vendor)', folder: true, by: ['s'], key: 'RK-vendor' },
+  VSUB000001: { name: 'Drone', folder: true, parent: 'VENDOR0001', by: ['s'], key: 'RK-sub' },
+  VF00000001: { name: 'DJI_0001.MP4', size: 800, parent: 'VSUB000001', by: ['s'], mime: 'video/mp4', key: 'RK-file' },
+  VF00000002: { name: 'IMG_9.JPG', size: 300, parent: 'VENDOR0001', by: ['s'], mime: 'image/jpeg' },
+  VQUOTA0001: { name: 'BIG.MOV', size: 50, parent: 'VENDOR0001', by: ['s'], mime: 'video/quicktime', quota: true },
+  VSHEET0001: { name: 'Shot list', parent: 'VENDOR0001', by: ['s'], mime: 'application/vnd.google-apps.spreadsheet' },
+  PRIVATE001: { name: 'Private', folder: true, by: [] },
+  ONEFILE001: { name: 'Teaser.mp4', size: 120, by: ['s'], mime: 'video/mp4' } };
+// a file / folder with a resource key answers only when the header carries it (like Google)
+const keyOk = (id, h) => { const f = drive[id]; return !f || !f.key || (h.get('X-Goog-Drive-Resource-Keys') || '') === id + '/' + f.key; };
 const J = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s, headers: Object.assign({ 'Content-Type': 'application/json' }, h) });
 const who = h => users[(h.get('Authorization') || '').slice(7)];
 const srcOf = h => ({ 'Bearer at': 'a', 'Bearer sa-at': 's' })[h.get('Authorization')];
@@ -43,19 +54,21 @@ async function fakeFetch(u, init = {}) {
   const src = srcOf(h);
   if (u.startsWith('https://www.googleapis.com/drive/v3/files?') && m === 'GET') {
     const q = new URL(u).searchParams.get('q'), p = q.match(/^'([^']+)' in parents/)[1];
-    const list = Object.entries(drive).filter(([, f]) => f.parent === p && f.by.includes(src)).map(([id, f]) => ({ id, name: f.name, mimeType: f.folder ? 'application/vnd.google-apps.folder' : f.mime, size: f.size != null ? String(f.size) : undefined }));
+    if (!keyOk(p, h)) return J({ error: { code: 404 } }, 404);
+    const list = Object.entries(drive).filter(([, f]) => f.parent === p && f.by.includes(src)).map(([id, f]) => ({ id, name: f.name, mimeType: f.folder ? 'application/vnd.google-apps.folder' : f.mime, resourceKey: f.key, size: f.size != null ? String(f.size) : undefined }));
     return J({ files: list });
   }
   const fm = u.match(/^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/([^/?]+)\?(.*)$/);
   if (fm) {
     const f = drive[fm[1]]; seen.push({ id: fm[1], src, range: h.get('Range') });
-    if (!f || !f.by.includes(src)) return J({ error: { code: 404 } }, 404);
+    if (!f || !f.by.includes(src) || !keyOk(fm[1], h)) return J({ error: { code: 404 } }, 404);
     if (/alt=media/.test(fm[2])) {
+      if (f.quota) return J({ error: { code: 403, errors: [{ reason: 'downloadQuotaExceeded' }] } }, 403);
       const body = 'x'.repeat(f.size), rg = h.get('Range');
       if (rg) { const from = +rg.match(/bytes=(\d+)-/)[1]; return new Response(body.slice(from), { status: 206, headers: { 'Content-Type': f.mime, 'Content-Length': String(f.size - from), 'Content-Range': 'bytes ' + from + '-' + (f.size - 1) + '/' + f.size } }); }
       return new Response(body, { status: 200, headers: { 'Content-Type': f.mime, 'Content-Length': String(f.size) } });
     }
-    return J({ id: fm[1], name: f.name, mimeType: f.folder ? 'application/vnd.google-apps.folder' : f.mime, size: f.size != null ? String(f.size) : undefined });
+    return J({ id: fm[1], name: f.name, mimeType: f.folder ? 'application/vnd.google-apps.folder' : f.mime, resourceKey: f.key, size: f.size != null ? String(f.size) : undefined });
   }
   throw new Error('unexpected fetch ' + m + ' ' + u);
 }
@@ -121,5 +134,34 @@ r = await call('/api/dl/probe', { tok: 'tok-owner', body: { delivery: A } });
 ok(r.data.ok && r.data.src === 'a', 'the app\'s own folder: the studio Gmail');
 r = await call('/api/dl/probe', { tok: 'tok-owner', body: { delivery: C } });
 ok(r.data.ok === false && r.data.why === 'notdrive', 'a YouTube link: not a Drive folder');
+
+// ---------- the Downloader (/api/dl/link): any shared link, admin / manager ----------
+ok(linkOf('https://drive.google.com/drive/folders/VENDOR0001?resourcekey=RK-vendor&usp=sharing').key === 'RK-vendor', 'a link\'s resource key is read');
+r = await call('/api/dl/link', { tok: 'tok-crew', body: { link: 'https://drive.google.com/drive/folders/VENDOR0001' } });
+ok(r.status === 403, 'Downloader: crew are refused');
+r = await call('/api/dl/link', { tok: 'tok-mgr', body: { link: 'https://wetransfer.com/x' } });
+ok(r.status === 400 && r.data.why === 'notdrive', 'not a Google Drive link: says so');
+r = await call('/api/dl/link', { tok: 'tok-mgr', body: { link: 'https://drive.google.com/drive/folders/PRIVATE001' } });
+ok(r.status === 403 && r.data.why === 'noaccess' && r.data.email === sa.client_email && /Anyone with the link/.test(r.data.error), 'a link not shared: names "Anyone with the link" and the app\'s email');
+r = await call('/api/dl/link', { tok: 'tok-mgr', body: { link: 'https://drive.google.com/drive/folders/VENDOR0001?usp=sharing' } });
+ok(r.status === 403, 'an old link without its resource key is not readable (as on Google)');
+r = await call('/api/dl/link', { tok: 'tok-mgr', body: { link: 'https://drive.google.com/drive/folders/VENDOR0001?resourcekey=RK-vendor&usp=sharing' } });
+ok(r.status === 200 && r.data.src === 's' && r.data.name === 'Sharma Haldi (vendor)', 'manager: a vendor\'s folder (Anyone with the link) opens through the service account');
+ok(r.data.folders.length === 1 && r.data.folders[0].key === 'RK-sub' && r.data.files.map(f => f.name).join() === 'IMG_9.JPG,BIG.MOV' && r.data.skipped[0].name === 'Shot list', 'subfolder (with its key), files and the Google Sheet left out');
+const vsub = r.data.folders[0], quotaUrl = r.data.files[1].url;
+r2 = await call('/api/dl/link', { tok: 'tok-mgr', body: { src: 's', folder: vsub.id, key: vsub.key, fsig: 'bad' } });
+ok(r2.status === 403, 'a subfolder with a wrong signature is refused');
+r2 = await call('/api/dl/link', { tok: 'tok-mgr', body: { src: 's', folder: vsub.id, key: vsub.key, fsig: vsub.sig } });
+ok(r2.status === 200 && r2.data.files[0].name === 'DJI_0001.MP4' && /&k=RK-file/.test(r2.data.files[0].url), 'the subfolder lists its file, with the file\'s own key');
+r = await call(r2.data.files[0].url, { get: true });
+ok(r.status === 200 && r.text.length === 800, 'that file downloads (its key goes to Google in the header)');
+r = await call(r2.data.files[0].url.replace('&k=RK-file', '&k=RK-other'), { get: true });
+ok(r.status === 403 && /expired/.test(r.data.error), 'a changed key breaks the signature');
+r = await call(quotaUrl, { get: true });
+ok(r.status === 403 && /too many times/.test(r.data.error) && r.data.hard === true, 'Google\'s download limit: said in plain words ("try again in 24 hours")');
+r = await call('/api/dl/link', { tok: 'tok-owner', body: { link: 'https://drive.google.com/file/d/ONEFILE001/view?usp=sharing' } });
+ok(r.status === 200 && r.data.single && r.data.files.length === 1 && r.data.files[0].name === 'Teaser.mp4', 'a link to one file: that file');
+r = await call(r.data.files[0].url, { get: true });
+ok(r.status === 200 && r.text.length === 120, 'and it downloads');
 
 console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

@@ -8,7 +8,7 @@
 (function () {
   const wide = () => window.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches;
   if (window.top !== window) return;                      // only the main page hosts tabs
-  const KEY = 'mutos-tabs', NAMES = { cards: 'Cards', desk: 'Work desk', gear: 'Gear desk', attendance: 'Attendance', mywork: 'My work', me: 'Team home', crew: 'Shoots (crew)', work: 'My attendance', uploads: '⬆ Uploads', sales: 'Sales desk' };
+  const KEY = 'mutos-tabs', NAMES = { cards: 'Cards', desk: 'Work desk', gear: 'Gear desk', attendance: 'Attendance', mywork: 'My work', me: 'Team home', crew: 'Shoots (crew)', work: 'My attendance', uploads: '⬆ Uploads', downloader: '⬇ Downloader', sales: 'Sales desk' };
   const HOST = new Set(['/board.html', '/', '/index.html']);
   let tabs = [], active = 'home', seq = 0, strip = null, frames = null;
 

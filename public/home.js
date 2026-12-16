@@ -57,7 +57,7 @@
         '<button type="button" class="mh-t mh-desk" data-open-desk="clients">' + ICON('heart') + 'Clients</button>' +
         '<button type="button" class="mh-t mh-desk" data-open-desk="people">' + ICON('idcard') + 'People</button>' +
         '<button type="button" class="mh-t mh-desk" data-open-desk="sales">' + ICON('rupee') + 'Sales</button>' +
-        '<button type="button" class="mh-t mh-desk" id="mutos-settings">' + ICON('settings') + 'Settings</button>' +
+        '<button type="button" class="mh-t mh-desk" id="mutos-settings">' + ICON('settings') + 'Options</button>' +
         '<button type="button" class="mh-t mh-desk mh-out" id="mutos-out" aria-label="Sign out" title="Sign out">' + ICON('logout') + '</button>' +
       '</nav>' +
       '<div class="mh-who mh-desk-l"><span id="mutos-who"></span> <span id="mutos-feed"></span></div>' +
@@ -100,7 +100,7 @@
   function openUpdates() { if (window.MUTOS_UPDATES && api()) window.MUTOS_UPDATES.open(); else toast('Team updates open once the board has loaded.'); }
   function toast(m) { const a = api(); if (a) a.toast(m); }
 
-  // "More" on phones; "Settings" tile everywhere
+  // "More" on phones; "Options" everywhere (called Settings until 17 Dec 2026, Ravi: "Rename 'settings' to 'options'")
   function openMore(phone) {
     closeMore();
     const owner = who.role === 'owner';
@@ -111,6 +111,7 @@
       ['#desk-people', 'idcard', 'People', 'Everyone at Muto\'s' + (owner ? ', attendance, salaries' : '')],
       ['#desk-sales', 'rupee', 'Sales desk', 'Quotations, bills, payments, banks, GST']]) : [];
     const rows = deskRows.concat(sup() ? [['#out', 'logout', 'Sign out', who.email]] : [
+      ['/downloader.html', 'download', 'Downloader', 'Download a Google Drive link a freelancer or vendor shared, straight to this computer'],
       owner && ['#logins', 'key', 'Team logins', 'Managers, gear desk, who can sign in'],
       owner && ['#backups', 'cloud', 'Backups', 'Nightly copies, download or back up now'],
       owner && ['#gdrive', 'cloud', 'Photos on Google Drive', 'Where card and client photos are kept'],
@@ -121,7 +122,7 @@
       ['#out', 'logout', 'Sign out', who.email]
     ]).filter(Boolean);
     const ov = document.createElement('div'); ov.className = 'sb-modal-overlay mh-sheet-bg'; ov.id = 'mh-more';
-    ov.innerHTML = '<div class="sb-modal mh-sheet" role="dialog" aria-modal="true" aria-label="Settings"><div class="mh-sheet-head"><b>Settings</b><button type="button" class="mh-x" aria-label="Close">✕</button></div>' +
+    ov.innerHTML = '<div class="sb-modal mh-sheet" role="dialog" aria-modal="true" aria-label="Options"><div class="mh-sheet-head"><b>Options</b><button type="button" class="mh-x" aria-label="Close">✕</button></div>' +
       rows.map(([href, ic, label, sub]) => (href.startsWith('/') ? '<a class="mh-row" href="' + href + '">' : '<button type="button" class="mh-row" data-act="' + href.slice(1) + '">') + '<span class="mh-ic">' + ICON(ic) + '</span><span><b>' + esc(label) + '</b><small>' + esc(sub) + '</small></span>' + (href.startsWith('/') ? '</a>' : '</button>')).join('') + '</div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', e => { if (e.target === ov) closeMore(); });
@@ -158,7 +159,7 @@
     { k: 'sales', ic: 'rupee', title: 'Sales desk', tools: [
       ['/sales.html', 'rupee', 'Sales desk', 'main'], ['/sales.html?tab=leads', 'crew', 'Leads'], ['/sales.html?tab=bills', 'list', 'Quotations & bills'], ['/sales.html?new=quotation', 'plus', 'New quotation'],
       ['/sales.html?tab=parties', 'crew', 'Parties'], ['/sales.html?tab=money', 'money', 'Money & banks'], ['/sales.html?tab=gst', 'sheet', 'GST invoices']] },
-    { k: 'settings', ic: 'settings', title: 'Settings' }
+    { k: 'settings', ic: 'settings', title: 'Options' }
   ];
   // what a supervisor gets from each desk (the rest he cannot change, see supervisor.js and 012_supervisor.sql)
   const SUP = { shoots: ['board', 'sb-new-wedding', 'sb-callsheet', 'sb-history'], work: ['/desk.html', '/desk.html?tab=today', '/desk.html?tab=month', '/desk.html?tab=drives', '/cards.html'], clients: ['clients', 'clientdata'] };
@@ -177,7 +178,7 @@
     if (d.k === 'clients') return ctx.cs ? [ctx.cs.toCheck ? ctx.cs.toCheck + ' to check' : '', ctx.cs.overdue ? ctx.cs.overdue + ' payment' + (ctx.cs.overdue > 1 ? 's' : '') + ' overdue' : ''].filter(Boolean).join(' · ') || 'Itineraries, packages, payments' : 'Itineraries, packages, payments';
     if (d.k === 'sales') return 'Quotations, bills, payments, banks';
     if (d.k === 'people') return (who.role === 'owner' || who.role === 'manager') ? 'People, attendance, salaries' : 'Everyone at Muto\'s';
-    return 'Logins, backups, export';
+    return 'Downloader, logins, backups, export';
   }
   function deskCount(d, ctx) { return d.k === 'work' ? (cardSum && !sup() ? cardSum.hold + cardSum.toOffice : 0) : d.k === 'shoots' ? ctx.short + ctx.inbox : d.k === 'gear' ? ctx.rent : d.k === 'clients' && ctx.cs ? ctx.cs.toCheck + ctx.cs.overdue : 0; }
   // going back to the desk a tool was opened from (20 Nov 2026, Ravi: "No page should take to home … It must always go back only")
