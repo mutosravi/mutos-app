@@ -173,14 +173,41 @@ export async function downloadApi(request, env, fetchFn = fetch) {
 // ---------- the Downloader: any shared Google Drive link (admin / manager) ----------
 async function linkList(env, fetchFn, me, body) {
   if (!['owner', 'manager'].includes(me.role)) return json({ error: 'Only the admin or a manager can use the Downloader.' }, 403);
+  const r = await linkOnce(env, fetchFn, body);
+  return r.error ? json(r, r.status || 400) : json(r);
+}
+// the whole tree behind a link, as one flat list (the NAS helper's job: worker/nas.js); files carry their folder path
+export async function walkLink(env, fetchFn, link, what = 'all') {
+  const top = await linkOnce(env, fetchFn, { link });
+  if (top.error) return top;
+  const clean = n => String(n || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '_').trim().slice(0, 200) || 'file';
+  const files = [], skipped = [...(top.skipped || [])];
+  const take = (j, path) => (j.files || []).forEach(f => files.push(Object.assign({ path }, f)));
+  take(top, []);
+  const queue = (top.folders || []).map(f => ({ f, path: [clean(f.name)] }));
+  while (queue.length) {
+    if (files.length > 200000) return { error: 'This folder has too many files for one download. Send its subfolders one by one.' };
+    const batch = queue.splice(0, 4);
+    const got = await Promise.all(batch.map(q => linkOnce(env, fetchFn, { src: top.src, folder: q.f.id, key: q.f.key || '', fsig: q.f.sig }).then(j => ({ q, j }))));
+    for (const { q, j } of got) {
+      if (j.error) return j;
+      take(j, q.path); (j.skipped || []).forEach(x => skipped.push(x)); (j.folders || []).forEach(f => queue.push({ f, path: q.path.concat(clean(f.name)) }));
+    }
+  }
+  const PHOTO = /\.(jpe?g|png|heic|heif|webp|tiff?|gif|bmp|dng|cr2|cr3|crw|nef|nrw|arw|srf|sr2|raf|orf|rw2|pef|srw|x3f|3fr|iiq|psd)$/i;
+  const VIDEO = /\.(mp4|mov|m4v|mxf|avi|mts|m2ts|mkv|wmv|mpg|mpeg|3gp|webm|braw|r3d|insv|lrv)$/i;
+  const kind = f => (/^image\//.test(f.mime) || PHOTO.test(f.name)) ? 'photos' : (/^video\//.test(f.mime) || VIDEO.test(f.name)) ? 'videos' : 'other';
+  return { name: top.name || 'Download', files: files.filter(f => what === 'all' || kind(f) === what), skipped };
+}
+async function linkOnce(env, fetchFn, body) {
   let src, folder, key = '', name = '';
   if (body.folder) {   // a subfolder this route gave out earlier (signed)
     src = body.src; key = String(body.key || '');
-    if (!['a', 's'].includes(src) || !okId(body.folder) || !okKey(key) || body.fsig !== await hmac(signKey(env), 'dl.link.' + src + '.' + body.folder + '.' + key)) return json({ error: 'Check the link again.' }, 403);
+    if (!['a', 's'].includes(src) || !okId(body.folder) || !okKey(key) || body.fsig !== await hmac(signKey(env), 'dl.link.' + src + '.' + body.folder + '.' + key)) return { error: 'Check the link again.', status: 403 };
     folder = body.folder;
   } else {
     const root = linkOf(body.link);
-    if (!root) return json({ error: 'This is not a Google Drive link. Paste a link that starts with https://drive.google.com/', why: 'notdrive' }, 400);
+    if (!root) return { error: 'This is not a Google Drive link. Paste a link that starts with https://drive.google.com/', why: 'notdrive', status: 400 };
     let at = null;
     for (const s of ['s', 'a']) {   // the service account first: it reads links shared with "Anyone with the link"
       let r; try { r = await as(env, fetchFn, s, API + '/' + root.id + '?supportsAllDrives=true&fields=id,name,mimeType,size,trashed,resourceKey,modifiedTime', { headers: rkey(root.id, root.key) }); } catch (e) { continue; }
@@ -188,11 +215,11 @@ async function linkList(env, fetchFn, me, body) {
       const f = await r.json().catch(() => ({}));
       if (f.id && !f.trashed) { at = Object.assign({ src: s }, f); break; }
     }
-    if (!at) return json({ error: 'The app cannot open this link. Ask the sender to set it to "Anyone with the link", or to share it with the app\'s email as Viewer.', why: 'noaccess', email: saEmail(env) }, 403);
+    if (!at) return { error: 'The app cannot open this link. Ask the sender to set it to "Anyone with the link", or to share it with the app\'s email as Viewer.', why: 'noaccess', email: saEmail(env), status: 403 };
     src = at.src; name = at.name || ''; key = at.resourceKey || root.key || '';
     if (at.mimeType !== FOLDER) {
-      if (isGoogleDoc(at.mimeType)) return json({ src, name, folders: [], files: [], skipped: [{ name, why: 'Google Docs file' }] });
-      return json({ src, name, folders: [], skipped: [], single: true, files: [{ name: name || 'file', size: Number(at.size) || 0, mime: at.mimeType || '', mtime: at.modifiedTime || null, url: await fileLink(env, root.id, src, 'link', name || 'file', key) }] });
+      if (isGoogleDoc(at.mimeType)) return { src, name, folders: [], files: [], skipped: [{ name, why: 'Google Docs file' }] };
+      return { src, name, folders: [], skipped: [], single: true, files: [{ name: name || 'file', size: Number(at.size) || 0, mime: at.mimeType || '', mtime: at.modifiedTime || null, url: await fileLink(env, root.id, src, 'link', name || 'file', key) }] };
     }
     folder = root.id;
   }
@@ -200,7 +227,7 @@ async function linkList(env, fetchFn, me, body) {
   for (let i = 0; i < 50; i++) {
     const q = "'" + folder + "' in parents and trashed = false";
     const r = await as(env, fetchFn, src, API + '?pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=name&fields=nextPageToken,files(id,name,mimeType,size,modifiedTime,resourceKey)&q=' + encodeURIComponent(q) + (page ? '&pageToken=' + encodeURIComponent(page) : ''), { headers: rkey(folder, key) });
-    if (!r.ok) return json({ error: 'Google Drive did not list the folder (' + r.status + ').' }, 502);
+    if (!r.ok) return { error: 'Google Drive did not list the folder (' + r.status + ').', status: 502 };
     const j = await r.json().catch(() => ({}));
     for (const f of j.files || []) {
       const fk = f.resourceKey || '';
@@ -210,5 +237,5 @@ async function linkList(env, fetchFn, me, body) {
     }
     if (!(page = j.nextPageToken)) break;
   }
-  return json({ src, name, folders, files, skipped });
+  return { src, name, folders, files, skipped };
 }

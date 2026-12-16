@@ -49,6 +49,15 @@
 .cur { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fails { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: #8a2e1e; max-height: 110px; overflow: auto; }
 .empty { text-align: center; color: var(--muted); font-size: 13.5px; padding: 20px 10px; }
+/* windows (Add to Drive register, Connect the office NAS): the same sheet as the other desks */
+.sheet-bg { position: fixed; inset: 0; background: rgba(42,30,34,.45); z-index: 40; display: flex; align-items: flex-end; justify-content: center; }
+.sheet { background: var(--surface); width: 100%; max-width: 620px; border-radius: 24px 24px 0 0; padding: 20px 18px max(18px, env(safe-area-inset-bottom)); max-height: 92vh; overflow: auto; }
+@media (min-width: 640px) { .sheet-bg { align-items: center; } .sheet { border-radius: 24px; } }
+.sheet h3 { margin: 0 0 10px; font-size: 19px; }
+.nasbox { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--sand, #eadfd8); }
+.yaml { width: 100%; min-height: 230px; font: 12px/1.45 ui-monospace, Menlo, monospace; border: 1px solid var(--sand, #eadfd8); border-radius: 10px; padding: 10px; background: #fbf8f6; color: var(--ink); white-space: pre; }
+.steps { margin: 8px 0 0; padding-left: 20px; font-size: 13.5px; line-height: 1.55; }
+.steps li { margin-bottom: 6px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .form-grid .wide { grid-column: 1 / -1; }
 @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
@@ -64,6 +73,7 @@
   <section class="hello" style="display:block"><h1>Downloader</h1><p class="sub" id="sub">Loading…</p></section>
   <section id="new"></section>
   <section id="jobs"></section>
+  <section id="nas"></section>
   <div class="toast" id="toast" hidden></div>
 </main>
 <script>
@@ -86,15 +96,21 @@
   $('sub').textContent = 'Download from a Google Drive link';
 
   // ── a new download ─────────────────────────────────────────────────────────────────────────────────────────────────
-  let found = null, what = 'all', scanning = false;
+  let found = null, what = 'all', scanning = false, nas = null;
+  const owner = me.role === 'owner';
+  const NASKEY = 'mutos-nas-path';
+  const lastPath = () => { try { return localStorage.getItem(NASKEY) || 'Vendor downloads'; } catch (e) { return 'Vendor downloads'; } };
+  const ago = t => { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 2 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+  const nasSeenNote = () => !nas || !nas.connected ? '' : !nas.seen ? '<div class="note">⚠ The office NAS has not checked in yet: finish its setup (Office NAS, below). Downloads sent now wait until it does.</div>'
+    : Date.now() - Date.parse(nas.seen) > 10 * 60000 ? '<div class="note">⚠ The office NAS last checked in ' + ago(nas.seen) + '. It may be off or offline; downloads wait until it is back.</div>' : '';
   function drawNew(msg) {
-    const box = $('new');
-    if (isPhone()) { box.innerHTML = '<div class="card"><div class="note">The Downloader saves into a folder on a computer. Open Muto\'s on your Mac or PC (Google Chrome or Microsoft Edge).</div></div>'; return; }
+    const box = $('new'), phone = isPhone(), local = !phone && E.canFolder();
     const prev = $('dlr-link') ? $('dlr-link').value : '';
     let h = '<div class="card"><h2>New download</h2><label class="lbl" for="dlr-link">Google Drive link</label><div class="linkrow">' +
       '<input class="in" id="dlr-link" type="url" inputmode="url" autocomplete="off" data-nosuggest placeholder="https://drive.google.com/drive/folders/…" value="' + esc(prev) + '">' +
       '<button type="button" class="pillbtn" id="dlr-check"' + (scanning ? ' disabled' : '') + '>' + (scanning ? 'Checking…' : 'Check link') + '</button></div>';
-    if (!E.canFolder()) h += '<div class="note bad">This browser cannot save into a folder. Open Muto\'s in <b>Google Chrome</b> or <b>Microsoft Edge</b> on this computer to use the Downloader.</div>';
+    if (phone) h += '<p class="m" style="margin-top:8px">On a phone, downloads go to the office NAS. Saving into a folder works on a computer.</p>';
+    else if (!E.canFolder()) h += '<div class="note bad">This browser cannot save into a folder on this computer: use <b>Google Chrome</b> or <b>Microsoft Edge</b> for that.' + (nas && nas.connected ? ' You can still send downloads to the office NAS.' : '') + '</div>';
     if (msg) h += msg;
     if (found) {
       const all = found.files, sum = l => l.reduce((a, f) => a + f.size, 0), P = all.filter(f => f.kind === 'photos'), V = all.filter(f => f.kind === 'videos');
@@ -104,14 +120,26 @@
         '<p class="m">' + num(all.length) + ' file' + (all.length === 1 ? '' : 's') + ' · ' + gb(sum(all)) + (found.folders ? ' · ' + num(found.folders) + ' folder' + (found.folders > 1 ? 's' : '') + ' inside' : '') + '</p>' +
         (segs.length > 1 ? '<div class="seg" id="dlr-what" role="group" aria-label="What to download">' + segs.join('') + '</div>' : '') +
         (found.skipped.length ? '<p class="m">' + found.skipped.length + ' Google Docs / Sheets file' + (found.skipped.length > 1 ? 's are' : ' is') + ' left out (not real files): ' + esc(found.skipped.slice(0, 3).map(s => s.name).join(', ')) + (found.skipped.length > 3 ? '…' : '') + '</p>' : '') +
-        (all.length ? '<div class="acts"><button type="button" class="pillbtn" id="dlr-go"' + (E.canFolder() ? '' : ' disabled') + '>Choose where to save and start</button></div>' +
-          '<p class="m" style="margin-top:6px">It asks which folder on this computer to save in, then makes the folder "' + esc(clean(found.name)) + '" there.</p>' : '<div class="note">This folder is empty.</div>') + '</div>';
+        (!all.length ? '<div class="note">This folder is empty.</div>' :
+          (local ? '<div class="acts"><button type="button" class="pillbtn" id="dlr-go">Choose where to save and start</button></div>' +
+            '<p class="m" style="margin-top:6px">It asks which folder on this computer to save in, then makes the folder "' + esc(clean(found.name)) + '" there.</p>' : '') +
+          (nas && nas.connected ? '<div class="nasbox"><label class="lbl" for="dlr-nas-path">Folder on the office NAS</label><div class="linkrow">' +
+              '<input class="in" id="dlr-nas-path" maxlength="300" data-nosuggest value="' + esc(lastPath()) + '" placeholder="e.g. Clients/Sharma/Vendor">' +
+              '<button type="button" class="pillbtn' + (local ? ' light' : '') + '" id="dlr-nas">🗄 Send to NAS</button></div>' +
+              '<p class="m" style="margin-top:6px">The office NAS downloads it by itself into <b id="dlr-nas-where"></b>: you can close the app, even switch off this ' + (phone ? 'phone' : 'computer') + '.</p>' + nasSeenNote() + '</div>'
+            : owner ? '<div class="nasbox"><p class="m">Want the office NAS to download it by itself? <button type="button" class="chip" id="dlr-nas-setup">Connect the office NAS</button></p></div>'
+            : '<div class="nasbox"><p class="m">To send downloads to the office NAS, ask Ravi to connect it.</p></div>')) + '</div>';
     }
     box.innerHTML = h + '</div>';
     $('dlr-check').addEventListener('click', check);
     $('dlr-link').addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
     box.querySelectorAll('#dlr-what [data-w]').forEach(b => b.addEventListener('click', () => { what = b.dataset.w; drawNew(); }));
     if ($('dlr-go')) $('dlr-go').addEventListener('click', go);
+    if ($('dlr-nas')) {
+      const where = () => { const pth = $('dlr-nas-path').value.split(/[\\/]+/).map(x => x.trim()).filter(Boolean); $('dlr-nas-where').textContent = (nas.folder || 'the NAS download folder') + ' › ' + pth.concat(clean(found.name) + (what !== 'all' ? ' (' + what + ')' : '')).join(' › '); };
+      where(); $('dlr-nas-path').addEventListener('input', where); $('dlr-nas').addEventListener('click', toNas);
+    }
+    if ($('dlr-nas-setup')) $('dlr-nas-setup').addEventListener('click', setupNas);
     const cp = $('dlr-copy'); if (cp) cp.addEventListener('click', () => { navigator.clipboard.writeText(cp.dataset.email).then(() => toast('Email copied.'), () => toast(cp.dataset.email)); });
   }
   async function check() {
@@ -128,6 +156,18 @@
       drawNew('<div class="note bad">' + esc(e.message) + how + '</div>');
     }
   }
+  async function toNas() {
+    if (!found) return;
+    const pth = $('dlr-nas-path').value.trim(), btn = $('dlr-nas');
+    if (/(^|[\\/])\.\.([\\/]|$)/.test(pth)) { toast('A folder name cannot be "..".', true); return; }
+    try { localStorage.setItem(NASKEY, pth); } catch (e) {}
+    btn.disabled = true;
+    try {
+      await E.nasSend({ link: found.link, name: found.name + (what === 'photos' ? ' (photos)' : what === 'videos' ? ' (videos)' : ''), what, path: pth });
+      toast('Sent to the office NAS. It starts within a minute' + (inStudio ? '; the ⬇ at the top right shows it.' : '.'));
+      found = null; $('dlr-link').value = ''; drawNew();
+    } catch (e) { btn.disabled = false; toast(e.message || String(e), true); }
+  }
   async function go() {
     if (!found) return;
     let dir;
@@ -139,13 +179,14 @@
   }
 
   // ── the downloads (from the engine) ──────────────────────────────────────────────────────────────────────────────────
-  const STATE = { wait: ['Starting', 'run'], run: ['Downloading', 'run'], paused: ['Paused', ''], stopped: ['Stopped', ''], done: ['Done', 'ok'], part: ['Some missing', 'no'], error: ['Stopped', 'no'] };
+  const STATE = { queue: ['Waiting for the NAS', 'run'], wait: ['Starting', 'run'], run: ['Downloading', 'run'], paused: ['Paused', ''], stopped: ['Stopped', ''], done: ['Done', 'ok'], part: ['Some missing', 'no'], error: ['Stopped', 'no'] };
   const statsOf = j => {
     const n = j.done + j.already;
     return j.state === 'run' ? num(n) + ' of ' + num(j.count) + ' files · ' + gb(j.bytes) + ' of ' + gb(j.total) + (j.speed > 1e4 ? ' · ' + gb(j.speed) + '/s' : '') + (j.bytes > 1e6 && j.left > 1 ? ' · about ' + E.dur(j.left) + ' left' : '')
       : j.state === 'done' ? '✓ ' + num(j.count) + ' files · ' + gb(j.total) + (j.already ? ' (' + num(j.already) + ' were there already)' : '')
       : j.state === 'part' ? num(n) + ' of ' + num(j.count) + ' files saved · ' + num(j.failed.length) + ' did not download'
-      : j.state === 'error' ? esc(j.err) : num(n) + ' of ' + num(j.count) + ' files · ' + gb(j.bytes) + ' of ' + gb(j.total);
+      : j.state === 'error' ? esc(j.err) : j.state === 'queue' ? 'The office NAS starts it within a minute' + (j.count ? ' · ' + num(j.count) + ' files' : '')
+      : num(n) + ' of ' + num(j.count) + ' files · ' + gb(j.bytes) + ' of ' + gb(j.total);
   };
   const pctOf = j => j.total ? Math.min(100, j.bytes / j.total * 100) : j.state === 'done' ? 100 : 0;
   function drawJobs(list) {
@@ -163,12 +204,12 @@
     box.innerHTML = '<div class="card"><h2>Downloads</h2>' + list.map(j => {
       const s = STATE[j.state] || ['', ''], p = pctOf(j), stats = statsOf(j);
       return '<div class="dj ' + (j.state === 'done' ? 'ok' : j.state === 'part' || j.state === 'error' ? 'bad' : j.state === 'paused' || j.state === 'stopped' ? 'paused' : '') + '" data-j="' + j.id + '">' +
-        '<h3>' + esc(j.name) + '<span class="st ' + s[1] + '">' + s[0] + '</span></h3><div class="bar"><i style="width:' + p.toFixed(1) + '%"></i></div>' +
+ '<h3>' + (j.nas ? '🗄 ' : '') + esc(j.name) + '<span class="st ' + s[1] + '">' + s[0] + '</span></h3><div class="bar"><i style="width:' + p.toFixed(1) + '%"></i></div>' +
         '<div class="m st-l">' + stats + '</div>' + (j.cur ? '<div class="m cur">' + esc(j.cur) + '</div>' : '') +
-        '<div class="m">Saving in: <b>' + esc(j.folder.replace('/', ' › ')) + '</b> on this computer' + (j.skipped ? ' · ' + j.skipped + ' Google Docs left out' : '') + '</div>' +
+        '<div class="m">Saving in: <b>' + esc(j.folder.split('/').join(' › ')) + '</b>' + (j.nas ? '' : ' on this computer') + (j.skipped ? ' · ' + j.skipped + ' Google Docs left out' : '') + '</div>' +
         (j.state === 'part' && j.failed.some(f => f.name) ? '<ul class="fails">' + j.failed.slice(0, 20).map(f => '<li>' + esc(f.name) + (f.why ? ': ' + esc(f.why) : '') + '</li>').join('') + '</ul>' : '') +
         (j.registered ? '<div class="note ok">✓ On the Drive register: ' + esc(j.registered.drive + (j.registered.path ? ' › ' + j.registered.path : '')) + '</div>' : '') +
-        '<div class="acts">' + (j.state === 'run' ? '<button type="button" class="chip" data-a="pause">Pause</button><button type="button" class="chip" data-a="stop">Stop</button>'
+        '<div class="acts">' + (j.state === 'run' || j.state === 'queue' ? '<button type="button" class="chip" data-a="pause">Pause</button><button type="button" class="chip" data-a="stop">Stop</button>'
           : j.state === 'wait' ? '' : (j.state === 'done' ? '' : '<button type="button" class="chip on" data-a="resume">' + (j.state === 'part' ? 'Try the missing again' : 'Resume') + '</button>') +
             ((j.state === 'done' || j.state === 'part') && !j.registered ? '<button type="button" class="chip' + (j.state === 'done' ? ' on' : '') + '" data-a="reg">Add to Drive register</button>' : '') +
             '<button type="button" class="chip" data-a="clear">Clear</button>') + '</div></div>';
@@ -194,17 +235,18 @@
     } catch (e) { toast('Could not read the drives: ' + (e.message || e), true); return; }
     const files = j.done + j.already;
     const guess = weddings.find(w => w.title && j.name.toLowerCase().includes(String(w.title).toLowerCase()));
+    const nasDrive = j.nas ? drives.find(d => /\bnas\b/i.test(d.name)) : null;
     const bg = W.sheet('<h3>Add to Drive register</h3><p class="sub" style="margin:-4px 0 10px">' + esc(j.name) + ' · ' + num(files) + ' files · ' + gb(j.total) + '</p><div class="form-grid">' +
-      '<label class="lbl">Drive it is on<select class="in" id="rg-d"><option value="">Pick the drive</option>' + drives.map(d => '<option value="' + d.id + '">' + esc(d.name) + '</option>').join('') + '</select></label>' +
+      '<label class="lbl">Drive it is on<select class="in" id="rg-d"><option value="">Pick the drive</option>' + drives.map(d => '<option value="' + d.id + '"' + (nasDrive && nasDrive.id === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select></label>' +
       '<label class="lbl">What<select class="in" id="rg-w"><option value="raw">Raw (as shot)</option><option value="backup">Backup copy</option><option value="project">Project</option><option value="render">Render</option><option value="final">Final</option><option value="other">Other</option></select></label>' +
-      '<label class="lbl wide">Folder on the drive<input class="in" id="it-p" maxlength="300" value="' + esc(clean(j.name)) + '" placeholder="e.g. Sharma/Haldi/Drone"></label>' +
+      '<label class="lbl wide">Folder on the drive<input class="in" id="it-p" maxlength="300" value="' + esc((j.nas && j.path ? j.path + '/' : '') + clean(j.name)) + '" placeholder="e.g. Sharma/Haldi/Drone"></label>' +
       '<label class="lbl wide">Client<input class="in" id="rg-c" list="rg-cl" maxlength="120" value="' + esc(guess ? guess.title : '') + '" placeholder="Client name (to find it later in Client data)"></label>' +
       '<label class="lbl wide">What it is<input class="in" id="rg-t" maxlength="200" value="' + esc(j.name) + '"></label>' +
       '<label class="lbl">Files<input class="in" id="rg-f" type="number" min="0" value="' + files + '"></label>' +
       '<label class="lbl">Size<input class="in" id="rg-s" maxlength="20" value="' + esc(gb(j.total)) + '"></label>' +
       '<label class="lbl wide">Shared by (freelancer / vendor)<input class="in" id="rg-by" maxlength="80" placeholder="e.g. Aman drone"></label></div>' +
       '<datalist id="rg-cl">' + weddings.map(w => '<option value="' + esc(w.title) + '">').join('') + '</datalist>' +
-      '<p class="m">Copy the folder from this computer onto that drive first (or download straight onto it), then add it here.</p>' +
+      (j.nas ? '' : '<p class="m">Copy the folder from this computer onto that drive first (or download straight onto it), then add it here.</p>') +
       '<div class="pillrow"><button type="button" class="pillbtn light" id="rg-x">Cancel</button><button type="button" class="pillbtn" id="rg-go">Add to the drive</button></div><p class="m" id="rg-err" style="color:#8a2e1e"></p>');
     const g = s => bg.querySelector(s), err = m => { g('#rg-err').textContent = m; };
     g('#rg-x').addEventListener('click', () => bg.remove());
@@ -223,12 +265,50 @@
       const { error } = await c.from('drive_items').insert(row);
       btn.disabled = false;
       if (error) return err('Could not add: ' + error.message);
-      E.setRegistered(id, { drive: d.name, path: row.path || '' });
+      try { await E.setRegistered(id, { drive: d.name, path: row.path || '' }); } catch (e) { toast('Added to the drive, but the download could not be marked: ' + (e.message || e), true); }
       bg.remove(); toast('Added to ' + d.name + (row.path ? ' › ' + row.path : '') + '.');
     });
   }
 
-  drawNew(); drawJobs();
+  // ── the office NAS: status and setup (admin) ────────────────────────────────────────────────────────────────────────
+  function drawNas() {
+    const box = $('nas');
+    if (!owner && !(nas && nas.connected)) { box.innerHTML = ''; return; }
+    const st = !nas ? 'Checking…' : !nas.connected ? 'Not connected yet.' : !nas.seen ? 'A key is made, but the NAS has not checked in yet.'
+      : 'Connected · last checked in ' + ago(nas.seen) + (nas.version ? ' · helper ' + esc(nas.version) : '') + (nas.space && nas.space.free ? ' · ' + gb(nas.space.free) + ' free' : '');
+    box.innerHTML = '<div class="card"><h2>🗄 Office NAS</h2><p class="m" id="nas-st">' + st + '</p>' + (owner ? '<div class="acts"><button type="button" class="chip" id="nas-setup">' + (nas && nas.connected ? 'Setup steps / new key' : 'Connect the office NAS') + '</button></div>' : '') + '</div>';
+    if ($('nas-setup')) $('nas-setup').addEventListener('click', setupNas);
+  }
+  async function loadNas() { try { nas = await E.nasStatus(); } catch (e) { nas = null; } drawNas(); if (found) drawNew(); }
+  function setupNas() {
+    if (!owner || document.querySelector('.sheet-bg')) return;
+    let key = '';
+    const bg = W.sheet('<h3>Connect the office NAS</h3><p class="m" style="margin:-4px 0 8px">Synology DS923+ · Container Manager. About 5 minutes, once. Your NAS then downloads by itself.</p>' +
+      '<ol class="steps"><li>In <b>File Station</b>, make the folder where downloads should go (for example <b>Muto\'s downloads</b> inside a shared folder). Right-click it → <b>Properties</b> and copy its <b>Location</b>.</li>' +
+      '<li>Paste that location here:<input class="in" id="ns-folder" style="margin-top:4px" value="/volume1/Data/Muto\'s downloads"></li>' +
+      '<li><button type="button" class="pillbtn" id="ns-key">' + (nas && nas.connected ? 'Make a new NAS key' : 'Make the NAS key') + '</button>' + (nas && nas.connected ? '<br><span class="m">A new key stops the old one: the NAS waits until you paste the new setup.</span>' : '') + '</li>' +
+      '<li>Open <b>Container Manager</b> → <b>Project</b> → <b>Create</b>. Name: <b>mutos-helper</b>. Path: make a folder <b>docker/mutos-helper</b>. Source: <b>Create docker-compose.yml</b>, and paste this:<textarea class="yaml" id="ns-yaml" readonly placeholder="Make the NAS key first (step 3)."></textarea><button type="button" class="chip" id="ns-copy" disabled>Copy</button></li>' +
+      '<li>Tap <b>Next</b> until <b>Done</b>. The NAS starts the helper; within a minute this page says <b>Connected</b>.</li></ol>' +
+      '<p class="m">The helper only calls out to the app: nothing on the NAS is opened to the internet. The key is shown only now: if it is lost, make a new one.</p>' +
+      '<div class="pillrow"><button type="button" class="pillbtn light" id="ns-x">Close</button></div>');
+    const g = q => bg.querySelector(q);
+    const yaml = () => !key ? '' : ['services:', '  mutos-helper:', '    image: node:20-alpine', '    container_name: mutos-helper', '    restart: unless-stopped', '    environment:',
+      '      NAS_KEY: "' + key + '"', '      MUTOS_URL: "' + location.origin + '"', '      NAS_FOLDER_NAME: "' + (g('#ns-folder').value.trim().split('/').filter(Boolean).pop() || 'NAS').replace(/"/g, '') + '"', '    volumes:',
+      '      - "' + g('#ns-folder').value.trim().replace(/"/g, '') + ':/downloads"', '    command: sh -c "wget -qO /tmp/helper.mjs ' + location.origin + '/nas/helper.mjs && exec node /tmp/helper.mjs"', ''].join('\n');
+    const fill = () => { g('#ns-yaml').value = yaml(); g('#ns-copy').disabled = !key; };
+    g('#ns-folder').addEventListener('input', fill);
+    g('#ns-key').addEventListener('click', async () => {
+      if (!/^\/volume\d+\//.test(g('#ns-folder').value.trim())) { toast('Paste the folder\'s Location from File Station first (it starts with /volume1/).', true); return; }
+      if (nas && nas.connected && !confirm('Make a new key? The NAS stops downloading until you paste the new setup in Container Manager.')) return;
+      try { key = await E.nasKey(); fill(); g('#ns-key').disabled = true; g('#ns-key').textContent = '✓ Key made'; toast('Key made: copy the setup into Container Manager.'); loadNas(); }
+      catch (e) { toast(e.message || String(e), true); }
+    });
+    g('#ns-copy').addEventListener('click', () => { navigator.clipboard.writeText(g('#ns-yaml').value).then(() => toast('Copied: paste it in Container Manager.'), () => { g('#ns-yaml').select(); toast('Press ⌘C to copy.'); }); });
+    g('#ns-x').addEventListener('click', () => bg.remove());
+  }
+
+  drawNew(); drawJobs(); drawNas(); loadNas();
+  setInterval(() => { if (document.visibilityState === 'visible') loadNas(); }, 60000);
   const reg = new URLSearchParams(location.search).get('reg');
   if (reg) { try { history.replaceState(history.state, '', location.pathname); } catch (e) {} if (E.get(reg)) register(reg); }
   window.addEventListener('message', e => { if (e.origin === location.origin && e.data && typeof e.data.mutosReg === 'string' && E.get(e.data.mutosReg)) register(e.data.mutosReg); });

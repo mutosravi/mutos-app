@@ -9,6 +9,7 @@ const path = require('path'), fs = require('fs'); const { chromium } = require('
   const tree = { VROOT: { name: 'Sharma Haldi (vendor)', folders: ['DRONE'], files: ['a1', 'a2', 'doc'] }, DRONE: { name: 'Drone', folders: [], files: ['v1', 'v2', 'q1'] } };
   const fileOf = { a1: ['IMG_1.JPG', 60000, 'image/jpeg'], a2: ['IMG_2.JPG', 40000, 'image/jpeg'], v1: ['DJI_1.MP4', 150000, 'video/mp4'], v2: ['DJI_2.MP4', 90000, 'video/mp4'], q1: ['BIG.MOV', 500, 'video/quicktime'] };
   const bytes = id => Buffer.alloc(fileOf[id][1], id.charCodeAt(0) + id.length);
+  let nasRows = [], nasConnected = false, nasKeyMade = 0; const rpcs = [];
   const hits = {}; let quota = true, delay = 350, slow = {}; const inserts = [];
   const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }), p = await ctx.newPage(), errs = [];
   p.on('pageerror', e => errs.push(String(e))); p.on('dialog', d => d.accept());
@@ -19,7 +20,9 @@ const path = require('path'), fs = require('fs'); const { chromium } = require('
           insert(row) { return fetch('/__insert', { method: 'POST', body: JSON.stringify({ table, row }) }).then(r => r.json()); },
           then(res, rej) { return fetch('/__select?t=' + table).then(r => r.json()).then(res, rej); } };
         return api; };
-      return { auth: { getSession: async () => ({ data: { session: { access_token: 'tok' } } }) }, from: q };
+      return { auth: { getSession: async () => ({ data: { session: { access_token: 'tok' } } }) }, from: q,
+        rpc: (name, args) => fetch('/__rpc', { method: 'POST', body: JSON.stringify({ name, args }) }).then(r => r.json()),
+        channel: () => { const ch = { on() { return ch; }, subscribe() { return ch; } }; return ch; } };
     })()) };`;
   await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ body: '' }));
   await ctx.route('https://app.test/**', async route => {
@@ -29,9 +32,19 @@ const path = require('path'), fs = require('fs'); const { chromium } = require('
     if (u.pathname === '/__select') {
       const t = u.searchParams.get('t');
       if (t === 'drives') return route.fulfill({ json: { data: [{ id: 'D5', name: 'M 5', status: 'ok' }, { id: 'D9', name: 'Old', status: 'retired' }], error: null } });
+      if (t === 'nas_jobs') return route.fulfill({ json: { data: nasRows.filter(r => !r.cleared), error: null } });
       if (t === 'docs') return route.fulfill({ json: { data: [{ id: 'e1', data: { name: 'Sharma Haldi', wedding: 'Sharma', date: '2026-12-10' } }], error: null } });
       return route.fulfill({ json: { data: [], error: null } });
     }
+    if (u.pathname === '/__rpc') {
+      const { name, args } = JSON.parse(rq.postData()); rpcs.push({ name, args });
+      if (name === 'nas_job_add') { const id = 'aaaaaaaa-0000-0000-0000-00000000000' + nasRows.length; nasRows.push({ id, link: args.p_link, name: args.p_name, what: args.p_what, path: args.p_path, state: 'queued', want: null, count: 0, total: 0, bytes: 0, done: 0, already: 0, failed: [], speed: 0, created_at: new Date().toISOString(), cleared: false, by_email: 'o@x.com' }); return route.fulfill({ json: { data: { ok: true, id }, error: null } }); }
+      if (name === 'nas_job_set') { const r = nasRows.find(x => x.id === args.p_id); if (args.p_action === 'pause') r.want = 'pause'; return route.fulfill({ json: { data: { ok: true }, error: null } }); }
+      if (name === 'nas_job_registered') { const r = nasRows.find(x => x.id === args.p_id); r.registered = args.p_reg; return route.fulfill({ json: { data: { ok: true }, error: null } }); }
+      return route.fulfill({ json: { data: null, error: { message: 'unknown rpc' } } });
+    }
+    if (u.pathname === '/api/nas/status') return route.fulfill({ json: nasConnected ? { connected: true, seen: new Date().toISOString(), version: '1.0', space: { free: 3.2e12, total: 8e12 }, folder: "Muto's downloads" } : { connected: !!nasKeyMade, seen: null } });
+    if (u.pathname === '/api/nas/key') { nasKeyMade++; return route.fulfill({ json: { key: 'mnas_testkey' + nasKeyMade + 'abcdefghijklmnopqrstuvwxyz0123456789' } }); }
     if (u.pathname === '/__insert') { inserts.push(JSON.parse(rq.postData())); return route.fulfill({ json: { error: null } }); }
     if (u.pathname === '/api/dl/link') {
       const body = JSON.parse(rq.postData() || '{}');
@@ -139,6 +152,50 @@ const path = require('path'), fs = require('fs'); const { chromium } = require('
   // Clear
   await p.click('#mutos-dlp .mdl-j:first-of-type [data-mdl="clear"]');
   ok(await p.evaluate(() => window.MUTOS_DL.jobs().length) === 1, 'Clear removes a finished download from the list');
+
+  // ---------- the office NAS (17 Dec 2026): connect it, Send to NAS, its download in the ⬇ panel ----------
+  if (!await p.$('#tab')) await p.evaluate(() => window.MUTOS_GO('/downloader.html'));
+  await tab().locator('#nas-setup').waitFor();
+  ok(/Not connected yet/.test(await tab().locator('#nas').textContent()), 'Office NAS: "Not connected yet" for the admin');
+  await tab().locator('#nas-setup').click(); await tab().locator('#ns-folder').waitFor();
+  await tab().locator('#ns-folder').fill('Data/downloads'); await tab().locator('#ns-key').click();
+  ok(/starts with \/volume1/.test(await tab().locator('#toast').textContent()) && !nasKeyMade, 'a folder that is not a NAS location: says to paste the Location from File Station (no key made)');
+  await tab().locator('#ns-folder').fill("/volume1/Data/Muto's downloads"); await tab().locator('#ns-key').click();
+  await p.waitForFunction(() => { const f = document.getElementById('tab'); const y = f && f.contentDocument.getElementById('ns-yaml'); return y && y.value.includes('NAS_KEY'); });
+  const yaml = await tab().locator('#ns-yaml').inputValue();
+  ok(/NAS_KEY: "mnas_testkey1/.test(yaml) && yaml.includes(`- "/volume1/Data/Muto's downloads:/downloads"`) && /image: node:20-alpine/.test(yaml) && /restart: unless-stopped/.test(yaml) && /wget -qO \/tmp\/helper\.mjs https:\/\/app\.test\/nas\/helper\.mjs && exec node/.test(yaml), 'the setup for Container Manager: the key, the NAS folder → /downloads, restarts by itself, fetches the latest helper');
+  if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, 'nas-setup.png') });
+  await tab().locator('#ns-x').click();
+  nasConnected = true;
+  await p.evaluate(() => document.getElementById('tab').contentWindow.location.reload()); await tab().locator('#dlr-link').waitFor();
+  await p.waitForFunction(() => /Connected/.test(document.getElementById('tab').contentDocument.getElementById('nas').textContent));
+  ok(/Connected · last checked in just now · helper 1\.0 · 3\.20 TB free/.test(await tab().locator('#nas').textContent()), 'Office NAS: connected, last check-in, helper version, free space: ' + await tab().locator('#nas').textContent());
+  await tab().locator('#dlr-link').fill('https://drive.google.com/drive/folders/VROOT0001'); await tab().locator('#dlr-check').click();
+  await tab().locator('#dlr-nas').waitFor();
+  await tab().locator('#dlr-nas-path').fill('Clients/Sharma');
+  ok((await tab().locator('#dlr-nas-where').textContent()) === "Muto's downloads › Clients › Sharma › Sharma Haldi (vendor)", 'it shows where on the NAS it will land: ' + await tab().locator('#dlr-nas-where').textContent());
+  if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, 'nas-send.png') });
+  await tab().locator('#dlr-nas').click();
+  await p.waitForFunction(() => window.MUTOS_DL.jobs().some(j => j.nas));
+  ok(rpcs.some(r => r.name === 'nas_job_add' && r.args.p_path === 'Clients/Sharma' && r.args.p_what === 'all' && /VROOT0001/.test(r.args.p_link)), 'Send to NAS: the download is queued for the NAS with its folder');
+  if (!await p.isVisible('#mutos-dlp')) await p.click('#mutos-dl');
+  await p.waitForFunction(() => /Waiting for the NAS/.test((document.getElementById('mutos-dlp') || {}).textContent || ''));
+  ok(/🗄 Sharma Haldi \(vendor\)/.test(await p.textContent('#mutos-dlp')) && /Office NAS › Clients › Sharma › Sharma Haldi \(vendor\)/.test(await p.textContent('#mutos-dlp')), 'the ⬇ panel shows it, waiting for the NAS, saving in Office NAS › Clients › Sharma');
+  // the NAS starts it (its reports change the row) → the panel follows
+  Object.assign(nasRows[0], { state: 'run', count: 5, total: 341000, bytes: 150000, done: 2, speed: 2500000, cur: 'Drone › DJI_1.MP4', beat_at: new Date().toISOString() });
+  await p.evaluate(() => window.MUTOS_DL.nasLoad());
+  await p.waitForFunction(() => /Downloading/.test(document.getElementById('mutos-dlp').textContent) && /2 of 5 files/.test(document.getElementById('mutos-dlp').textContent));
+  ok(/2 of 5 files · 150 KB of 341 KB · 3 MB\/s/.test(await p.textContent('#mutos-dlp')) && /DJI_1\.MP4/.test(await p.textContent('#mutos-dlp')), 'while the NAS downloads: files, bytes, speed and the file it is on: ' + (await p.textContent('#mutos-dlp')).slice(0, 300));
+  if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, 'nas-panel.png'), clip: { x: 0, y: 0, width: 1280, height: 560 } });
+  await p.click('#mutos-dlp .mdl-j[data-j^="nas:"] [data-mdl="pause"]');
+  await p.waitForFunction(() => /Pausing…/.test(document.getElementById('mutos-dlp').textContent));
+  ok(rpcs.some(r => r.name === 'nas_job_set' && r.args.p_action === 'pause'), 'Pause on a NAS download asks the NAS (it says "Pausing…" until the NAS answers)');
+  Object.assign(nasRows[0], { state: 'done', want: null, bytes: 341000, done: 5, speed: 0, cur: null });
+  await p.evaluate(() => window.MUTOS_DL.nasLoad());
+  await p.waitForFunction(() => document.querySelector('#mutos-dlp .mdl-j[data-j^="nas:"] [data-mdl="reg"]'));
+  await p.click('#mutos-dlp .mdl-j[data-j^="nas:"] [data-mdl="reg"]');
+  await tab().locator('#rg-d').waitFor();
+  ok(await tab().locator('#it-p').inputValue() === 'Clients/Sharma/Sharma Haldi (vendor)', 'Add to Drive register for a NAS download: the folder is the NAS path');
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await b.close();
   console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

@@ -74,7 +74,8 @@
   const listeners = new Set();
   const pub = j => ({ id: j.id, link: j.link, name: j.name, what: j.what, dirName: j.dirName, state: j.state, total: j.total, count: j.count, bytes: j.st.bytes, done: j.st.done, already: j.st.already,
     failed: j.st.failed.map(x => ({ name: x.f ? x.f.path.concat(x.f.name).join('/') : x.name, why: x.why })), speed: j.speed || 0, left: j.left || 0, cur: j.cur || '', err: j.err || '', at: j.at, end: j.end || null,
-    registered: j.registered || null, skipped: j.skippedN || 0, hasFiles: !!j.files, folder: j.dirName ? j.dirName + '/' + clean(j.name) : clean(j.name) });
+    registered: j.registered || null, skipped: j.skippedN || 0, hasFiles: !!j.files, nas: !!j.nas, path: j.path || '',
+    folder: j.nas ? 'Office NAS/' + (j.path ? j.path + '/' : '') + clean(j.name) : j.dirName ? j.dirName + '/' + clean(j.name) : clean(j.name) });
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(jobs.map(j => Object.assign(pub(j), { failed: j.st.failed.length, state: j.state === 'run' || j.state === 'wait' ? 'stopped' : j.state })).slice(-30))); } catch (e) {}
   }
@@ -85,7 +86,8 @@
   }
   function emit() {
     save(); busy();
-    listeners.forEach(fn => { try { fn(jobs.map(pub)); } catch (e) { listeners.delete(fn); } });   // a closed tab's listener is dropped
+    const all = allJobs().map(pub);
+    listeners.forEach(fn => { try { fn(all); } catch (e) { listeners.delete(fn); } });   // a closed tab's listener is dropped
     draw();
   }
   const running = () => jobs.filter(j => j.state === 'run' || j.state === 'wait').length;
@@ -166,10 +168,12 @@
     jobs.push(j); putDir(id, o.dir); emit(); run(j);
     return id;
   }
-  const find = id => jobs.find(j => j.id === id);
-  function pause(id) { const j = find(id); if (j && j.state === 'run') { j.pausing = true; j.ctl.abort(); } }
-  function stop(id) { const j = find(id); if (!j) return; if (j.state === 'run') { j.pausing = false; j.ctl.abort(); } else if (j.state === 'paused') { j.state = 'stopped'; emit(); } }
+  const find = id => jobs.find(j => j.id === id) || nasJobs.find(j => j.id === id);
+  const isNas = id => String(id || '').startsWith('nas:');
+  function pause(id) { if (isNas(id)) return nasAct(id, 'pause'); const j = find(id); if (j && j.state === 'run') { j.pausing = true; j.ctl.abort(); } }
+  function stop(id) { if (isNas(id)) return nasAct(id, 'stop'); const j = find(id); if (!j) return; if (j.state === 'run') { j.pausing = false; j.ctl.abort(); } else if (j.state === 'paused') { j.state = 'stopped'; emit(); } }
   async function resume(id) {
+    if (isNas(id)) return nasAct(id, 'resume');
     const j = find(id); if (!j || j.state === 'run' || j.state === 'wait') return;
     j.state = 'wait'; j.err = ''; emit();
     try {
@@ -182,8 +186,69 @@
     } catch (e) { j.state = 'error'; j.err = e.message || String(e); emit(); return; }
     run(j);
   }
-  function clear(id) { const j = find(id); if (!j || j.state === 'run' || j.state === 'wait') return; jobs = jobs.filter(x => x !== j); dropDir(id); emit(); }
-  function setRegistered(id, r) { const j = find(id); if (j) { j.registered = r; emit(); } }
+  function clear(id) { if (isNas(id)) return nasAct(id, 'clear'); const j = find(id); if (!j || j.state === 'run' || j.state === 'wait') return; jobs = jobs.filter(x => x !== j); dropDir(id); emit(); }
+  async function setRegistered(id, r) {
+    const j = find(id); if (!j) return;
+    if (j.nas) { const c = await client(), { data, error } = await c.rpc('nas_job_registered', { p_id: j.nasId, p_reg: r }); if (error || (data && data.error)) throw new Error(error ? error.message : data.error); }
+    j.registered = r; emit();
+  }
+
+  // ---------- downloads sent to the office NAS (067 nas_jobs; the NAS helper does the work, worker/nas.js) ----------
+  let nasJobs = [], nasInfo = null, nasTimer = null, nasOn = false, nasChan = null;
+  const allJobs = () => jobs.concat(nasJobs).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const nasState = s => s === 'queued' ? 'queue' : s;
+  function fromRow(r) {
+    const at = Date.parse(r.created_at) || Date.now(), sp = Number(r.speed) || 0, tot = Number(r.total) || 0, b = Number(r.bytes) || 0;
+    return { id: 'nas:' + r.id, nasId: r.id, nas: true, link: r.link, name: r.name, what: r.what, path: r.path || '', state: nasState(r.state), want: r.want, total: tot, count: Number(r.count) || 0,
+      st: { bytes: b, done: Number(r.done) || 0, already: Number(r.already) || 0, failed: (r.failed || []).map(f => ({ name: f.name, why: f.why })) },
+      speed: r.state === 'run' ? sp : 0, left: r.state === 'run' && sp > 0 ? (tot - b) / sp : 0, cur: r.state === 'run' ? r.cur || '' : '', err: r.err || '', at, end: Date.parse(r.finished_at) || null,
+      registered: r.registered || null, beat: Date.parse(r.beat_at) || null, by: r.by_email };
+  }
+  async function nasLoad() {
+    try {
+      const c = await client(), { data, error } = await c.from('nas_jobs').select('*').eq('cleared', false).order('created_at', { ascending: true });
+      if (error) { if (/does not exist|relation/i.test(error.message)) { nasJobs = []; nasOn = false; } return; }
+      nasJobs = (data || []).map(fromRow); emit();
+    } catch (e) {} finally { nasNext(); }
+  }
+  function nasNext() {
+    clearTimeout(nasTimer); if (!nasOn) return;
+    const busy = nasJobs.some(j => j.state === 'queue' || j.state === 'run');
+    nasTimer = setTimeout(nasLoad, busy ? 5000 : 60000);
+  }
+  async function nasStart() {
+    if (nasOn) return; let me = null;
+    try { me = await window.mutosApp.me(); } catch (e) { return; }
+    if (!me || !['owner', 'manager'].includes(me.role)) return;
+    nasOn = true; nasLoad();
+    try { const c = await client(); nasChan = c.channel('mutos-nas').on('postgres_changes', { event: '*', schema: 'public', table: 'nas_jobs' }, () => { clearTimeout(nasLoad.t); nasLoad.t = setTimeout(nasLoad, 400); }).subscribe(); } catch (e) {}
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') nasLoad(); });
+  }
+  async function nasAct(id, action) {
+    const j = find(id); if (!j) return;
+    try {
+      const c = await client(), { data, error } = await c.rpc('nas_job_set', { p_id: j.nasId, p_action: action });
+      if (error || (data && data.error)) throw new Error(error ? error.message : data.error);
+      if (action === 'pause' && j.state === 'run') j.want = 'pause'; if (action === 'stop' && j.state === 'run') j.want = 'stop';
+    } catch (e) { note(e.message || String(e), true); }
+    nasLoad();
+  }
+  async function nasSend(o) {
+    const c = await client(), { data, error } = await c.rpc('nas_job_add', { p_link: o.link, p_name: o.name, p_what: o.what || 'all', p_path: o.path || '' });
+    if (error) throw new Error(/function .*nas_job_add|does not exist/i.test(error.message) ? 'Run 067_nas_jobs.sql in Supabase first.' : error.message);
+    if (data && data.error) throw new Error(data.error);
+    nasOn = true; await nasLoad(); return 'nas:' + data.id;
+  }
+  async function nasStatus() {
+    const r = await fetch('/api/nas/status', { headers: await headers() }); const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'The server did not answer (' + r.status + ').');
+    nasInfo = j; return j;
+  }
+  async function nasKey() {
+    const r = await fetch('/api/nas/key', { method: 'POST', headers: await headers() }); const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'The server did not answer (' + r.status + ').');
+    return j.key;
+  }
 
   // ---------- the ⬇ button at the top right of the studio window (like Chrome's) and its small panel ----------
   const CSS = '#mutos-dl{position:relative;width:40px;height:40px;padding:0;justify-content:center;border-radius:20px}#mutos-dl[hidden]{display:none!important}' +
@@ -199,7 +264,7 @@
     '.mdl-a{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.mdl-a button{border:1px solid #eadfd8;background:#fff;border-radius:999px;padding:5px 11px;font:600 12px inherit;font-family:inherit;color:inherit;cursor:pointer}.mdl-a button.main{background:var(--ink,#2a1e22);color:#fff;border-color:transparent}' +
     '.mdl-st{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;margin-left:4px;background:#f4f0ec;color:#7a6a6e;vertical-align:1px}.mdl-st.run{background:#fbeef1;color:#7a3a4a}.mdl-st.ok{background:#e1efe4;color:#2f5d50}.mdl-st.no{background:#f6dcd6;color:#8a2e1e}' +
     '#mutos-dlt{position:fixed;right:16px;bottom:18px;z-index:1400;background:var(--ink,#2a1e22);color:#fff;border-radius:12px;padding:10px 14px;font:600 13px var(--font-body,system-ui);box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:340px}#mutos-dlt.bad{background:#8a2e1e}';
-  const STATE = { wait: ['Starting', 'run'], run: ['Downloading', 'run'], paused: ['Paused', ''], stopped: ['Stopped', ''], done: ['Done', 'ok'], part: ['Some missing', 'no'], error: ['Stopped', 'no'] };
+  const STATE = { queue: ['Waiting for the NAS', 'run'], wait: ['Starting', 'run'], run: ['Downloading', 'run'], paused: ['Paused', ''], stopped: ['Stopped', ''], done: ['Done', 'ok'], part: ['Some missing', 'no'], error: ['Stopped', 'no'] };
   let btn = null, panel = null;
   function css() { if (!document.getElementById('mutos-dl-css')) { const s = document.createElement('style'); s.id = 'mutos-dl-css'; s.textContent = CSS; document.head.appendChild(s); } }
   function note(m, bad) {
@@ -232,24 +297,25 @@
     const stats = j.state === 'run' ? num(n) + ' of ' + num(j.count) + ' files · ' + gb(j.st.bytes) + ' of ' + gb(j.total) + (j.speed > 1e4 ? ' · ' + gb(j.speed) + '/s' : '') + (j.st.bytes > 1e6 && j.left > 1 ? ' · ' + dur(j.left) + ' left' : '')
       : j.state === 'done' ? num(j.count) + ' files · ' + gb(j.total) + (j.st.already ? ' (' + num(j.st.already) + ' were there already)' : '')
       : j.state === 'part' ? num(n) + ' of ' + num(j.count) + ' files · ' + num(j.st.failed.length) + ' did not download'
-      : j.state === 'error' ? esc(j.err) : num(n) + ' of ' + num(j.count) + ' files · ' + gb(j.st.bytes) + ' of ' + gb(j.total);
-    return { s, stats };
+      : j.state === 'error' ? esc(j.err) : j.state === 'queue' ? 'The office NAS starts it within a minute' + (j.count ? ' · ' + num(j.count) + ' files' : '')
+      : num(n) + ' of ' + num(j.count) + ' files · ' + gb(j.st.bytes) + ' of ' + gb(j.total);
+    return { s, stats: j.want === 'pause' ? 'Pausing… · ' + stats : j.want === 'stop' ? 'Stopping… · ' + stats : stats };
   }
   function draw() {
     if (!btn) return;
-    const vis = jobs.length > 0, run = running(), act = jobs.filter(j => j.state === 'run' || j.state === 'wait');
+    const every = allJobs(), act = every.filter(j => j.state === 'run' || j.state === 'wait' || j.state === 'queue'), vis = every.length > 0, run = act.length;
     btn.hidden = !vis;
     const tot = act.reduce((a, j) => a + j.total, 0), got = act.reduce((a, j) => a + j.st.bytes, 0);
-    const bad = jobs.some(j => j.state === 'error' || j.state === 'part'), allOk = !run && jobs.length && jobs.every(j => j.state === 'done');
+    const bad = every.some(j => j.state === 'error' || j.state === 'part'), allOk = !run && every.length && every.every(j => j.state === 'done');
     btn.className = 'mh-t' + (run ? ' run' : bad ? ' bad' : allOk ? ' ok' : '');
     const p = run ? (tot ? got / tot : 0) : allOk ? 1 : 0;
     const fg = btn.querySelector('.fg'); if (fg) fg.setAttribute('stroke-dashoffset', String(94.25 * (1 - p)));
     let dot = btn.querySelector('.dot'); if (bad && !run) { if (!dot) { dot = document.createElement('i'); dot.className = 'dot'; btn.appendChild(dot); } } else if (dot) dot.remove();
     btn.title = run ? 'Downloading ' + run + ' · ' + Math.round(p * 100) + '%' : 'Downloads';
     if (!panel) return;
-    const list = jobs.slice().reverse();
+    const list = every.slice().reverse();
     // every second only the numbers change: they are updated in place, so a click on a button is never lost to a redraw
-    const shape = list.map(j => j.id + ':' + j.state + ':' + (j.registered ? 1 : 0) + ':' + (j.cur ? 1 : 0)).join('|');
+    const shape = list.map(j => j.id + ':' + j.state + ':' + (j.registered ? 1 : 0) + ':' + (j.cur ? 1 : 0) + ':' + (j.want || '')).join('|');
     if (panel.dataset.shape === shape) {
       list.forEach(j => {
         const el = panel.querySelector('[data-j="' + j.id + '"]'); if (!el) return;
@@ -262,11 +328,11 @@
     panel.innerHTML = '<h4>Downloads <a data-mdl="open">Open Downloader ›</a></h4>' + (list.length ? list.map(j => {
       const { s, stats } = line(j);
       return '<div class="mdl-j ' + (j.state === 'done' ? 'ok' : j.state === 'part' || j.state === 'error' ? 'bad' : j.state === 'paused' || j.state === 'stopped' ? 'paused' : '') + '" data-j="' + j.id + '">' +
-        '<b>' + esc(j.name) + '<span class="mdl-st ' + s[1] + '">' + s[0] + '</span></b><div class="mdl-bar"><i style="width:' + pct(j).toFixed(1) + '%"></i></div>' +
+        '<b>' + (j.nas ? '🗄 ' : '') + esc(j.name) + '<span class="mdl-st ' + s[1] + '">' + s[0] + '</span></b><div class="mdl-bar"><i style="width:' + pct(j).toFixed(1) + '%"></i></div>' +
         '<div class="s st-l">' + stats + '</div>' + (j.cur ? '<div class="s cur">' + esc(j.cur) + '</div>' : '') +
-        '<div class="s">Saving in: ' + esc((j.dirName ? j.dirName + ' › ' : '') + clean(j.name)) + '</div>' +
+        '<div class="s">Saving in: ' + esc(j.nas ? 'Office NAS › ' + (j.path ? j.path.split('/').join(' › ') + ' › ' : '') + clean(j.name) : (j.dirName ? j.dirName + ' › ' : '') + clean(j.name)) + '</div>' +
         (j.registered ? '<div class="s">✓ On the Drive register: ' + esc(j.registered.drive + (j.registered.path ? ' › ' + j.registered.path : '')) + '</div>' : '') +
-        '<div class="mdl-a">' + (j.state === 'run' ? '<button type="button" data-mdl="pause">Pause</button><button type="button" data-mdl="stop">Stop</button>'
+        '<div class="mdl-a">' + (j.state === 'run' || j.state === 'queue' ? (j.want ? '' : '<button type="button" data-mdl="pause">Pause</button><button type="button" data-mdl="stop">Stop</button>')
           : j.state === 'wait' ? '' : (j.state === 'done' ? '' : '<button type="button" class="main" data-mdl="resume">' + (j.state === 'part' ? 'Try the missing again' : 'Resume') + '</button>') +
             ((j.state === 'done' || j.state === 'part') && !j.registered ? '<button type="button"' + (j.state === 'done' ? ' class="main"' : '') + ' data-mdl="reg">Add to Drive register</button>' : '') + '<button type="button" data-mdl="clear">Clear</button>') + '</div></div>';
     }).join('') : '<p class="s" style="padding:6px 2px">No downloads.</p>');
@@ -282,13 +348,15 @@
   const go = url => { if (window.MUTOS_GO) window.MUTOS_GO(url); else location.assign(url); };
 
   load(); busy();
+  if (window === window.top) setTimeout(nasStart, 1500);
   if (window === window.top) {
     const tryMount = () => { mount(); if (!btn) setTimeout(tryMount, 500); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tryMount); else tryMount();
   }
   window.MUTOS_DL = {
     scan, pickFolder, start, pause, resume, stop, clear, setRegistered, canFolder, gb, num, clean, kindOf, dur,
-    jobs: () => jobs.map(pub), get: id => { const j = find(id); return j ? pub(j) : null; },
+    nasSend, nasStatus, nasKey, nasLoad: () => { nasOn = true; return nasLoad(); },
+    jobs: () => allJobs().map(pub), get: id => { const j = find(id); return j ? pub(j) : null; },
     on: fn => { listeners.add(fn); return () => listeners.delete(fn); },
     running
   };

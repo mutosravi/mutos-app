@@ -7,6 +7,7 @@ import { parseServiceAccount, exportSheetXlsx } from './google.js';
 import { photosApi, moveTick } from './photos.js';
 import { deliverApi, unshareExpired } from './deliver.js';
 import { downloadApi } from './download.js';
+import { nasApi } from './nas.js';
 import { runDailyLogs } from './logs.js';
 
 const pad = n => String(n).padStart(2, '0');
@@ -429,6 +430,9 @@ export default {
     }
     if (url.pathname.startsWith('/api/deliver/')) {   // editors hand over finished work (worker/deliver.js)
       try { return await deliverApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
+    }
+    if (url.pathname.startsWith('/api/nas/')) {   // the office NAS downloads by itself (worker/nas.js, public/nas/helper.mjs)
+      try { return await nasApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
     if (url.pathname.startsWith('/api/dl/')) {   // the client downloads a whole delivery folder (worker/download.js)
       try { return await downloadApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
