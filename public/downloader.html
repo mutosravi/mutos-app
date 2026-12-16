@@ -83,8 +83,7 @@
   if (!me || !me.role) { location.replace('/'); return; }
   if (!['owner', 'manager'].includes(me.role)) { $('sub').textContent = 'The Downloader is for the admin and managers.'; return; }
   c = await app.client();
-  $('sub').innerHTML = 'Paste a Google Drive link a freelancer or vendor shared with you. The files come straight into a folder on this computer, folders and subfolders as they are: <b>no 2 GB parts</b>.' +
-    (inStudio ? ' You can close this tab once it starts: the <b>⬇</b> at the top right shows how it is going.' : ' Keep this page open until it finishes.');
+  $('sub').textContent = 'Download from a Google Drive link';
 
   // ── a new download ─────────────────────────────────────────────────────────────────────────────────────────────────
   let found = null, what = 'all', scanning = false;
