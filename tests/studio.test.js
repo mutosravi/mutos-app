@@ -1613,6 +1613,21 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     await owner.click('#ho-go'); await owner.waitForFunction(() => /Uploaded and sent/.test(document.getElementById('toast').textContent), null, { timeout: 15000 });
     const tj = T.work_jobs.get(tid), td2 = T.client_deliveries.get(td);
     ok(tj.status === 'sent' && tj.hand_by === OWNER && deliverUploads.get(tj.hand_upload).ok && deliverShared.includes(tid) && td2.status === 'ready' && td2.link === 'https://drive.google.com/file/d/DF-shared-' + tid + '/view', 'uploaded in the admin\'s name, shared and sent: the family\'s "Wedding Trailer" is Ready with the file');
+    { // 16 Dec 2026 (Ravi): "▶ Watch" on every job with handed-over work, whatever its status, as it was while approving
+      await owner.reload(); await owner.waitForSelector('.jwatch[data-watch="' + tid + '"]', { timeout: 15000 });
+      const [pw] = await Promise.all([owner.waitForEvent('popup'), owner.click('.jwatch[data-watch="' + tid + '"]')]);
+      await pw.waitForURL(/drive\.google\.com\/file\/d\/DRIVE-/, { timeout: 5000 }).catch(() => {});
+      ok(/drive\.google\.com\/file\/d\/DRIVE-/.test(pw.url()) && pw.url().includes(tj.hand_upload), 'Work desk: a sent job has "▶ Watch" in its row; it opens the uploaded file on Google Drive (' + pw.url() + ')'); await pw.close();
+      await owner.click('.jrow[data-job="' + tid + '"]'); await owner.waitForSelector('#ewatch');
+      ok(/Watch the work/.test(await owner.textContent('#ewatch')), 'the job sheet has "▶ Watch the work" too'); await owner.click('#cx');
+      const lk = [...T.work_jobs.values()].find(x => x.link === 'https://drive.google.com/reel-v2' && !x.hand_upload);
+      if (lk) { await owner.waitForSelector('.jwatch[data-watch="' + lk.id + '"]');
+        const [pl] = await Promise.all([owner.waitForEvent('popup'), owner.click('.jwatch[data-watch="' + lk.id + '"]')]); await pl.waitForURL(/reel-v2/, { timeout: 5000 }).catch(() => {});
+        ok(/reel-v2/.test(pl.url()), 'a job handed over as a link: "▶ Watch" opens that link'); await pl.close(); }
+      const nj = crypto.randomUUID(); T.work_jobs.set(nj, { id: nj, wedding_key: wed.key, wedding_title: wed.title, kind: 'reel', title: 'Haldi Reel', assignee: hamza.id, status: 'editing', progress: 10, round: 1, event_ids: [] });
+      await owner.reload(); await owner.waitForSelector('.jrow[data-job="' + nj + '"]');
+      ok(!(await owner.$('.jwatch[data-watch="' + nj + '"]')), 'a job with nothing handed over has no Watch button'); T.work_jobs.delete(nj);
+    }
     const sj = crypto.randomUUID(); T.work_jobs.set(sj, { id: sj, wedding_key: wed.key, wedding_title: wed.title, kind: 'reel', title: 'Wedding Reel', assignee: hamza.id, status: 'sent', progress: 100, round: 1, event_ids: [] });
     await owner.reload(); await owner.waitForSelector('.jrow[data-job="' + sj + '"]'); await owner.click('.jrow[data-job="' + sj + '"]'); await owner.waitForSelector('#go');
     ok(!(await owner.$('#up')), 'a job already with the family has no upload button');

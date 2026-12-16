@@ -25,6 +25,10 @@
 .jrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; width: 100%; text-align: left; background: none; border: 0; border-top: 1px dashed var(--sand); padding: 10px 0; font: inherit; color: var(--ink); cursor: pointer; }
 .jrow .nm { font-weight: 600; font-size: 14px; }
 .jrow .meta { grid-column: 1 / -1; margin: 0; }
+.jline { display: flex; align-items: center; gap: 8px; border-top: 1px dashed var(--sand); }
+.jline .jrow { border-top: 0; flex: 1; min-width: 0; }
+.jwatch { flex: none; border: 1px solid var(--sand); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 7px 12px; font: 600 12.5px var(--font-body, inherit); cursor: pointer; white-space: nowrap; }
+.jwatch:hover { background: var(--sand); }
 .late { color: var(--no-ink); font-weight: 700; }
 .wbar { height: 6px; border-radius: 3px; background: var(--sand); overflow: hidden; width: 90px; }
 .wbar i { display: block; height: 100%; background: var(--rose); border-radius: 3px; }
@@ -144,14 +148,34 @@
       '<div class="chips" style="margin:6px 0">' + VIEWS.map(([k, l]) => '<button type="button" class="chip-b' + (f.view === k ? ' on' : '') + '" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
       (gs.length ? gs.map(g => '<div class="wed"><div class="wed-h"><b>' + esc(g.title) + '</b><span class="meta">' + esc(W.dayShort(g.date)) + ' · ' + g.jobs.length + ' job' + (g.jobs.length > 1 ? 's' : '') + '</span></div>' +
         g.jobs.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || String(a.due || '9').localeCompare(String(b.due || '9'))).map(j =>
-          '<button type="button" class="jrow" data-job="' + j.id + '"><span class="nm">' + esc(W.jobName(j)) + (j.round > 1 ? ' <span class="pill mute">Round ' + j.round + '</span>' : '') + '</span><span style="display:flex;gap:8px;align-items:center">' + W.bar(j) + W.pill(j.status) + '</span>' +
-          '<span class="meta">' + [esc(pname(j.assignee)), j.due ? (W.overdue(j) ? '<span class="late">due ' + esc(W.dayShort(j.due)) + '</span>' : 'due ' + esc(W.dayShort(j.due))) : 'no due date', esc(W.progressText(j)), j.drive ? 'on ' + esc(j.drive) : ''].filter(Boolean).join(' · ') + '</span></button>').join('') + '</div>').join('')
+          '<div class="jline"><button type="button" class="jrow" data-job="' + j.id + '"><span class="nm">' + esc(W.jobName(j)) + (j.round > 1 ? ' <span class="pill mute">Round ' + j.round + '</span>' : '') + '</span><span style="display:flex;gap:8px;align-items:center">' + W.bar(j) + W.pill(j.status) + '</span>' +
+          '<span class="meta">' + [esc(pname(j.assignee)), j.due ? (W.overdue(j) ? '<span class="late">due ' + esc(W.dayShort(j.due)) + '</span>' : 'due ' + esc(W.dayShort(j.due))) : 'no due date', esc(W.progressText(j)), j.drive ? 'on ' + esc(j.drive) : ''].filter(Boolean).join(' · ') + '</span></button>' + watchBtn(j) + '</div>').join('') + '</div>').join('')
         : '<div class="empty" style="margin-top:12px">' + (jobs.length ? 'No jobs here.' : 'No jobs yet. Tap <b>＋ Add jobs</b>, pick a wedding and tick what has to be delivered.') + '</div>');
     $('tab-jobs').querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { f.view = b.dataset.v; renderJobs(); }));
     $('fp').addEventListener('change', e => { f.person = e.target.value; renderJobs(); });
     $('fq').addEventListener('input', e => { f.q = e.target.value; clearTimeout(renderJobs.t); renderJobs.t = setTimeout(() => { renderJobs(); const q = $('fq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 350); });
     $('add').addEventListener('click', addJobs);
     $('tab-jobs').querySelectorAll('[data-job]').forEach(b => b.addEventListener('click', () => editJob(jobs.find(j => j.id === b.dataset.job))));
+    $('tab-jobs').querySelectorAll('[data-watch]').forEach(b => b.addEventListener('click', () => watch(jobs.find(j => j.id === b.dataset.watch))));
+  }
+
+  // ▶ Watch on every job with handed-over work, whatever its status (16 Dec 2026, Ravi: "there must be a button to watch the
+  // delivered data as it was while approving"): the same as Ready to check: an uploaded file opens on Google Drive (admin / manager),
+  // a handed-over link opens itself. The supervisor cannot open uploaded files (job_file is admin / manager), so he sees links only.
+  const linkOf = j => /^https?:\/\//i.test(String(j.link || '').trim()) ? String(j.link).trim() : '';
+  const canWatch = j => !!j && ((j.hand_upload && !sup) || !!linkOf(j));
+  function watchBtn(j) {
+    if (!canWatch(j)) return '';
+    return '<button type="button" class="jwatch" data-watch="' + j.id + '" title="' + (j.hand_upload && !sup ? 'Opens the uploaded file on Google Drive' : 'Opens the link handed over') + '">▶ Watch</button>';
+  }
+  async function watch(j) {
+    if (!canWatch(j)) { toast('Nothing handed over on this job yet.', true); return; }
+    const w = window.open('', '_blank');
+    try {
+      const u = j.hand_upload && !sup ? await window.MutosDeliver.open(c, j.hand_upload) : linkOf(j);
+      if (!u) throw new Error('No file or link to open.');
+      if (w) w.location = u; else location.assign(u);
+    } catch (e) { if (w) w.close(); toast('Could not open it: ' + (e.message || e), true); }
   }
 
   // every client on the board (17 Nov 2026, Ravi: "Just added a backdated client but cannot find it in jobs"): the list used to stop
@@ -234,6 +258,7 @@
       '<label>Rendered to drive<input class="in" id="err" list="drives" maxlength="80" value="' + esc(j.render_drive || '') + '"></label>' +
       '<label class="wide">Link (Drive / YouTube / WeTransfer)<input class="in" id="el" type="url" maxlength="500" value="' + esc(j.link || '') + '"></label>' +
       '<label class="wide">Note<input class="in" id="en" maxlength="500" value="' + esc(j.note || '') + '"></label></div>' +
+      (canWatch(j) ? '<div class="pillrow" style="margin-bottom:8px"><button type="button" class="pillbtn light" id="ewatch">▶ Watch the work' + (j.hand_at ? ' (handed over ' + esc(W.dayShort(String(j.hand_at).slice(0, 10))) + ')' : '') + '</button></div>' : '') +
       '<div class="pillrow" style="margin-bottom:8px"><button type="button" class="pillbtn light" id="chg">Client asked for changes</button><button type="button" class="pillbtn light" id="fin">Mark final ✓</button></div>' +
       (!sup && !['final', 'paused', 'sent'].includes(j.status) ? '<div class="pillrow" style="margin-bottom:8px"><button type="button" class="pillbtn light" id="up">⬆ Upload the work (editor not here)</button></div>' : '') +
       '<div class="pillrow"><button type="button" class="pillbtn light" id="cx">Close</button><button type="button" class="pillbtn" id="go">Save</button></div>' +
@@ -249,6 +274,7 @@
       bg.remove(); await load(); renderJobs(); return true;
     };
     g('#cx').addEventListener('click', () => bg.remove());
+    if (g('#ewatch')) g('#ewatch').addEventListener('click', () => watch(j));
     if (g('#up')) g('#up').addEventListener('click', () => { bg.remove(); window.MutosDeliver.sheet(c, j, { W, toast, staff: true, onDone: async () => { await load(); renderJobs(); } }); });
     g('#go').addEventListener('click', () => save().then(ok => ok && toast('Saved.')));
     g('#chg').addEventListener('click', () => save({ status: 'changes' }).then(ok => ok && toast('Changes asked: round ' + (j.status === 'changes' ? j.round : j.round + 1) + '. ' + pname(j.assignee) + ' sees it on My work.')));
