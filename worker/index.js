@@ -183,12 +183,12 @@ export async function notifyPayApi(request, env, fetchFn = fetch) {
   if (!/^[0-9a-f-]{36}$/i.test(String(body.claim))) return Response.json({ error: 'Unknown payment.' }, { status: 400 });
   const [x] = await store.get('client_pay_claims?select=id,wedding_key,amount,mode,upi_ref,status,by_email&id=eq.' + body.claim);
   if (!x || x.status !== 'pending') return Response.json({ sent: 0 });
-  if (x.by_email !== email) return Response.json({ error: 'Only the family who reported it can send this notice.' }, { status: 403 });
+  if (x.by_email !== email) return Response.json({ error: 'Only the client who reported it can send this notice.' }, { status: 403 });
   const [l] = await store.get('client_links?select=title&wedding_key=eq.' + encodeURIComponent(x.wedding_key));
   const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'manager']))).map(m => m.email);
   const keys = await phoneKeys(store, office, []);
   const amt = '₹' + Math.round(Number(x.amount)).toLocaleString('en-IN');
-  const msg = { title: 'Payment to check: ' + amt, body: ((l && l.title) || 'A family') + ' says they paid ' + amt + ' by ' + x.mode + (x.upi_ref ? ' (ref ' + x.upi_ref + ')' : '') + '. Check your account, then Approve or Not received.', tag: 'pay-' + x.id, url: '/board.html' };
+  const msg = { title: 'Payment to check: ' + amt, body: ((l && l.title) || 'A client') + ' says they paid ' + amt + ' by ' + x.mode + (x.upi_ref ? ' (ref ' + x.upi_ref + ')' : '') + '. Check your account, then Approve or Not received.', tag: 'pay-' + x.id, url: '/board.html' };
   const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
   return Response.json({ sent: subs.length ? await deliver(env, store, subs, msg, fetchFn) : 0 });
 }
@@ -229,12 +229,12 @@ export async function notifyItineraryApi(request, env, fetchFn = fetch) {
   const body = await request.json().catch(() => ({}));
   if (!/^[0-9a-f-]{36}$/i.test(String(body.token))) return Response.json({ error: 'Unknown page.' }, { status: 400 });
   const [l] = await store.get('client_links?select=title,emails,wedding_key&token=eq.' + body.token);
-  if (!l || !(l.emails || []).map(x => String(x).toLowerCase()).includes(email)) return Response.json({ error: 'Only the family can send this notice.' }, { status: 403 });
+  if (!l || !(l.emails || []).map(x => String(x).toLowerCase()).includes(email)) return Response.json({ error: 'Only the client can send this notice.' }, { status: 403 });
   const [it] = await store.get('client_itinerary?select=submitted_at&wedding_key=eq.' + encodeURIComponent(l.wedding_key));
   if (!it || !it.submitted_at || Date.now() - Date.parse(it.submitted_at) > 10 * 60e3) return Response.json({ sent: 0 });   // only right after a real Send
   const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'manager']))).map(m => m.email);
   const keys = await phoneKeys(store, office, []);
-  const msg = { title: 'Details from ' + (l.title || 'a family'), body: (l.title || 'A family') + ' sent their function details. Venues and report times are on the board.', tag: 'itin-' + l.wedding_key, url: '/board.html?clients=new' };
+  const msg = { title: 'Details from ' + (l.title || 'a client'), body: (l.title || 'A client') + ' sent their function details. Venues and report times are on the board.', tag: 'itin-' + l.wedding_key, url: '/board.html?clients=new' };
   const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
   return Response.json({ sent: subs.length ? await deliver(env, store, subs, msg, fetchFn) : 0 });
 }
@@ -249,11 +249,11 @@ export async function notifyRequestApi(request, env, fetchFn = fetch) {
   if (!/^[0-9a-f-]{36}$/i.test(String(body.request))) return Response.json({ error: 'Unknown request.' }, { status: 400 });
   const [x] = await store.get('client_requests?select=id,wedding_key,what,note,status,by_email&id=eq.' + body.request);
   if (!x || x.status !== 'new') return Response.json({ sent: 0 });
-  if (x.by_email !== email) return Response.json({ error: 'Only the family who asked can send this notice.' }, { status: 403 });
+  if (x.by_email !== email) return Response.json({ error: 'Only the client who asked can send this notice.' }, { status: 403 });
   const [l] = await store.get('client_links?select=title&wedding_key=eq.' + encodeURIComponent(x.wedding_key));
   const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'manager']))).map(m => m.email);
   const keys = await phoneKeys(store, office, []);
-  const msg = { title: 'Request: ' + x.what, body: ((l && l.title) || 'A family') + ' asks for: ' + x.what + (x.note ? ' · ' + String(x.note).slice(0, 120) : ''), url: '/board.html' };
+  const msg = { title: 'Request: ' + x.what, body: ((l && l.title) || 'A client') + ' asks for: ' + x.what + (x.note ? ' · ' + String(x.note).slice(0, 120) : ''), url: '/board.html' };
   const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
   return Response.json({ sent: subs.length ? await deliver(env, store, subs, msg, fetchFn) : 0 });
 }
@@ -430,7 +430,7 @@ export default {
     if (url.pathname.startsWith('/api/deliver/')) {   // editors hand over finished work (worker/deliver.js)
       try { return await deliverApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
-    if (url.pathname.startsWith('/api/dl/')) {   // the family downloads a whole delivery folder (worker/download.js)
+    if (url.pathname.startsWith('/api/dl/')) {   // the client downloads a whole delivery folder (worker/download.js)
       try { return await downloadApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
     if (url.pathname.startsWith('/api/photos/')) {   // photos on the studio's Google Drive (worker/photos.js)
@@ -446,7 +446,7 @@ export default {
       if (env.SUPABASE_SECRET_KEY && env.BACKUPS) ctx.waitUntil(moveTick(env).then(r => { if (!r.idle) console.log('photo move', JSON.stringify(r)); }).catch(e => console.log('photo move failed', e)));
       // the families' saves that never pressed Send or Done (closed the page): onto the board 3 minutes later (055)
       // (before the notices, so the crew hear about a new venue in the same run)
-      const forms = env.SUPABASE_SECRET_KEY ? db(env, fetch).rpc('client_apply_pending').then(r => { if (r && r.forms) console.log('family forms applied', JSON.stringify(r)); }).catch(e => console.log('family forms failed (run 055?)', e)) : Promise.resolve();
+      const forms = env.SUPABASE_SECRET_KEY ? db(env, fetch).rpc('client_apply_pending').then(r => { if (r && r.forms) console.log('client forms applied', JSON.stringify(r)); }).catch(e => console.log('client forms failed (run 055?)', e)) : Promise.resolve();
       ctx.waitUntil(forms);
       if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return;
       ctx.waitUntil(forms.then(() => flushShootNotices(env)).then(r => { if (r.people) console.log('shoot notices', JSON.stringify(r)); }).catch(e => console.log('shoot notices failed', e)));

@@ -76,12 +76,12 @@
   function sheet(c, j, opts) {
     const W = opts.W, toast = opts.toast, esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
     const bg = W.sheet('<h3>' + (opts.staff ? 'Upload the work · ' : 'Hand over · ') + esc(W.jobName(j)) + '</h3><p class="sub">' + esc(j.wedding_title) + (j.round > 1 ? ' · round ' + j.round : '') + '. ' +
-        (opts.staff ? 'For when the editor cannot upload it. It is handed over in your name.' : 'Muto\'s checks it before the family sees it.') + '</p>' +
+        (opts.staff ? 'For when the editor cannot upload it. It is handed over in your name.' : 'Muto\'s checks it before the client sees it.') + '</p>' +
       '<label style="display:block;margin-top:10px;font-weight:600">Upload the file<input class="in" type="file" id="ho-file" style="display:block;width:100%;margin-top:4px"></label>' +
       '<div id="ho-prog" hidden style="margin-top:8px"><div style="height:10px;border-radius:6px;background:var(--surface,#eee);overflow:hidden"><i id="ho-bar" style="display:block;height:100%;width:0;background:var(--rose,#9e4f62)"></i></div><div class="meta" id="ho-pct">Starting…</div></div>' +
       '<p class="meta" style="margin:12px 0 4px">or paste a link (Google Drive), best for full films</p><input class="in" id="ho-link" type="url" placeholder="https://drive.google.com/…" value="' + esc(/^https?:/.test(j.link || '') ? j.link : '') + '" style="width:100%">' +
       '<textarea class="in" id="ho-note" maxlength="300" rows="2" placeholder="' + (opts.staff ? 'Note (optional)' : 'Note for Muto\'s (optional)') + '" style="width:100%;margin-top:10px"></textarea>' +
-      (opts.staff ? '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="ho-send" checked style="width:20px;height:20px"> Send it to the family now (already checked)</label>' : '') +
+      (opts.staff ? '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="ho-send" checked style="width:20px;height:20px"> Send it to the client now (already checked)</label>' : '') +
       '<div class="pillrow" style="margin-top:14px"><button type="button" class="pillbtn light" id="ho-x">Close</button><button type="button" class="pillbtn" id="ho-go">' + (opts.staff ? 'Upload' : 'Hand over') + '</button></div>');
     const q = id => bg.querySelector('#' + id); let busy = false;
     q('ho-x').addEventListener('click', () => { if (busy && !confirm('The upload is still going. Stop it?')) return; busy = false; bg.remove(); });
@@ -98,15 +98,15 @@
           upload = await window.MutosDeliver.upload(c, j.id, f, (done, total) => { q('ho-bar').style.width = Math.floor(done / total * 100) + '%'; q('ho-pct').textContent = mb(done) + ' of ' + mb(total) + ' · keep this page open'; });
         }
         await handover(c, j.id, { upload, link: f ? null : link, note });
-        let msg = opts.staff ? 'Uploaded. It waits in Clients → Ready to check.' : 'Handed over. Muto\'s will check it and send it to the family.';
+        let msg = opts.staff ? 'Uploaded. It waits in Clients → Ready to check.' : 'Handed over. Muto\'s will check it and send it to the client.';
         if (opts.staff && send) {
           const { data: now } = await c.from('work_jobs').select('id, delivery, hand_upload').eq('id', j.id).single();
           if (now && now.delivery) {
             const shared = now.hand_upload ? await share(c, j.id) : null;
             const { data, error } = await c.rpc('job_review', { p_job: j.id, p_ok: true, p_note: null, p_link: shared });
-            if (error || (data && data.error)) throw new Error('Uploaded, but sending to the family failed: ' + ((data && data.error) || error.message));
-            msg = 'Uploaded and sent: ' + W.jobName(j) + ' is Ready on the family\'s page.';
-          } else msg = 'Uploaded. It is not linked to a line on the family\'s page yet: open Clients → Ready to check, pick the line and approve.';
+            if (error || (data && data.error)) throw new Error('Uploaded, but sending to the client failed: ' + ((data && data.error) || error.message));
+            msg = 'Uploaded and sent: ' + W.jobName(j) + ' is Ready on the client\'s page.';
+          } else msg = 'Uploaded. It is not linked to a line on the client\'s page yet: open Clients → Ready to check, pick the line and approve.';
         }
         busy = false; bg.remove(); if (opts.onDone) await opts.onDone(); toast(msg);
       } catch (e) { busy = false; q('ho-go').disabled = false; q('ho-go').textContent = opts.staff ? 'Upload' : 'Hand over'; toast(e.message || String(e), true); }

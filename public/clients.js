@@ -92,7 +92,7 @@
     if (!api) return;
     try {
       if (!links.length) await load();
-      const c = await app.client(), ws = new Map(weddings(true).map(w => [w.key, w]));   // past clients with a family login too
+      const c = await app.client(), ws = new Map(weddings(true).map(w => [w.key, w]));   // past clients with a client login too
       for (const l of links) {
         const w = ws.get(l.wedding_key); if (!w || !l.active) continue;
         const data = feedOf(w), sig = JSON.stringify(data);
@@ -171,12 +171,12 @@
     const comingRow = w => {
       const s = stateOf(w), sx = strays(w);
       return '<div class="sb-manage-row cl-row" data-q="' + esc((w.title + ' ' + w.events.map(e => e.name).join(' ')).toLowerCase()) + '" style="display:block;padding:10px 8px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:14px">' + esc(w.title) + '</b>' + occTag(w) + '<br><span class="sb-manage-sub">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '') + (w.phone ? ' · ' + w.phone : '')) + '</span>' +
-        (sx.length ? '<div class="cl-stray" style="margin-top:6px;background:#f2dfa7;color:#5c4410;border-radius:10px;padding:6px 8px;font-size:12.5px;line-height:1.4">Same phone, but not under this client (the family will not see them): <b>' + esc(sx.map(e => e.name + ' (' + dayName(e.date) + ')').join(', ')) + '</b>' +
+        (sx.length ? '<div class="cl-stray" style="margin-top:6px;background:#f2dfa7;color:#5c4410;border-radius:10px;padding:6px 8px;font-size:12.5px;line-height:1.4">Same phone, but not under this client (the client will not see them): <b>' + esc(sx.map(e => e.name + ' (' + dayName(e.date) + ')').join(', ')) + '</b>' +
           (w.key.startsWith('w:') && !sup() ? ' <button type="button" class="sb-btn-sm" data-join="' + esc(w.key) + '" style="margin-left:4px">Join them</button>' : '') + '</div>' : '') + '</div>' +
         '<span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span class="pill ' + s.cls + '" style="font-size:11px;white-space:nowrap">' + esc(s.label) + '</span>' + moneyPill(w.key) + '</span></div><div class="sb-btn-row" style="margin-top:8px">' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-full="' + esc(w.key) + '">All details</button>') + '<button type="button" class="sb-btn-sm secondary" data-data="' + esc(w.key) + '">Data</button>' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-ren="' + esc(w.key) + '">Rename</button><button type="button" class="sb-btn-sm secondary" data-hist="' + esc(w.key) + '">History</button>') + '<button type="button" class="sb-btn-sm secondary" data-book="' + esc(w.key) + '">' + (bookings.some(b => b.wedding_key === w.key) ? 'Package & payments' : 'Add package') + '</button><button type="button" class="sb-btn-sm secondary" data-after="' + esc(w.key) + '">After shoot' + (claims.some(x => x.wedding_key === w.key && x.status === 'pending') ? ' · ₹ to check' : '') + '</button>' +
         (s.l ? (s.l.emails && s.l.emails.length ? '<a class="sb-btn-sm wa" data-wa="' + esc(w.key) + '" href="#">WhatsApp</a>' : '') + '<button type="button" class="sb-btn-sm secondary" data-mails="' + esc(w.key) + '">Gmails (' + ((s.l.emails || []).length) + ')</button><a class="sb-btn-sm secondary" href="' + esc(previewOf(s.l)) + '" target="_blank" rel="noopener">Open &amp; edit</a>' + (s.it && s.it.updated_at ? '<button type="button" class="sb-btn-sm" data-see="' + esc(w.key) + '">See answers</button>' : '')
           : '<button type="button" class="sb-btn-sm" data-make="' + esc(w.key) + '">Add client Gmail</button>') + '</div>' +
-        (s.l && !(s.l.emails || []).length ? '<div class="sb-manage-sub" style="color:#7a2d1e;margin-top:4px">No Gmail yet: the family cannot sign in. Tap Gmails.</div>' : s.l ? '<div class="sb-manage-sub" style="margin-top:4px">Signs in with: ' + esc(s.l.emails.join(', ')) + '</div>' : '') + '</div>';
+        (s.l && !(s.l.emails || []).length ? '<div class="sb-manage-sub" style="color:#7a2d1e;margin-top:4px">No Gmail yet: the client cannot sign in. Tap Gmails.</div>' : s.l ? '<div class="sb-manage-sub" style="margin-top:4px">Signs in with: ' + esc(s.l.emails.join(', ')) + '</div>' : '') + '</div>';
     };
     const freshWs = !past && freshTop ? ws.filter(w => stateOf(w).fresh).sort((a, b) => String(stateOf(b).it.submitted_at).localeCompare(String(stateOf(a).it.submitted_at))) : [];
     const restWs = freshWs.length ? ws.filter(w => !freshWs.includes(w)) : ws;
@@ -186,11 +186,11 @@
       : ws.map(comingRow).join('');
     const html = tabs + (freshTop && !past ? '<style>.cl-sec{display:flex;align-items:center;gap:8px;margin:10px 8px 2px;font:700 11.5px/1 inherit;letter-spacing:.07em;text-transform:uppercase;color:var(--muted,#6f5f63)}.cl-secn{background:var(--ink,#2a1e22);color:#fff;border-radius:999px;padding:3px 8px;font-size:11px;letter-spacing:0}.cl-new{box-shadow:inset 3px 0 0 #c9973f;background:#fdf8ec}</style>' : '') +
       '<div class="sb-modal-list" id="cl-list">' + (past ? (ws.length ? ws.map(pastRow).join('') : '<p class="sb-modal-empty">No past clients on the board.</p>') : comingHtml) + '</div>';
-    const modal = api.makeModal(api.modalHead('Clients', 'Add the family\'s Gmail(s) to a client (wedding, birthday, anniversary, event…). They sign in at ' + location.host + '/client with that Gmail and fill time, venue, address and contact for every function. Nobody else can open it.') + html + '<div class="sb-modal-foot"><button type="button" class="secondary" id="cl-find">Find client data</button><button type="button" class="secondary" id="cl-joinsel">Join shoots into one client</button><button type="button" class="secondary" id="cl-packages">Packages</button><button type="button" id="cl-done">Done</button></div>', true);
+    const modal = api.makeModal(api.modalHead('Clients', 'Add the client\'s Gmail(s) to a client (wedding, birthday, anniversary, event…). They sign in at ' + location.host + '/client with that Gmail and fill time, venue, address and contact for every function. Nobody else can open it.') + html + '<div class="sb-modal-foot"><button type="button" class="secondary" id="cl-find">Find client data</button><button type="button" class="secondary" id="cl-joinsel">Join shoots into one client</button><button type="button" class="secondary" id="cl-packages">Packages</button><button type="button" id="cl-done">Done</button></div>', true);
     modal.querySelector('#cl-done').addEventListener('click', () => { freshTop = false; api.closeModal(); });
     modal.querySelectorAll('[data-join]').forEach(b => b.addEventListener('click', () => {
       const w = ws.find(x => x.key === b.dataset.join), name = w.events[0].wedding, sx = strays(w); if (!w || !name || !sx.length) return;
-      if (!confirm('Put ' + sx.map(e => e.name).join(', ') + ' into the wedding "' + name + '"? The family will then see ' + (sx.length > 1 ? 'them' : 'it') + ' on their page too.')) return;
+      if (!confirm('Put ' + sx.map(e => e.name).join(', ') + ' into the wedding "' + name + '"? The client will then see ' + (sx.length > 1 ? 'them' : 'it') + ' on their page too.')) return;
       sx.forEach(e => { e.wedding = name; }); api.save(); if (window.MUTOS_APP && window.MUTOS_APP.changed) window.MUTOS_APP.changed(); api.renderBoard();
       api.toast(sx.length + ' function' + (sx.length > 1 ? 's' : '') + ' joined to ' + name + '.'); open();
     }));
@@ -232,14 +232,14 @@
   function wireClaims(modal, after) {
     modal.querySelectorAll('[data-cph]').forEach(b => b.addEventListener('click', () => { if (window.MutosPhotos) app.client().then(c => window.MutosPhotos.view(c, [{ pid: b.dataset.cph, title: 'Payment screenshot', sub: '' }], 0)); else api.toast('Photos are not set up here.'); }));
     const decide = async (id, ok) => {
-      const why = ok ? '' : prompt('Why is it not received? The family sees this.', 'Not received in our account yet'); if (!ok && !why) return;
+      const why = ok ? '' : prompt('Why is it not received? The client sees this.', 'Not received in our account yet'); if (!ok && !why) return;
       const amtEl = modal.querySelector('[data-camt="' + id + '"]'), amt = amtEl ? Number(amtEl.value) : null;
       const accEl = modal.querySelector('[data-cacc="' + id + '"]'), acc = ok && accEl ? accEl.value || null : null;
       if (accEl && ok) { try { localStorage.setItem(ACC_KEY, accEl.value); } catch (e) {} }
       const args = { p_claim: id, p_approve: ok, p_why: why || null, p_amount: ok && amt > 0 ? amt : null }; if (acc) args.p_account = acc;
       const c = await app.client(), { data, error } = await c.rpc('client_pay_decide', args);
       if (error || !data || data.error) { api.toast(error ? (acc && /client_pay_decide/.test(error.message) ? 'Run supabase/042_bill_deliveries.sql first (or pick "Package only").' : error.message) : data.error); return; }
-      api.toast(ok ? 'Approved: added to Package & payments' + (data.txn ? ' and the Sales desk (' + data.txn + ')' : '') + '.' + (data.open ? ' Deliveries are open for the family.' : '') : 'Marked not received. The family sees why.');
+      api.toast(ok ? 'Approved: added to Package & payments' + (data.txn ? ' and the Sales desk (' + data.txn + ')' : '') + '.' + (data.open ? ' Deliveries are open for the client.' : '') : 'Marked not received. The client sees why.');
       await load(); after();
     };
     modal.querySelectorAll('[data-cok]').forEach(b => b.addEventListener('click', () => decide(b.dataset.cok, true)));
@@ -252,14 +252,14 @@
     '<b>' + esc(r.what) + '</b> <span class="pill ' + (r.status === 'done' ? 'ok' : r.status === 'declined' ? 'no' : 'wait') + '" style="font-size:11px">' + esc(RQW[r.status] || r.status) + '</span>' +
     (r.note ? '<br><span class="sb-manage-sub">' + esc(r.note) + '</span>' : '') + (r.reply ? '<br><span class="sb-manage-sub">You answered: ' + esc(r.reply) + '</span>' : '') +
     '<br><span class="sb-manage-sub">' + esc(r.by_email) + ' · ' + esc(new Date(r.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '</span>' +
-    (r.status === 'new' || r.status === 'seen' ? '<div class="sb-btn-row" style="margin-top:6px;align-items:center"><input class="sb-field rq-reply" placeholder="Answer for the family (optional)" maxlength="300" style="flex:1 1 180px" data-nosuggest>' +
+    (r.status === 'new' || r.status === 'seen' ? '<div class="sb-btn-row" style="margin-top:6px;align-items:center"><input class="sb-field rq-reply" placeholder="Answer for the client (optional)" maxlength="300" style="flex:1 1 180px" data-nosuggest>' +
       '<button type="button" class="sb-btn-sm" data-rqs="done">Done ✓</button>' + (r.status === 'new' ? '<button type="button" class="sb-btn-sm secondary" data-rqs="seen">Seen</button>' : '') + '<button type="button" class="sb-btn-sm secondary" data-rqs="declined">Not possible</button></div>' : '') + '</div>';
   function wireReqs(modal, after) {
     modal.querySelectorAll('.rq-row [data-rqs]').forEach(b => b.addEventListener('click', async () => {
       const row = b.closest('.rq-row'), reply = row.querySelector('.rq-reply').value.trim();
       const c = await app.client(), { data, error } = await c.rpc('client_request_set', { p_id: row.dataset.rq, p_status: b.dataset.rqs, p_reply: reply || null });
       if (error || !data || data.error) { api.toast(error ? error.message : data.error); return; }
-      api.toast(b.dataset.rqs === 'done' ? 'Marked done. The family sees it.' : b.dataset.rqs === 'seen' ? 'Marked seen.' : 'Marked not possible. The family sees your answer.');
+      api.toast(b.dataset.rqs === 'done' ? 'Marked done. The client sees it.' : b.dataset.rqs === 'seen' ? 'Marked seen.' : 'Marked not possible. The client sees your answer.');
       await load(); after(); document.dispatchEvent(new Event('mutos:updates'));
     }));
   }
@@ -267,7 +267,7 @@
     if (!api || sup()) return;
     try { await load(); } catch (e) { api.toast('Could not load: ' + (e.message || e)); return; }
     const open = reqs.filter(r => r.status === 'new' || r.status === 'seen');
-    const modal = api.makeModal(api.modalHead('Service requests', 'Families asked for these on their page (extra album, more photos, another shoot…). Answer, and the family sees it on their page.') +
+    const modal = api.makeModal(api.modalHead('Service requests', 'Clients asked for these on their page (extra album, more photos, another shoot…). Answer, and the client sees it on their page.') +
       '<div class="sb-modal-list" id="rq-list">' + (open.length ? open.map(r => reqRow(r, true)).join('') : '<p class="sb-modal-empty">Nothing waiting. 🎉</p>') + '</div>' +
       '<div class="sb-modal-foot"><button type="button" id="rq-done">Done</button></div>', true);
     modal.querySelector('#rq-done').addEventListener('click', api.closeModal);
@@ -276,13 +276,13 @@
   function expTxt(exp, link) {
     if (!exp) return 'No end date: the link works until you remove it.';
     const t = todayIST(), left = Math.round((new Date(exp + 'T12:00:00Z') - new Date(t + 'T12:00:00Z')) / 864e5);
-    if (left < 0) return '<b style="color:#a33">Expired on ' + esc(dShort(exp)) + '.</b> The family no longer sees it.' + (link ? ' Delete the files on Drive, then clear the link (or give more days).' : '');
-    return 'The family can download till ' + esc(dShort(exp)) + (left === 0 ? ' (today is the last day)' : ' (' + left + ' day' + (left === 1 ? '' : 's') + ' left)') + '.';
+    if (left < 0) return '<b style="color:#a33">Expired on ' + esc(dShort(exp)) + '.</b> The client no longer sees it.' + (link ? ' Delete the files on Drive, then clear the link (or give more days).' : '');
+    return 'The client can download till ' + esc(dShort(exp)) + (left === 0 ? ' (today is the last day)' : ' (' + left + ' day' + (left === 1 ? '' : 's') + ' left)') + '.';
   }
   // default services offered (unticked) on every client's After shoot (24 Nov 2026, Ravi); tick the ones this client gets
   const RAW_NOTE = 'These are the original photos straight from our cameras, unedited and unsorted. They may include blinks, blurred or repeated shots, test frames and moments caught mid-movement. Your edited photos are selected and colour-corrected separately. Please keep this folder as a complete backup of your day.';
   // Kwikpic galleries (5 Dec 2026, Ravi): two links per client, ticked like any other service; the note tells the family what each one is
-  const KWIK_FULL = 'Full access: the complete photo gallery on Kwikpic. For the family only; please do not forward this link. Open it, take a selfie, and Kwikpic also shows every photo you are in. Download any photo in full quality.';
+  const KWIK_FULL = 'Full access: the complete photo gallery on Kwikpic. For the client only; please do not forward this link. Open it, take a selfie, and Kwikpic also shows every photo you are in. Download any photo in full quality.';
   const KWIK_PART = 'Partial access: share this link with your guests. Each guest takes a selfie and sees only the photos they appear in, not the full gallery. They can download their own photos.';
   const DEFAULT_SVCS = [['Raw JPGs', RAW_NOTE], ['Edited Photos'], ['Wedding Trailer'], ['Reels'], ['Full Video (Engagement)'], ['Full Video (Haldi)'], ['Full Video (Mehndi)'],
     ['Full Video (Wedding)'], ['Full Video (Reception)'], ['Photo Frames (16x24)'], ['Kwikpic Face Recognition (Full access)', KWIK_FULL], ['Kwikpic Face Recognition (Partial access)', KWIK_PART]];
@@ -296,7 +296,7 @@
     const guests = /partial/i.test(title);
     return (guests ? 'Photos for your guests' : 'Your full photo gallery') + (wTitle ? ' · ' + wTitle : '') + ' (Kwikpic)\nLink: ' + link + (code ? '\nCode: ' + code : '') +
       (guests ? '\nOpen the link' + (code ? ', enter the code' : '') + ' and take a selfie: each guest sees only the photos they are in. Please share it with your guests.'
-        : '\nOpen the link' + (code ? ' and enter the code' : '') + '. Take a selfie to find every photo you are in. For the family only; please do not forward it.');
+        : '\nOpen the link' + (code ? ' and enter the code' : '') + '. Take a selfie to find every photo you are in. For the client only; please do not forward it.');
   }
   async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch (e) { const x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(x); x.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {} x.remove(); return ok; } }
   function wireExp(root) {
@@ -329,20 +329,20 @@
     (!r.id ? '<span class="sb-manage-sub" style="display:inline">Save first, then you can upload its files to Google Drive here.</span>'
       : '<button type="button" class="sb-btn-sm af-up" data-del="' + r.id + '" data-svc="' + esc(r.title) + '">⬆ Upload to Google Drive</button>' +
         (r.folder ? '<a class="sb-btn-sm secondary af-dopen" href="https://drive.google.com/drive/folders/' + esc(r.folder) + '" target="_blank" rel="noopener">Open folder ↗</a>' +
-          (r.shared ? '<span class="sb-manage-sub af-shared" style="display:inline;color:#2f5d50;font-weight:700">✓ Shared with the family</span>' : '<button type="button" class="sb-btn-sm secondary af-shf" data-del="' + r.id + '">Share with the family</button>') +
+          (r.shared ? '<span class="sb-manage-sub af-shared" style="display:inline;color:#2f5d50;font-weight:700">✓ Shared with the client</span>' : '<button type="button" class="sb-btn-sm secondary af-shf" data-del="' + r.id + '">Share with the client</button>') +
           '<span class="sb-manage-sub af-upst" style="display:block;width:100%">📁 ' + (r.files ? r.files + ' file' + (r.files === 1 ? '' : 's') + ' uploaded' : 'Folder made on Drive') + (r.upAt ? ' · last ' + new Date(r.upAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '') +
-            (r.shared ? '' : ' · the family gets the link when you tap Share') + '</span>' : '')) + '</div>';
+            (r.shared ? '' : ' · the client gets the link when you tap Share') + '</span>' : '')) + '</div>';
   // "Download all" on the family's page (11 Dec 2026, public/download.js, worker/download.js): After shoot checks that the app can
   // read the folder. A folder made by hand on Drive must be shared with the app's service account (Viewer) for it to work.
   const isDriveLink = l => /^https:\/\/(drive|docs)\.google\.com\//i.test(String(l || ''));
   const dlLine = r => !r.id || isKwik(r.title) || isPhysical(r.title) || !['owner', 'manager'].includes(window.__mutosRole) || !(r.folder || isDriveLink(r.link)) ? ''
-    : '<span class="sb-manage-sub af-dlchk" data-dlchk="' + r.id + '" style="grid-column:1/-1;display:block">Checking "Download all" for the family…</span>';
+    : '<span class="sb-manage-sub af-dlchk" data-dlchk="' + r.id + '" style="grid-column:1/-1;display:block">Checking "Download all" for the client…</span>';
   async function checkDownloads(modal) {
     const spots = [...modal.querySelectorAll('[data-dlchk]')]; if (!spots.length || !window.MutosDeliver) { spots.forEach(x => x.remove()); return; }
     const c = await app.client();
     await Promise.all(spots.map(async el => {
       let j; try { j = await window.MutosDeliver.api(c, '/api/dl/probe', { delivery: el.dataset.dlchk }); } catch (e) { el.textContent = ''; return; }
-      if (j.ok) { el.innerHTML = '<span style="color:#2f5d50;font-weight:700">⬇ Download all works:</span> the family can save the whole ' + (j.folder ? 'folder' : 'file') + ' from their page, no 2 GB parts.'; return; }
+      if (j.ok) { el.innerHTML = '<span style="color:#2f5d50;font-weight:700">⬇ Download all works:</span> the client can save the whole ' + (j.folder ? 'folder' : 'file') + ' from their page, no 2 GB parts.'; return; }
       if (j.why === 'noaccess') {
         el.innerHTML = '<span style="color:#9a5a00;font-weight:700">⚠ Only "Open in Google Drive" for now</span> (Drive cuts big folders into 2 GB zips). For "Download all": open the folder in Google Drive → Share → add ' +
           (j.email ? '<b class="af-sa" style="user-select:all">' + esc(j.email) + '</b> <button type="button" class="sb-btn-sm secondary af-sacopy" style="min-height:26px;padding:0 8px">Copy</button>' : 'the app\'s service account') + ' as Viewer (no need to notify), then open this window again.';
@@ -363,8 +363,8 @@
     modal.querySelectorAll('.af-shf').forEach(b => b.addEventListener('click', async () => {
       if (!window.MutosDeliver) { api.toast('Reload the page first.'); return; }
       b.disabled = true; b.textContent = 'Sharing…';
-      try { const c = await app.client(); await window.MutosDeliver.api(c, '/api/deliver/share-folder', { delivery: b.dataset.del }); api.toast('Shared: the folder link is on the family\'s page (when their deliveries are open).'); again(); }
-      catch (e) { b.disabled = false; b.textContent = 'Share with the family'; api.toast(e.message || String(e)); }
+      try { const c = await app.client(); await window.MutosDeliver.api(c, '/api/deliver/share-folder', { delivery: b.dataset.del }); api.toast('Shared: the folder link is on the client\'s page (when their deliveries are open).'); again(); }
+      catch (e) { b.disabled = false; b.textContent = 'Share with the client'; api.toast(e.message || String(e)); }
     }));
   }
   async function afterWin(w) {
@@ -390,10 +390,10 @@
       '<div class="af-more" style="display:' + (r.on ? 'grid' : 'none') + ';grid-template-columns:auto 1fr;gap:6px;margin-top:6px"><select class="sb-field af-st">' + DSTAT.map(([k, t]) => '<option value="' + k + '"' + (r.status === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
       '<input class="sb-field af-link" type="url" placeholder="Link (Drive, gallery…) when ready" value="' + esc(r.link) + '" data-nosuggest>' +
       (isKwik(r.title) ? '<div class="af-kwik" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input class="sb-field af-code" placeholder="Kwikpic code" maxlength="40" value="' + esc(r.code || '') + '" style="flex:0 1 150px;width:auto" data-nosuggest autocomplete="off">' +
-        '<button type="button" class="sb-btn-sm secondary af-copy" title="Copy the link and the code">Copy link + code</button><a class="sb-btn-sm wa af-wa1" href="#" target="_blank" rel="noopener">WhatsApp to the family</a></div>'
+        '<button type="button" class="sb-btn-sm secondary af-copy" title="Copy the link and the code">Copy link + code</button><a class="sb-btn-sm wa af-wa1" href="#" target="_blank" rel="noopener">WhatsApp to the client</a></div>'
         : '<div class="af-lact" style="grid-column:1/-1;display:flex;gap:6px"><button type="button" class="sb-btn-sm secondary af-copy1" title="Copy this link">Copy link</button></div>') +
       upLine(r) + dlLine(r) +
-      '<input class="sb-field af-note" placeholder="Note for the family (optional)" maxlength="300" value="' + esc(r.note) + '" style="grid-column:1/-1" data-nosuggest>' +
+      '<input class="sb-field af-note" placeholder="Note for the client (optional)" maxlength="300" value="' + esc(r.note) + '" style="grid-column:1/-1" data-nosuggest>' +
       '<div class="af-expbox" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="sb-manage-sub" style="display:inline">Download till</span>' +
         '<input class="sb-field af-exp" type="date" value="' + esc(r.exp || '') + '" style="width:auto;flex:0 1 160px">' +
         [[30, '30 days'], [90, '90 days'], [180, '6 months'], [0, 'No limit']].map(([n, t]) => '<button type="button" class="sb-btn-sm secondary af-expq" data-days="' + n + '">' + t + '</button>').join('') +
@@ -401,15 +401,15 @@
     const pend = cl.filter(x => x.status === 'pending'), done = cl.filter(x => x.status !== 'pending');
     const rule = '<div class="sb-btn-row" id="af-rule" style="margin:6px 0 0">' + [['auto', 'By payment (90%)'], ['open', 'Open now'], ['closed', 'Keep closed']].map(([k, t]) =>
       '<button type="button" class="sb-btn-sm' + ((k === 'auto' && hand == null) || (k === 'open' && hand === true) || (k === 'closed' && hand === false) ? '' : ' secondary') + '" data-rule="' + k + '">' + t + '</button>').join('') + '</div>';
-    const modal = api.makeModal(api.modalHead('After shoot · ' + w.title, 'Tick what you deliver. The family sees the status any time; the links open when 90% is paid (the package, or the client\'s bills in the Sales desk), or when you open them by hand.') +
+    const modal = api.makeModal(api.modalHead('After shoot · ' + w.title, 'Tick what you deliver. The client sees the status any time; the links open when 90% is paid (the package, or the client\'s bills in the Sales desk), or when you open them by hand.') +
       '<div class="sb-modal-list" id="af-list">' +
       '<div class="sb-manage-sub" id="af-state" style="margin:4px 8px 8px;padding:8px 10px;border-radius:10px;background:' + (isOpen ? '#e1efe4' : '#f7e9d0') + ';color:var(--ink)">' +
         (total > 0 ? 'Paid <b>' + inr(paid) + '</b> of ' + inr(total) + ' (' + Math.floor(paid / total * 100) + '%).' + srcTxt + ' ' : 'No package or bill yet: add a package here or a bill in the Sales desk. ') + linkHint + ' ' +
-        (isOpen ? '<b>Deliveries are open</b> for the family' + (hand === true ? ' (opened by hand)' : '') + '.' : '<b>Deliveries are closed</b>' + (hand === false ? ' (kept closed by hand)' : need != null ? ': ' + inr(need) + ' more opens them.' : '.')) +
-        (l ? rule : '<br>Add the family\'s Gmail first: then they can see this on their page.') + '</div>' +
-      '<p class="sb-modal-group">Payments the family reported' + (pend.length ? ' · ' + pend.length + ' to check' : '') + '</p>' +
-        (cl.length ? pend.map(x => claimRow(x)).join('') + done.slice(0, 10).map(x => claimRow(x)).join('') : '<p class="sb-modal-empty">None yet. The family taps "We paid" on their page.</p>') +
-      (reqs.some(r => r.wedding_key === w.key) ? '<p class="sb-modal-group">Requests from the family</p>' + reqs.filter(r => r.wedding_key === w.key).slice(0, 10).map(r => reqRow(r)).join('') : '') +
+        (isOpen ? '<b>Deliveries are open</b> for the client' + (hand === true ? ' (opened by hand)' : '') + '.' : '<b>Deliveries are closed</b>' + (hand === false ? ' (kept closed by hand)' : need != null ? ': ' + inr(need) + ' more opens them.' : '.')) +
+        (l ? rule : '<br>Add the client\'s Gmail first: then they can see this on their page.') + '</div>' +
+      '<p class="sb-modal-group">Payments the client reported' + (pend.length ? ' · ' + pend.length + ' to check' : '') + '</p>' +
+        (cl.length ? pend.map(x => claimRow(x)).join('') + done.slice(0, 10).map(x => claimRow(x)).join('') : '<p class="sb-modal-empty">None yet. The client taps "We paid" on their page.</p>') +
+      (reqs.some(r => r.wedding_key === w.key) ? '<p class="sb-modal-group">Requests from the client</p>' + reqs.filter(r => r.wedding_key === w.key).slice(0, 10).map(r => reqRow(r)).join('') : '') +
       '<p class="sb-modal-group">Services to deliver</p><div id="af-svcs">' + (rows.length ? rows.map(svc).join('') : '<p class="sb-modal-empty">No package items. Add a service below.</p>') + '</div>' +
       '<div class="sb-btn-row" style="padding:4px 8px"><input class="sb-field" id="af-new" placeholder="Another service, e.g. Pendrive" maxlength="80" style="flex:1 1 160px" data-nosuggest><button type="button" class="sb-btn-sm secondary" id="af-add">＋ Add</button></div>' +
       '</div><div class="sb-modal-foot"><button type="button" class="secondary" id="af-back">Back</button>' + (l && (l.emails || []).length ? '<a class="sb-btn-sm wa" id="af-wa" href="#" style="align-self:center">WhatsApp</a>' : '') + '<button type="button" id="af-save">Save</button></div>', true);
@@ -423,7 +423,7 @@
       const v = { auto: null, open: true, closed: false }[b.dataset.rule], c = await app.client();
       const { data, error } = await c.rpc('client_deliveries_set_open', { p_key: w.key, p_open: v });
       if (error || !data || data.error) { api.toast(error ? (/client_deliveries_set_open/.test(error.message) ? 'Run supabase/035_after_shoot.sql first.' : error.message) : data.error); return; }
-      api.toast(data.open ? 'Deliveries are open for the family.' : 'Deliveries are closed for the family.'); afterWin(w);
+      api.toast(data.open ? 'Deliveries are open for the client.' : 'Deliveries are closed for the client.'); afterWin(w);
     }));
     wireClaims(modal, () => afterWin(w));
     wireReqs(modal, () => afterWin(w));
@@ -450,7 +450,7 @@
         if (res.error) errs.push(r.title + ': ' + (/expires_on/.test(res.error.message) ? 'run supabase/046_link_expiry.sql first' : /\bcode\b/.test(res.error.message) ? 'run supabase/059_delivery_code.sql first (for the Kwikpic code)' : /client_deliveries/.test(res.error.message) ? 'run supabase/035_after_shoot.sql first' : res.error.message));
       }
       if (errs.length) { api.toast(errs[0]); btn.disabled = false; btn.textContent = 'Save'; return; }
-      api.toast('Saved. The family sees it on their page.'); afterWin(w);
+      api.toast('Saved. The client sees it on their page.'); afterWin(w);
     });
   }
   // editors' handed-over work (047): watch it, link it to the family's delivery line, approve → the family gets it, or ask for changes
@@ -463,14 +463,14 @@
     const all = weddings(true), nameOf = k => { const w = all.find(x => x.key === k), l = links.find(x => x.wedding_key === k); return (w && w.title) || (l && l.title) || k.replace(/^[a-z]:/, ''); };
     const who = j => { const p = peopleList.find(x => x.id === j.assignee) || peopleList.find(x => x.email === j.hand_by); return p ? p.name : String(j.hand_by || '').split('@')[0]; };
     const when = t => t ? new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
-    const opts = j => '<option value="">— not on the family\'s page —</option>' + dels.filter(d => d.wedding_key === j.wedding_key).map(d => '<option value="' + d.id + '"' + (d.id === j.delivery ? ' selected' : '') + '>' + esc(d.title) + ' (' + esc(({ waiting: 'Not started', editing: 'Being edited', uploading: 'Uploading', ready: 'Ready', delivered: 'Delivered' })[d.status] || d.status) + ')</option>').join('');
-    const modal = api.makeModal(api.modalHead('Ready to check', 'Work the editors handed over. Watch it, then Approve: it becomes Ready on the family\'s page with the link (paid 90% or opened by hand). Or ask for changes: it goes back to the editor.') +
+    const opts = j => '<option value="">— not on the client\'s page —</option>' + dels.filter(d => d.wedding_key === j.wedding_key).map(d => '<option value="' + d.id + '"' + (d.id === j.delivery ? ' selected' : '') + '>' + esc(d.title) + ' (' + esc(({ waiting: 'Not started', editing: 'Being edited', uploading: 'Uploading', ready: 'Ready', delivered: 'Delivered' })[d.status] || d.status) + ')</option>').join('');
+    const modal = api.makeModal(api.modalHead('Ready to check', 'Work the editors handed over. Watch it, then Approve: it becomes Ready on the client\'s page with the link (paid 90% or opened by hand). Or ask for changes: it goes back to the editor.') +
       '<div class="sb-modal-list" id="rv-list">' + (reviewJobs.length ? reviewJobs.map(j => '<div class="sb-manage-row rv-row" data-rv="' + j.id + '" style="display:block;padding:10px">' +
         '<b>' + esc(nameOf(j.wedding_key)) + '</b> · ' + esc(jobLabel(j)) + (j.round > 1 ? ' · round ' + j.round : '') +
         '<div class="sb-manage-sub">From ' + esc(who(j)) + ' · ' + esc(when(j.hand_at)) + ' · ' + (j.hand_upload ? 'uploaded file' : 'link') + (j.hand_note ? ' · "' + esc(j.hand_note) + '"' : '') + '</div>' +
         '<div class="sb-btn-row" style="margin-top:6px;flex-wrap:wrap"><button type="button" class="sb-btn-sm secondary" data-rvp="' + j.id + '">▶ ' + (canApprove() && j.hand_upload ? 'Watch on Google Drive' : 'Watch') + '</button>' +
-          (canApprove() ? '<label class="sb-manage-sub" style="display:flex;gap:6px;align-items:center">Family\'s line<select class="sb-field rv-del" style="width:auto;max-width:220px">' + opts(j) + '</select></label>' : '') + '</div>' +
-        (canApprove() ? '<div class="sb-btn-row" style="margin-top:6px;flex-wrap:wrap"><button type="button" class="sb-btn-sm" data-rvok="' + j.id + '">Approve → send to family</button>' +
+          (canApprove() ? '<label class="sb-manage-sub" style="display:flex;gap:6px;align-items:center">Client\'s line<select class="sb-field rv-del" style="width:auto;max-width:220px">' + opts(j) + '</select></label>' : '') + '</div>' +
+        (canApprove() ? '<div class="sb-btn-row" style="margin-top:6px;flex-wrap:wrap"><button type="button" class="sb-btn-sm" data-rvok="' + j.id + '">Approve → send to client</button>' +
           '<input class="sb-field rv-note" placeholder="What needs to change?" maxlength="300" style="flex:1 1 180px" data-nosuggest><button type="button" class="sb-btn-sm secondary" data-rvno="' + j.id + '">Changes needed</button></div>' : '') + '</div>').join('')
         : '<p class="sb-modal-empty">Nothing waiting. 🎉</p>') + '</div><div class="sb-modal-foot"><button type="button" id="rv-done">Done</button></div>', true);
     modal.querySelector('#rv-done').addEventListener('click', api.closeModal);
@@ -483,7 +483,7 @@
     const row = id => modal.querySelector('.rv-row[data-rv="' + id + '"]');
     modal.querySelectorAll('[data-rvok]').forEach(b => b.addEventListener('click', async () => {
       const j = reviewJobs.find(x => x.id === b.dataset.rvok), r = row(j.id), del = r.querySelector('.rv-del').value || null;
-      if (!del && !confirm('This is not linked to a line on the family\'s page, so they will not see it. Approve anyway?')) return;
+      if (!del && !confirm('This is not linked to a line on the client\'s page, so they will not see it. Approve anyway?')) return;
       b.disabled = true; b.textContent = 'Sending…';
       try {
         if (del !== (j.delivery || null)) { const { error } = await c.from('work_jobs').update({ delivery: del }).eq('id', j.id); if (error) throw error; }
@@ -491,7 +491,7 @@
         const { data, error } = await c.rpc('job_review', { p_job: j.id, p_ok: true, p_note: null, p_link: link });
         if (error || (data && data.error)) throw new Error((data && data.error) || error.message);
         api.toast(del ? jobLabel(j) + ' is Ready on ' + nameOf(j.wedding_key) + '\'s page.' : 'Approved.'); reviewWin();
-      } catch (e) { b.disabled = false; b.textContent = 'Approve → send to family'; api.toast(e.message || String(e)); }
+      } catch (e) { b.disabled = false; b.textContent = 'Approve → send to client'; api.toast(e.message || String(e)); }
     }));
     modal.querySelectorAll('[data-rvno]').forEach(b => b.addEventListener('click', async () => {
       const j = reviewJobs.find(x => x.id === b.dataset.rvno), note = row(j.id).querySelector('.rv-note').value.trim();
@@ -507,7 +507,7 @@
     try { await load(); } catch (e) { api.toast('Could not load: ' + (e.message || e)); return; }
     const list = expiredDels().sort((a, b) => a.expires_on.localeCompare(b.expires_on)), all = weddings(true);
     const nameOf = k => { const w = all.find(x => x.key === k), l = links.find(x => x.wedding_key === k); return (w && w.title) || (l && l.title) || k.replace(/^[a-z]:/, ''); };
-    const modal = api.makeModal(api.modalHead('Expired download links', 'The family no longer sees these links. The app cannot delete files on Google Drive: delete them there, then tap "Files deleted" (the link is cleared). Or give more days.') +
+    const modal = api.makeModal(api.modalHead('Expired download links', 'The client no longer sees these links. The app cannot delete files on Google Drive: delete them there, then tap "Files deleted" (the link is cleared). Or give more days.') +
       '<div class="sb-modal-list" id="xl-list">' + (list.length ? list.map(d => '<div class="sb-manage-row xl-row" style="display:block;padding:8px">' +
         '<b>' + esc(nameOf(d.wedding_key)) + '</b> · ' + esc(d.title) + '<div class="sb-manage-sub">Ended ' + esc(dShort(d.expires_on)) + ' · <a href="' + esc(d.link) + '" target="_blank" rel="noopener">open the link</a></div>' +
         '<div class="sb-btn-row" style="margin-top:6px"><button type="button" class="sb-btn-sm" data-xclr="' + d.id + '">Files deleted</button><button type="button" class="sb-btn-sm secondary" data-xmore="' + d.id + '">+30 days</button><button type="button" class="sb-btn-sm secondary" data-xaf="' + esc(d.wedding_key) + '">After shoot</button></div></div>').join('')
@@ -516,7 +516,7 @@
     modal.querySelector('#xl-done').addEventListener('click', api.closeModal);
     const upd = async (id, patch, msg) => { const c = await app.client(), { error } = await c.from('client_deliveries').update(patch).eq('id', id); if (error) { api.toast(error.message); return; } api.toast(msg); expiredWin(); };
     modal.querySelectorAll('[data-xclr]').forEach(b => b.addEventListener('click', () => upd(b.dataset.xclr, { link: null }, 'Link cleared.')));
-    modal.querySelectorAll('[data-xmore]').forEach(b => b.addEventListener('click', () => upd(b.dataset.xmore, { expires_on: addDaysStr(todayIST(), 30) }, 'The family can download for 30 more days.')));
+    modal.querySelectorAll('[data-xmore]').forEach(b => b.addEventListener('click', () => upd(b.dataset.xmore, { expires_on: addDaysStr(todayIST(), 30) }, 'The client can download for 30 more days.')));
     modal.querySelectorAll('[data-xaf]').forEach(b => b.addEventListener('click', () => afterWin(all.find(w => w.key === b.dataset.xaf))));
   }
   // every payment the families reported and not checked yet (Home → Needs you → Payments to check)
@@ -524,7 +524,7 @@
     if (!api || sup()) return;
     try { await load(); } catch (e) { api.toast('Could not load: ' + (e.message || e)); return; }
     const pend = claims.filter(x => x.status === 'pending');
-    const modal = api.makeModal(api.modalHead('Payments to check', 'Families tapped "We paid". Check your account, then Approve (it goes into Package & payments) or Not received.') +
+    const modal = api.makeModal(api.modalHead('Payments to check', 'Clients tapped "We paid". Check your account, then Approve (it goes into Package & payments) or Not received.') +
       '<div class="sb-modal-list" id="pay-list">' + (pend.length ? pend.map(x => claimRow(x, true) + '<div style="padding:0 8px 8px"><button type="button" class="sb-btn-sm secondary" data-paf="' + esc(x.wedding_key) + '">Open After shoot</button></div>').join('') : '<p class="sb-modal-empty">Nothing to check. 🎉</p>') + '</div>' +
       '<div class="sb-modal-foot"><button type="button" id="pay-done">Done</button></div>', true);
     modal.querySelector('#pay-done').addEventListener('click', api.closeModal);
@@ -551,7 +551,7 @@
         '<input type="checkbox" class="jn-pick" value="' + esc(e.id) + '"' + (sel.has(e.id) ? ' checked' : '') + ' style="margin-top:3px;width:18px;height:18px;flex:0 0 auto">' +
         '<span style="min-width:0"><b>' + esc(e.name) + '</b> <span class="sb-manage-sub" style="display:inline">' + esc(dayName(e.date) + ' · ' + e.slot) + '</span><br>' +
         '<span class="sb-manage-sub"' + (e.wedding ? '' : ' style="color:#7a2d1e"') + '>' + esc(who + (w && w.events.length > 1 ? ' (' + w.events.length + ' shoots)' : '') + (e.contactPhone ? ' · ' + e.contactPhone : '') + (e.location ? ' · ' + e.location : '')) + '</span></span></label>'; };
-    const modal = api.makeModal(api.modalHead('Join shoots into one client', 'Tick the shoots of one client, give the client\'s name and press Join. The family then sees all of them on their page.') +
+    const modal = api.makeModal(api.modalHead('Join shoots into one client', 'Tick the shoots of one client, give the client\'s name and press Join. The client then sees all of them on their page.') +
       '<div class="sb-btn-row" style="padding:0 8px 6px">' + chip('none', 'No client name') + chip('all', 'All shoots') + chip('past', 'Older too') +
       '<input class="sb-field" id="jn-q" type="search" placeholder="Search name, phone, venue" style="flex:1 1 160px;min-width:0" data-nosuggest></div>' +
       '<div class="sb-modal-list" id="jn-list">' + (list.length ? list.map(row).join('') : '<p class="sb-modal-empty">No shoots without a client name. Tap All shoots to see every shoot.</p>') + '</div>' +
@@ -601,7 +601,7 @@
   // old name (family login and answers, package & payments, Work desk jobs, drive data, family photos) to the new one
   function renameWin(key) {
     const w = weddings(true).find(x => x.key === key); if (!w || sup()) return;
-    const modal = api.makeModal(api.modalHead('Rename client', w.events.length + ' shoot' + (w.events.length > 1 ? 's' : '') + ' of ' + w.title + ' get the new name. The family login and answers, package & payments, Work desk jobs, drive data and family photos move with it.') +
+    const modal = api.makeModal(api.modalHead('Rename client', w.events.length + ' shoot' + (w.events.length > 1 ? 's' : '') + ' of ' + w.title + ' get the new name. The client login and answers, package & payments, Work desk jobs, drive data and client photos move with it.') +
       '<div class="sb-edit-form"><label class="sb-edit-label" for="rn-name">New name</label><input id="rn-name" class="sb-field" maxlength="120" data-nosuggest>' +
       '<p class="sb-manage-sub" id="rn-note" style="margin:6px 0 0"></p><p class="sb-manage-sub" style="margin:6px 0 0">' + esc(w.events.map(e => e.name + ' (' + dayName(e.date) + ')').join(' · ')) + '</p></div>' +
       '<div class="sb-modal-foot"><button type="button" class="secondary" id="rn-back">Back</button><button type="button" id="rn-go">Rename</button></div>', true);
@@ -651,12 +651,12 @@
       '<label class="sb-manage-sub" style="display:block;margin-top:8px">Total agreed (₹)<input class="sb-field" id="bk-total" type="number" min="0" value="' + esc(x.total || '') + '"></label>' +
       '<div class="sb-manage-sub" style="margin-top:10px"><b>Deliverables</b> (the work desk can add these as jobs in one tap)</div><div id="bk-items">' + x.items.map(itemRow).join('') + '</div><button type="button" class="sb-btn-sm secondary" id="bk-add-it">＋ Deliverable</button>' +
       '<div class="sb-manage-sub" style="margin-top:12px"><b>Payment plan</b></div><div id="bk-plan">' + x.plan.map(planRow).join('') + '</div><button type="button" class="sb-btn-sm secondary" id="bk-add-pl">＋ Instalment</button>' +
-      '<label class="sb-manage-sub" style="display:flex;gap:8px;align-items:center;margin-top:12px">A payment counts as overdue <input class="sb-field" id="bk-grace" type="number" min="0" max="60" value="' + esc(x.grace_days) + '" style="width:60px;display:inline-block"> days after its date (the family sees a reminder; their details never lock)</label>' +
+      '<label class="sb-manage-sub" style="display:flex;gap:8px;align-items:center;margin-top:12px">A payment counts as overdue <input class="sb-field" id="bk-grace" type="number" min="0" max="60" value="' + esc(x.grace_days) + '" style="width:60px;display:inline-block"> days after its date (the client sees a reminder; their details never lock)</label>' +
       '<label class="sb-manage-sub" style="display:block;margin-top:8px">Notes<textarea class="sb-field" id="bk-notes" rows="2">' + esc(x.notes || '') + '</textarea></label>' +
       '<div class="sb-manage-sub" style="margin-top:14px"><b>Payments received</b></div>' + (pays.length ? pays.map(p2 => '<div class="sb-manage-sub" style="display:flex;justify-content:space-between;border-top:1px dashed #e8dccf;padding:5px 0"><span>' + esc(dayName(p2.paid_on)) + ' · ' + esc(p2.mode) + (p2.note ? ' · ' + esc(p2.note) : '') + '</span><b>' + inr(p2.amount) + '</b></div>').join('') : '<div class="sb-manage-sub">None yet.</div>') +
       (old ? '<div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-top:6px"><input class="sb-field" id="py-amt" type="number" min="1" placeholder="Amount ₹"><input class="sb-field" id="py-date" type="date" value="' + todayIST() + '"><select class="sb-field" id="py-mode">' + ['UPI', 'Bank', 'Cash', 'Cheque', 'Other'].map(o => '<option>' + o + '</option>').join('') + '</select><button type="button" class="sb-btn-sm" id="py-add">Add</button></div><input class="sb-field" id="py-note" placeholder="Note (optional)" style="margin-top:4px">' : '<div class="sb-manage-sub">Save first, then add payments.</div>') +
       '</div>';
-    const modal = api.makeModal(api.modalHead('Package & payments · ' + w.title, 'Only the admin and the manager see money. The family sees their package, what is paid and the next due date on their page.') + html +
+    const modal = api.makeModal(api.modalHead('Package & payments · ' + w.title, 'Only the admin and the manager see money. The client sees their package, what is paid and the next due date on their page.') + html +
       '<div class="sb-modal-foot"><button type="button" class="secondary" id="bk-back">← Clients</button>' + (m && m.pending > 0 ? '<a class="sb-btn-sm wa" id="bk-wa" href="#" style="align-self:center">Payment reminder</a>' : '') + '<button type="button" id="bk-save">Save</button></div>', true);
     const q = sel => modal.querySelector(sel);
     const readRows = () => {
@@ -734,7 +734,7 @@
   // which Gmails may sign in for this wedding
   function gmails(w) {
     const l = links.find(x => x.wedding_key === w.key), cur = (l && l.emails) || [];
-    const modal = api.makeModal(api.modalHead('Client Gmails · ' + w.title, 'The family signs in with Google using one of these Gmails (bride, groom, a parent; up to 6). Write them one per line or separated by commas.') +
+    const modal = api.makeModal(api.modalHead('Client Gmails · ' + w.title, 'The client signs in with Google using one of these Gmails (bride, groom, a parent; up to 6). Write them one per line or separated by commas.') +
       '<div style="padding:0 16px 8px"><textarea class="sb-field" id="cg-mails" rows="4" placeholder="akriti@gmail.com, rohan@gmail.com">' + esc(cur.join('\n')) + '</textarea>' +
       (w.phone ? '' : '<div class="sb-manage-sub" style="margin-top:6px">No phone number on this wedding\'s shoots: WhatsApp will ask you to pick the chat.</div>') + '</div>' +
       '<div class="sb-modal-foot"><button type="button" class="secondary" id="cg-back">← Clients</button><button type="button" id="cg-save">Save</button></div>');
@@ -774,7 +774,7 @@
   // another shoot: client_log, 022), the family's form going onto the board (client_apply_log) and payments, newest first
   async function histWin(w, back) {
     if (!w || sup()) return;
-    const modal = api.makeModal(api.modalHead('History · ' + w.title, 'Cards, the family\'s form and payments. Only the admin and the manager see this.') + '<div class="sb-modal-list" id="hw-body"><p class="sb-modal-empty">Loading…</p></div><div class="sb-modal-foot"><button type="button" class="secondary" id="hw-back">← Back</button><button type="button" class="secondary" id="hw-data">Data</button></div>', true);
+    const modal = api.makeModal(api.modalHead('History · ' + w.title, 'Cards, the client\'s form and payments. Only the admin and the manager see this.') + '<div class="sb-modal-list" id="hw-body"><p class="sb-modal-empty">Loading…</p></div><div class="sb-modal-foot"><button type="button" class="secondary" id="hw-back">← Back</button><button type="button" class="secondary" id="hw-data">Data</button></div>', true);
     modal.querySelector('#hw-back').addEventListener('click', () => back ? back() : api.closeModal());
     modal.querySelector('#hw-data').addEventListener('click', () => dataWin(w, () => histWin(w, back)));
     const c = await app.client(), q = async p => { try { const r = await p; return r && !r.error ? r.data || [] : []; } catch (e) { return []; } };
@@ -787,7 +787,7 @@
     const fn = id => { const e = w.events.find(x => x.id === id); return e ? (window.MutosWork ? window.MutosWork.fnName(e, w) : e.name) : ''; };
     const rows = []
       .concat(cl.map(l => ({ at: l.at, tag: fn(l.event_id), kind: /moved/i.test(l.what) ? 'Moved' : /received|accepted/i.test(l.what) ? 'Received' : /copied/i.test(l.what) ? 'Copied' : /given/i.test(l.what) ? 'Given' : /Used:/.test(l.what) ? 'Card used' : 'Card', what: l.what, by: l.by_email })))
-      .concat(ap.map(l => ({ at: l.at, tag: fn(l.event_id), kind: 'Family form', what: 'Put on the board: ' + [l.after && l.after.location ? 'venue ' + l.after.location : '', l.before && l.before.location && l.after && l.before.location !== l.after.location ? '(was ' + l.before.location + ')' : '', l.after && l.after.notes && /From client:/.test(l.after.notes) ? 'notes updated' : ''].filter(Boolean).join(' '), by: l.by_email || 'the family' })))
+      .concat(ap.map(l => ({ at: l.at, tag: fn(l.event_id), kind: 'Client form', what: 'Put on the board: ' + [l.after && l.after.location ? 'venue ' + l.after.location : '', l.before && l.before.location && l.after && l.before.location !== l.after.location ? '(was ' + l.before.location + ')' : '', l.after && l.after.notes && /From client:/.test(l.after.notes) ? 'notes updated' : ''].filter(Boolean).join(' '), by: l.by_email || 'the client' })))
       .concat(pays.map(p => ({ at: p.at || p.paid_on, tag: '', kind: 'Payment', what: inr(p.amount) + ' received (' + p.mode + ')' + (p.note ? ' · ' + p.note : '') + ' · paid ' + dayName(p.paid_on), by: p.by_email })))
       .sort((a, b) => String(b.at).localeCompare(String(a.at)));
     const day = ts => new Date(ts).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -871,16 +871,16 @@
     const row = (k, v) => v ? '<div class="fd-l"><span>' + esc(k) + '</span><b>' + v + '</b></div>' : '';
     const sec = (title, inner, cls) => inner ? '<div class="fd-sec' + (cls ? ' ' + cls : '') + '"><h4>' + esc(title) + '</h4>' + inner + '</div>' : '';
     const fam = x => !x ? '' : row('Starts', esc(x.time ? t12(x.time) : '')) + row('Venue', esc([x.venue, x.address].filter(Boolean).join(', '))) + (x.map ? row('Map', '<a href="' + esc(x.map) + '" target="_blank" rel="noopener">open</a>') : '') +
-      row('Contact', esc([x.contact, x.phone].filter(Boolean).join(' '))) + row('Guests', esc(x.guests)) + row('Notes', esc(x.notes)) + (x.changed ? '<div class="fd-warn">The family said the date or time changed</div>' : '');
+      row('Contact', esc([x.contact, x.phone].filter(Boolean).join(' '))) + row('Guests', esc(x.guests)) + row('Notes', esc(x.notes)) + (x.changed ? '<div class="fd-warn">The client said the date or time changed</div>' : '');
     const c = a.couple || {}, couple = c.bride || c.groom ? '<div class="fd-couple" id="fd-couple">' + (c.bride ? '<div><span>' + two[0] + '</span><b>' + esc(c.bride) + '</b></div>' : '') + (c.groom ? '<div><span>' + two[1] + '</span><b>' + esc(c.groom) + '</b></div>' : '') + '</div>' : '';
     const today = api.todayStr(), past = w.last < today;
     let h = '<div class="sb-modal-list"><div class="fd" id="fd-body">';
     h += '<div class="fd-top"><div class="fd-kind">' + occ[1] + ' ' + occ[0] + ' · ' + (past ? 'Past client' : 'Coming up') + '</div>' +
       '<div class="fd-when">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' ' + String(w.last).slice(0, 4) + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '')) + '</div>' +
       (w.phone ? '<div class="fd-when">📞 <a href="tel:' + esc(w.phone) + '">' + esc(w.phone) + '</a></div>' : '') + '</div>';
-    h += sec(w.occasion && !['wedding', 'engagement', 'anniversary'].includes(w.occasion) ? 'Names' : 'The couple', couple || '<div class="fd-none">The family did not write the couple\'s names.</div>');
-    h += sec('Family login', l ? row('Signs in with', esc((l.emails || []).join(', ') || 'no Gmail yet')) + row('Form', esc(it && it.submitted_at ? 'sent ' + dShort(String(it.submitted_at).slice(0, 10)) : it && it.updated_at ? 'filled, never sent' : 'not filled')) +
-      '<div class="sb-btn-row" style="margin-top:6px"><a class="sb-btn-sm secondary" href="' + esc(previewOf(l)) + '" target="_blank" rel="noopener">Open the family\'s page</a></div>' : '<div class="fd-none">No family login.</div>');
+    h += sec(w.occasion && !['wedding', 'engagement', 'anniversary'].includes(w.occasion) ? 'Names' : 'The couple', couple || '<div class="fd-none">The client did not write the couple\'s names.</div>');
+    h += sec('Client login', l ? row('Signs in with', esc((l.emails || []).join(', ') || 'no Gmail yet')) + row('Form', esc(it && it.submitted_at ? 'sent ' + dShort(String(it.submitted_at).slice(0, 10)) : it && it.updated_at ? 'filled, never sent' : 'not filled')) +
+      '<div class="sb-btn-row" style="margin-top:6px"><a class="sb-btn-sm secondary" href="' + esc(previewOf(l)) + '" target="_blank" rel="noopener">Open the client\'s page</a></div>' : '<div class="fd-none">No client login.</div>');
     // functions as they stand on the board, with the family's answers
     const fnsHtml = w.events.slice().sort((x, y) => String(x.date).localeCompare(String(y.date))).map(ev => {
       const team = teamFor(ev);
@@ -889,12 +889,12 @@
         row('Contact', esc([ev.contactName, ev.contactPhone].filter(Boolean).join(' '))) +
         (team.length ? row('Team', team.map(t => esc(t.name) + (t.role ? ' <i>(' + esc(t.role) + ')</i>' : '')).join(', ')) : '') +
         (ev.notes ? row('Board notes', esc(ev.notes).replace(/\n/g, '<br>')) : '') +
-        (a[ev.id] ? '<div class="fd-famh">The family wrote</div>' + fam(a[ev.id]) : '') + '</div>';
+        (a[ev.id] ? '<div class="fd-famh">The client wrote</div>' + fam(a[ev.id]) : '') + '</div>';
     }).join('');
     h += sec('Functions', fnsHtml);
-    h += sec('Functions the family added', (a.extra || []).map(x => '<div class="fd-fn"><div class="fd-fnh"><b>' + esc(x.name || 'Function') + '</b><span>' + esc(dayName(x.date) + ' · ' + (x.slot || '')) + '</span></div>' + fam(x) + '</div>').join(''));
+    h += sec('Functions the client added', (a.extra || []).map(x => '<div class="fd-fn"><div class="fd-fnh"><b>' + esc(x.name || 'Function') + '</b><span>' + esc(dayName(x.date) + ' · ' + (x.slot || '')) + '</span></div>' + fam(x) + '</div>').join(''));
     const ex = extrasHtml(w, a).replace(/<div class="sb-manage-row cl-couple"[\s\S]*?<\/div><\/div>/, '');
-    h += sec('From the family', ex);
+    h += sec('From the client', ex);
     if (!sup()) {
       const m = money(w.key);
       let mm = null; try { const c0 = await app.client(), r = await c0.rpc('client_money', { p_key: w.key }); if (!r.error && r.data && !r.data.error) mm = r.data; } catch (e) {}
@@ -907,7 +907,7 @@
       const ds = dels.filter(d => d.wedding_key === w.key), DS = { waiting: 'Not started', editing: 'Being edited', ready: 'Ready', delivered: 'Delivered' };
       h += sec('Photos & films', ds.map(d => row(d.title, esc(DS[d.status] || d.status) + (d.link ? ' · <a href="' + esc(d.link) + '" target="_blank" rel="noopener">link</a> · <button type="button" class="x fd-cp" data-cplink="' + esc(d.link) + '" style="font:inherit;color:inherit;text-decoration:underline;background:none;border:0;padding:0;cursor:pointer">copy link</button>' : '') + (d.expires_on ? ' <i>(till ' + esc(dShort(d.expires_on)) + ')</i>' : ''))).join(''));
       const rs = reqs.filter(r => r.wedding_key === w.key);
-      h += sec('Requests from the family', rs.map(r => row(dShort(String(r.at).slice(0, 10)), esc(r.what) + (r.note ? ' · ' + esc(r.note) : '') + ' <i>(' + esc(r.status) + (r.reply ? ': ' + esc(r.reply) : '') + ')</i>')).join(''));
+      h += sec('Requests from the client', rs.map(r => row(dShort(String(r.at).slice(0, 10)), esc(r.what) + (r.note ? ' · ' + esc(r.note) : '') + ' <i>(' + esc(r.status) + (r.reply ? ': ' + esc(r.reply) : '') + ')</i>')).join(''));
     }
     h += '</div></div>';
     const css = '<style>.fd{padding:0 8px 8px}.fd-top{padding:4px 0 10px}.fd-kind{font-weight:700;font-size:13px}.fd-when{font-size:13px;color:var(--muted,#6f5f63);margin-top:2px}' +
@@ -937,7 +937,7 @@
     if ((a.contacts || []).length) h += '<div class="sb-manage-row" style="display:block;padding:10px 8px"><b>People to call on the day</b>' + a.contacts.map(x => '<div style="font-size:12.5px;line-height:1.6">' + esc([x.name, x.rel ? '(' + x.rel + ')' : '', x.phone].filter(Boolean).join(' ')) + ' <span class="sb-manage-sub">· ' + esc(fnName(x.fn)) + '</span></div>').join('') + '</div>';
     if (a.couple && (a.couple.bride || a.couple.groom)) h += '<div class="sb-manage-row cl-couple" style="display:block;padding:10px 8px"><b>The couple</b><div style="font-size:13px;margin-top:2px">' + esc([a.couple.bride ? 'Bride: ' + a.couple.bride : '', a.couple.groom ? 'Groom: ' + a.couple.groom : ''].filter(Boolean).join(' · ')) + '</div></div>';
     if ((a.vip || []).length) h += '<div class="sb-manage-row" style="display:block;padding:10px 8px"><b>Important people to photograph</b><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px">' + a.vip.map(x => '<div style="width:84px;text-align:center;font-size:11.5px;line-height:1.3">' + (x.photo || x.pid ? '<a href="#" class="ca-ph" data-ph="' + a.vip.indexOf(x) + '" style="display:block;cursor:zoom-in" title="See the photo">' + (x.pid && window.MutosPhotos ? window.MutosPhotos.img(x, 'width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px', '') : '<img src="' + esc(x.photo) + '" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px">') + '</a>' : '<div style="width:72px;height:72px;border-radius:14px;background:#f4d9d0;margin:0 auto 4px"></div>') + '<b>' + esc(x.name || '') + '</b><br><span class="sb-manage-sub">' + esc(x.rel || '') + '</span></div>').join('') + '</div><div class="sb-manage-sub" style="margin-top:6px">The crew on these shoots see them on their page.</div></div>';
-    if (refs.length && window.MutosPhotos) h += '<div class="sb-manage-row cl-refs" style="display:block;padding:10px 8px"><b>Reference photos from the family (' + refs.length + ')</b><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px">' + refs.map((x, i) => '<a href="#" class="ca-rf" data-rf="' + i + '" style="width:84px;text-align:center;font-size:11.5px;line-height:1.3;color:inherit;text-decoration:none;cursor:zoom-in">' + window.MutosPhotos.img(x, 'width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px', '') + esc(x.note || '') + '<br><span class="sb-manage-sub">' + esc(x.fn ? fnName(x.fn) : 'all functions') + '</span></a>').join('') + '</div><div class="sb-manage-sub" style="margin-top:6px">Full quality in Google Drive → Muto\'s app photos → Families. The crew of each function see them.</div></div>';
+    if (refs.length && window.MutosPhotos) h += '<div class="sb-manage-row cl-refs" style="display:block;padding:10px 8px"><b>Reference photos from the client (' + refs.length + ')</b><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px">' + refs.map((x, i) => '<a href="#" class="ca-rf" data-rf="' + i + '" style="width:84px;text-align:center;font-size:11.5px;line-height:1.3;color:inherit;text-decoration:none;cursor:zoom-in">' + window.MutosPhotos.img(x, 'width:72px;height:72px;object-fit:cover;border-radius:14px;display:block;margin:0 auto 4px', '') + esc(x.note || '') + '<br><span class="sb-manage-sub">' + esc(x.fn ? fnName(x.fn) : 'all functions') + '</span></a>').join('') + '</div><div class="sb-manage-sub" style="margin-top:6px">Full quality in Google Drive → Muto\'s app photos → Families. The crew of each function see them.</div></div>';
     return h;
   }
   function wireExtras(modal, w, a) {
@@ -963,7 +963,7 @@
       const x = a[ev.id];
       html += '<div class="sb-manage-row" style="display:block;padding:10px 8px"><b>' + esc(ev.name) + '</b> <span class="sb-manage-sub">' + esc(dayName(ev.date) + ' · ' + ev.slot) + '</span>' +
         '<div class="sb-manage-sub" style="margin:4px 0">Board now: ' + esc(ev.location || 'no venue') + (ev.mapLink ? ' · map ✓' : '') + '</div>' +
-        (() => { const g = applied.find(z => z.wedding_key === w.key && z.event_id === ev.id); return g ? '<div style="font-size:12.5px;color:#1f4d43;margin:2px 0 4px">✓ Put on the board by itself when the family sent it · ' + esc(new Date(g.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + (g.before && g.before.location && g.before.location !== (g.after || {}).location ? ' · was: ' + esc(g.before.location) : '') + '</div>' : ''; })() +
+        (() => { const g = applied.find(z => z.wedding_key === w.key && z.event_id === ev.id); return g ? '<div style="font-size:12.5px;color:#1f4d43;margin:2px 0 4px">✓ Put on the board by itself when the client sent it · ' + esc(new Date(g.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + (g.before && g.before.location && g.before.location !== (g.after || {}).location ? ' · was: ' + esc(g.before.location) : '') + '</div>' : ''; })() +
         (x ? '<div style="font-size:12.5px;line-height:1.5">' + block(x) + '</div><div class="sb-btn-row" style="margin-top:6px"><button type="button" class="sb-btn-sm" data-apply="' + esc(ev.id) + '">Apply to board</button></div>' : '<div class="sb-manage-sub">Not filled yet.</div>') + '</div>';
     });
     extra.forEach((x, i) => {
@@ -993,7 +993,7 @@
       // the family's note may have several lines: one "From client:" line on the board (020), never piled up
       const famLines = String(x.notes || '').split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
       const note = 'From client: ' + [x.time ? 'starts ' + x.time : '', x.contact || x.phone ? 'contact ' + [x.contact, x.phone].filter(Boolean).join(' ') : '', x.guests ? x.guests + ' guests' : '', famLines.join(' · ')].filter(Boolean).join(' · ');
-      if (note.length > 13) { // replaces the previous family line; same rule as client_tidy (021): no repeats, no old copies of the family's note
+      if (note.length > 13) { // replaces the previous family line; same rule as client_tidy (021): no repeats, no old copies of the client's note
         const words = t => [...new Set(String(t).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean))], famW = new Set(words(note)), seen = new Set();
         const own = String(ev.notes || '').split('\n').filter(l => {
           if (!l.trim() || l.startsWith('From client:')) return false;

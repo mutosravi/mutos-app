@@ -77,7 +77,7 @@
   let me, c;
   try { me = await app.me(); } catch (e) { $('sub').textContent = 'Could not reach the app. Check your internet.'; return; }
   if (!me || !me.role) { location.replace('/'); return; }
-  if (!['owner', 'manager'].includes(me.role)) { $('sub').textContent = 'Only the admin and managers upload to the families\' folders.'; return; }
+  if (!['owner', 'manager'].includes(me.role)) { $('sub').textContent = 'Only the admin and managers upload to the clients\' folders.'; return; }
   c = await app.client();
   $('sub').innerHTML = (inTab ? 'Uploads go on while you use the other tabs. Keep the Muto\'s window open.' : wide() ? 'Keep this page open until the uploads finish.' : 'Keep this page open and the screen on until the uploads finish.') +
     ' Files go to the studio\'s Google Drive: <b>Muto\'s deliveries</b> › client › service.';

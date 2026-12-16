@@ -1699,13 +1699,13 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   ok(nana && nana.pid && !nana.photo && uploads.get(nana.pid).purpose === 'vip' && JSON.stringify(it3).length < 4000, 'Nana\'s photo is on Drive too: the form stays tiny (' + JSON.stringify(it3).length + ' characters)');
   await fam.screenshot({ path: path.join(SHOTS, 'client-refs.png'), fullPage: false });
   await cr.goto(B + '/crew.html'); await cr.click('.bnav .tab[data-tab="shoots"]'); await cr.waitForSelector('.shoot [data-act="vip"]'); await cr.click('.shoot [data-act="vip"]'); await cr.waitForSelector('.vipbox .ref-ph img.pid-ok');
-  ok((await cr.$$('.vipbox .ref-ph')).length === 2 && /Ideas from the family \(2\)/.test(await cr.textContent('.vipbox')) && /Stage like this/.test(await cr.textContent('.vipbox')), 'the crew on that function see the reference photos with the family\'s line');
+  ok((await cr.$$('.vipbox .ref-ph')).length === 2 && /Ideas from the client \(2\)/.test(await cr.textContent('.vipbox')) && /Stage like this/.test(await cr.textContent('.vipbox')), 'the crew on that function see the reference photos with the family\'s line');
   await cr.click('.vipbox .ref-ph'); await cr.waitForSelector('#photo-view #pv-img[src^="blob:"]');
   ok(/Stage like this/.test(await cr.textContent('#photo-view')), 'tap → the full photo from Drive'); await cr.click('#photo-view [data-x="close"]');
   await cr.waitForSelector('.vipbox .vip-ph img[data-pid].pid-ok'); ok(true, 'Nana\'s photo shows for the crew (from Drive) next to Dadi\'s older one');
   await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.evaluate(() => window.MUTOS_CLIENTS.open()); await owner.waitForSelector('.sb-modal [data-see="' + wed.key + '"]');
   await owner.click('.sb-modal [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal .cl-refs img.pid-ok');
-  ok(/Reference photos from the family \(2\)/.test(await owner.textContent('.sb-modal .cl-refs')) && /Stage like this/.test(await owner.textContent('.sb-modal .cl-refs')), 'Clients → See answers shows the reference photos');
+  ok(/Reference photos from the client \(2\)/.test(await owner.textContent('.sb-modal .cl-refs')) && /Stage like this/.test(await owner.textContent('.sb-modal .cl-refs')), 'Clients → See answers shows the reference photos');
   driveOn = false;
   // kind of client (17 Nov 2026): a birthday client's page says "Your birthday" and has no couple card
   { const fd = T.client_feed.get(wed.key).data, before = JSON.stringify(fd.functions);

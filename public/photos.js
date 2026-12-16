@@ -111,7 +111,7 @@
     if (st.error) { $('#gd-body').textContent = st.error; return; }
     $('#gd-body').innerHTML = !st.configured ? 'Not set up yet. In Google Cloud make an OAuth client (Web application) with the redirect address <b>' + esc(location.origin) + '/api/photos/callback</b>, then add <b>GDRIVE_CLIENT_ID</b> and <b>GDRIVE_CLIENT_SECRET</b> in Cloudflare → mutos-app → Settings → Variables and Secrets.'
       : st.connected ? 'Connected ✓ Photos go to the folder <b>Muto\'s app photos</b> in the Drive of <b>' + esc(st.account || '') + '</b>' + (st.since ? ' (since ' + esc(new Date(st.since).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })) + ')' : '') + '.<br><span style="opacity:.7">Card photos: Cards / month. Family photos: Families / wedding. The app can only see the files it made there.</span>'
-      : 'Not connected. Tap Connect and sign in with the <b>studio Gmail</b> that should keep the photos (not your personal one). Team and families can add photos once it is connected.';
+      : 'Not connected. Tap Connect and sign in with the <b>studio Gmail</b> that should keep the photos (not your personal one). Team and clients can add photos once it is connected.';
     $('#gd-go').hidden = !st.configured; $('#gd-go').textContent = st.connected ? 'Connect a different Gmail' : 'Connect Google Drive';
     if (st.connected) $('#gd-body').insertAdjacentHTML('beforeend', '<p style="margin:8px 0 0;font-size:13px;opacity:.8">To change the Gmail, use "Connect a different Gmail" (not Disconnect): the app then remembers the earlier Drive so its photos can be moved.</p>');
     // 27 Nov 2026 (Ravi): photos added while another Gmail was connected live in that Drive; copy them here and point the app at the copies

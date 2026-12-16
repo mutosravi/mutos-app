@@ -103,7 +103,7 @@ export async function deliverApi(request, env, fetchFn = fetch) {
   }
 
   if (p === '/api/deliver/share' && request.method === 'POST') {
-    if (!['owner', 'manager'].includes(me.role)) return json({ error: 'Only the admin or the manager can send work to a family.' }, 403);
+    if (!['owner', 'manager'].includes(me.role)) return json({ error: 'Only the admin or the manager can send work to a client.' }, 403);
     const [job] = await sbGet(env, fetchFn, 'work_jobs?select=id,hand_upload,review&id=eq.' + encodeURIComponent(body.job || ''));
     if (!job || !job.hand_upload) return json({ error: 'This job has no uploaded file.' }, 404);
     const row = await rowGet(env, fetchFn, job.hand_upload);
@@ -119,7 +119,7 @@ export async function deliverApi(request, env, fetchFn = fetch) {
   // e-mail) with the admin's and the managers' own Gmails, so it shows in their Drive under "Shared with me". The family gets the
   // folder only when someone taps "Share with the family" (supabase/062_delivery_upload.sql keeps folder_id on the service).
   if (['/api/deliver/folder', '/api/deliver/file', '/api/deliver/folder-done', '/api/deliver/share-folder'].includes(p) && request.method === 'POST') {
-    if (!['owner', 'manager'].includes(me.role)) return json({ error: 'Only the admin or a manager can upload to the family\'s folder.' }, 403);
+    if (!['owner', 'manager'].includes(me.role)) return json({ error: 'Only the admin or a manager can upload to the client\'s folder.' }, 403);
     if (!/^[0-9a-f-]{36}$/i.test(String(body.delivery || ''))) return json({ error: 'Bad request.' }, 400);
     let d; try { [d] = await sbGet(env, fetchFn, 'client_deliveries?select=*&id=eq.' + body.delivery); } catch (e) { return json({ error: e.message }, 502); }
     if (!d) return json({ error: 'This service is not saved. Tick it and Save in After shoot first.' }, 404);
@@ -138,7 +138,7 @@ export async function deliverApi(request, env, fetchFn = fetch) {
         await patchD({ folder_id: svc });
       }
       let at = svc; for (const name of path) at = await childFolder(env, fetchFn, at, name);
-      if (['waiting', 'editing'].includes(d.status)) await patchD({ status: 'uploading' }).catch(() => null);   // 063: the family sees "Uploading" (refused quietly before 063)
+      if (['waiting', 'editing'].includes(d.status)) await patchD({ status: 'uploading' }).catch(() => null);   // 063: the client sees "Uploading" (refused quietly before 063)
       const files = []; let token = '';
       for (let i = 0; i < 20; i++) {   // what is already there (a second try skips the files that arrived)
         const q = "'" + at + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'";

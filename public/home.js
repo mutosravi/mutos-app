@@ -113,7 +113,7 @@
     const rows = deskRows.concat(sup() ? [['#out', 'logout', 'Sign out', who.email]] : [
       owner && ['#logins', 'key', 'Team logins', 'Managers, gear desk, who can sign in'],
       owner && ['#backups', 'cloud', 'Backups', 'Nightly copies, download or back up now'],
-      owner && ['#gdrive', 'cloud', 'Photos on Google Drive', 'Where card and family photos are kept'],
+      owner && ['#gdrive', 'cloud', 'Photos on Google Drive', 'Where card and client photos are kept'],
       ['#logs', 'table', 'Logs (Excel)', 'Cards, drives and gear: every handover, note and copy'],
       ['#save', 'download', 'Save backup file', 'Download everything to this device'],
       ['#load', 'upload', 'Load backup file', 'Bring back a saved backup'],
@@ -172,7 +172,7 @@
     if (d.k === 'shoots') return ctx.today + ' today' + (ctx.short ? ' · ' + ctx.short + ' short on crew' : '') + (ctx.inbox ? ' · ' + ctx.inbox + ' to confirm' : '');
     if (d.k === 'work') return cardSum && cardSum.hold && !sup() ? cardSum.hold + ' card' + (cardSum.hold > 1 ? 's' : '') + ' not copied' : 'Jobs, reports, drives, cards';
     if (d.k === 'gear') return ctx.rent ? ctx.rent + ' rentals to book' : 'Hand out, gear list, rentals';
-    if (d.k === 'clients' && sup()) return ctx.cs && ctx.cs.toCheck ? ctx.cs.toCheck + ' to check' : 'Family Gmails and itineraries';
+    if (d.k === 'clients' && sup()) return ctx.cs && ctx.cs.toCheck ? ctx.cs.toCheck + ' to check' : 'Client Gmails and itineraries';
     if (d.k === 'shoots' && sup()) return ctx.today + ' today · add shoots, itinerary, client contact';
     if (d.k === 'clients') return ctx.cs ? [ctx.cs.toCheck ? ctx.cs.toCheck + ' to check' : '', ctx.cs.overdue ? ctx.cs.overdue + ' payment' + (ctx.cs.overdue > 1 ? 's' : '') + ' overdue' : ''].filter(Boolean).join(' · ') || 'Itineraries, packages, payments' : 'Itineraries, packages, payments';
     if (d.k === 'sales') return 'Quotations, bills, payments, banks';
@@ -259,16 +259,16 @@
     const wShort = week.filter(a.isShort).length; if (wShort) needs.push(['short', 'blush', wShort, 'Short on crew', 'in the next 7 days']);
     const wClash = week.filter(a.hasConflict).length; if (wClash) needs.push(['clash', 'peach', wClash, 'Double-booked', 'in the next 7 days']);
     const csum = window.MUTOS_CLIENTS && window.MUTOS_CLIENTS.summary ? window.MUTOS_CLIENTS.summary() : null;
-    if (sup()) needs.length = 0; // crew, gear and day-off decisions are not his; family itineraries are (below)
-    if (csum && csum.toCheck) needs.splice(Math.min(1, needs.length), 0, ['clients', 'lilac', csum.toCheck, 'Client itineraries', 'sent by families · venues already on the board']);
-    if (photoWait.length && !sup()) needs.push(['teamphotos', 'sand', photoWait.length, 'Profile photos to approve', 'families see them once you approve']);
+    if (sup()) needs.length = 0; // crew, gear and day-off decisions are not his; client itineraries are (below)
+    if (csum && csum.toCheck) needs.splice(Math.min(1, needs.length), 0, ['clients', 'lilac', csum.toCheck, 'Client itineraries', 'sent by clients · venues already on the board']);
+    if (photoWait.length && !sup()) needs.push(['teamphotos', 'sand', photoWait.length, 'Profile photos to approve', 'clients see them once you approve']);
     if ((leadDue.due || leadDue.fresh) && !sup()) needs.splice(0, 0, ['leads', 'blush', leadDue.due + leadDue.fresh, leadDue.due ? 'Follow-ups due' : 'New enquiries', leadDue.due ? (leadDue.mine ? leadDue.mine + ' yours · ' : '') + 'enquiries to call back' + (leadDue.fresh ? ' · ' + leadDue.fresh + ' new' : '') : 'nobody has called them yet']);
     if (phoneChanges.length && !sup()) needs.push(['phones', 'sand', phoneChanges.length, 'Phone numbers changed', 'by the team themselves']);
-    if (csum && csum.payToCheck && !sup()) needs.splice(0, 0, ['paycheck', 'lilac', csum.payToCheck, 'Payments to check', 'families said "we paid"']);
-    if (csum && csum.requests && !sup()) needs.splice(0, 0, ['requests', 'peach', csum.requests, 'Service requests', 'families asked for something more']);
+    if (csum && csum.payToCheck && !sup()) needs.splice(0, 0, ['paycheck', 'lilac', csum.payToCheck, 'Payments to check', 'clients said "we paid"']);
+    if (csum && csum.requests && !sup()) needs.splice(0, 0, ['requests', 'peach', csum.requests, 'Service requests', 'clients asked for something more']);
     if (csum && csum.review && !sup()) needs.splice(0, 0, ['review', 'lilac', csum.review, 'Ready to check', 'work the editors handed over']);
     if (csum && csum.expired && !sup()) needs.push(['explinks', 'sand', csum.expired, 'Expired download links', 'delete the files on Drive, then clear the link']);
-    if (csum && csum.overdue && !sup()) needs.splice(0, 0, ['cpay', 'peach', csum.overdue, 'Payments overdue', 'from families']);
+    if (csum && csum.overdue && !sup()) needs.splice(0, 0, ['cpay', 'peach', csum.overdue, 'Payments overdue', 'from clients']);
     if (csum && csum.dueSoon && !sup()) needs.push(['cpay', 'sand', csum.dueSoon, 'Payments due', 'in the next 7 days']);
     if (u && u.unconf.length && !sup()) needs.push(['updates', 'sand', u.unconf.length, 'Not confirmed', 'by crew, next 7 days']);
     if (u && u.data.length && !sup()) needs.push(['updates', 'sand', u.data.length, 'Data handover', 'still with the crew']);
@@ -390,7 +390,7 @@
   function phonesWin() {
     const a = api(); if (!a) return;
     const fmt = t => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-    const modal = a.makeModal(a.modalHead('Phone numbers changed', 'Your team changed these themselves. The board, crew pages and families\' "Your team" card already use the new number.') +
+    const modal = a.makeModal(a.modalHead('Phone numbers changed', 'Your team changed these themselves. The board, crew pages and clients\' "Your team" card already use the new number.') +
       '<div class="sb-modal-list" id="ph-list">' + (phoneChanges.length ? phoneChanges.map(x => '<div class="sb-manage-row ph-row" style="display:block;padding:9px 8px"><b>' + esc(x.name) + '</b><br><span class="sb-manage-sub">' +
         esc((x.old_phone || 'no number') + ' → ' + x.new_phone + ' · ' + fmt(x.at)) + '</span></div>').join('') : '<p class="sb-modal-empty">Nothing new.</p>') + '</div>' +
       '<div class="sb-modal-foot"><button type="button" class="secondary" id="ph-later">Later</button><button type="button" id="ph-ok">Seen ✓</button></div>', false);
@@ -419,7 +419,7 @@
       '<div style="flex:1;min-width:0"><b>' + esc(x.name) + '</b><br><span class="sb-manage-sub">sent ' + esc(fmt(x.at)) + '</span>' +
       '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button type="button" class="tp-ok">Approve ✓</button><button type="button" class="secondary tp-no">Not this one</button></div>' +
       '<div class="tp-why" hidden style="margin-top:8px"><input type="text" class="tp-wtxt" maxlength="200" placeholder="Why? (they see this), e.g. face not clear" style="width:100%"><button type="button" class="tp-send" style="margin-top:6px">Send</button></div></div></div>';
-    const modal = a.makeModal(a.modalHead('Profile photos to approve', 'Once approved, families see the photo on their "Your team" card and the team sees it on shoots. Tap a photo to see it big.') +
+    const modal = a.makeModal(a.modalHead('Profile photos to approve', 'Once approved, clients see the photo on their "Your team" card and the team sees it on shoots. Tap a photo to see it big.') +
       '<div class="sb-modal-list" id="tp-list">' + (photoWait.length ? photoWait.map(row).join('') : '<p class="sb-modal-empty">Nothing waiting.</p>') + '</div>' +
       '<div class="sb-modal-foot"><button type="button" class="secondary" id="tp-close">Close</button></div>', false);
     app.client().then(c => { if (window.MutosPhotos) window.MutosPhotos.fill(modal, c); });

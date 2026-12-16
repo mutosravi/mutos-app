@@ -479,7 +479,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
   function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
   // a shoot's notes = the studio's lines + one "From client:" line (written by the family's Send); shown apart
   function splitNotes(n) { const ls = String(n || '').split('\n'); return { studio: ls.filter(l => l.trim() && !l.startsWith('From client:')).join('\n'), family: ls.filter(l => l.startsWith('From client:')).map(l => l.slice(12).trim()).join(' · ') }; }
-  function noteHtml(n) { const p = splitNotes(n); return (p.studio ? '<span style="white-space:pre-line">' + escapeHtml(p.studio) + '</span>' : '') + (p.family ? '<span class="sb-fam-note" style="display:block;margin-top:3px;font-style:normal"><b>From the family:</b> ' + escapeHtml(p.family) + '</span>' : ''); }
+  function noteHtml(n) { const p = splitNotes(n); return (p.studio ? '<span style="white-space:pre-line">' + escapeHtml(p.studio) + '</span>' : '') + (p.family ? '<span class="sb-fam-note" style="display:block;margin-top:3px;font-style:normal"><b>From the client:</b> ' + escapeHtml(p.family) + '</span>' : ''); }
   function parseD(d) { const dt = new Date(d + 'T00:00:00'); return isNaN(dt) ? null : dt; }
   function formatDate(d) { const dt = parseD(d); return dt ? dt.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : (d || ''); }
   function formatDay(d) { const dt = parseD(d); return dt ? dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : (d || ''); }
@@ -3005,7 +3005,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     const modal = makeModal(modalHead('New client', 'Pick the kind of client, tick the functions and give each a date. The wedding counts as a full event for billing, everything else as a short event (change it on a shoot if needed). You can change any of this later.') +
       '<div class="sb-edit-form">' +
       '<span class="sb-edit-label">Kind of client</span><div id="nw-occ" class="sb-chips" style="display:flex;flex-wrap:wrap;gap:6px">' + OCCASIONS.map(o => '<button type="button" class="sb-chip' + (o[0] === 'wedding' ? ' on' : '') + '" data-occ="' + o[0] + '" aria-pressed="' + (o[0] === 'wedding') + '" style="cursor:pointer">' + o[2] + ' ' + o[1] + '</button>').join('') + '</div>' +
-      '<div class="sb-two"><div><label class="sb-edit-label" for="nw-client">Client / family name</label><input id="nw-client" class="sb-field" placeholder="e.g. Akriti"></div><div><label class="sb-edit-label" for="nw-venue">Venue or city</label><input id="nw-venue" class="sb-field" placeholder="e.g. Hotel Clarks Awadh"></div></div>' +
+      '<div class="sb-two"><div><label class="sb-edit-label" for="nw-client">Client name</label><input id="nw-client" class="sb-field" placeholder="e.g. Akriti"></div><div><label class="sb-edit-label" for="nw-venue">Venue or city</label><input id="nw-venue" class="sb-field" placeholder="e.g. Hotel Clarks Awadh"></div></div>' +
       '<div class="sb-two"><div><label class="sb-edit-label" for="nw-cname">Client name (for messages)</label><input id="nw-cname" class="sb-field" placeholder="e.g. Mr Verma"></div><div><label class="sb-edit-label" for="nw-cphone">Client WhatsApp number</label><input id="nw-cphone" class="sb-field" type="tel" inputmode="tel" placeholder="e.g. 98765 43210"></div></div>' +
       '<label class="sb-edit-label" for="nw-tier">Client tier</label><select id="nw-tier" class="sb-field"><option value="Standard">Standard client</option><option value="Premium">Premium client</option></select>' +
       '<span class="sb-edit-label">Functions · date · slot · coverage</span><div id="nw-fns" style="display:flex;flex-direction:column;gap:6px">' + FUNCTIONS.map(f => fnRow(f[0], f[1], false)).join('') + '</div>' +
@@ -3031,7 +3031,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     modal.querySelector('#nw-cancel').addEventListener('click', closeModal);
     modal.querySelector('#nw-save').addEventListener('click', () => {
       const client = modal.querySelector('#nw-client').value.trim();
-      if (!client) { toast('Add the client or family name first.'); return; }
+      if (!client) { toast('Add the client name first.'); return; }
       const venue = modal.querySelector('#nw-venue').value.trim(), tier = modal.querySelector('#nw-tier').value;
       const contactName = modal.querySelector('#nw-cname').value.trim(), contactPhone = modal.querySelector('#nw-cphone').value.trim();
       const rows = [...fns.querySelectorAll('.sb-fn-row')].filter(r => r.querySelector('.fn-on').checked);

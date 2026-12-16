@@ -612,7 +612,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       '<div class="wide meta" id="bk-match"></div>' +
       '<label>Kind of client<select class="in" id="bk-occ">' + [['wedding', 'Wedding'], ['engagement', 'Engagement'], ['anniversary', 'Anniversary'], ['birthday', 'Birthday'], ['event', 'Event'], ['other', 'Other']].map(([k, t]) => '<option value="' + k + '">' + t + '</option>').join('') + '</select></label>' +
       '<label>Contact on the day<input class="in" id="bk-cn" value="' + esc(p.name || '') + '"></label><label>Their phone<input class="in" id="bk-cp" inputmode="tel" value="' + esc(p.phone || '') + '"></label>' +
-      '<label class="wide">Family Gmail (optional: their login to the family page)<input class="in" id="bk-mail" type="email" placeholder="name@gmail.com"></label></div>' +
+      '<label class="wide">Client Gmail (optional: their login to the client page)<input class="in" id="bk-mail" type="email" placeholder="name@gmail.com"></label></div>' +
       '<h4>Functions</h4>' + (fl.length ? '<div class="lst">' + fl.map(l => '<div class="lrow" style="cursor:default"><span class="nm">' + esc(l.event) + '</span><span class="amt">' + (hasDate(l) ? '' : '<span class="pill wait">date to confirm</span>') + '</span><span class="meta">' + esc([hasDate(l) ? S.day(l.date) : '', l.slot, l.place, l.coverage].filter(Boolean).join(' · ')) + '</span><span></span></div>').join('') + '</div>'
         : '<p class="warnbox">No line has a function (Event) written: nothing would go on the board. Edit the quotation first.</p>') +
       '<div class="acts"><button type="button" class="pillbtn light" id="bk-x">Back</button><button type="button" class="pillbtn rose" id="bk-go"' + (fl.length ? '' : ' disabled') + '>Book and put on the board</button></div>', true);
@@ -636,8 +636,8 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       const r = await c.rpc('sales_book', { p_doc: d.id, p_title: title, p_key: w ? w.key : null, p_occasion: g('bk-occ').value, p_contact_name: g('bk-cn').value.trim() || null, p_contact_phone: g('bk-cp').value.trim() || null, p_emails: mail ? [mail] : null });
       if (r.error || (r.data && r.data.error)) { g('bk-go').disabled = false; toast((r.data && r.data.error) ? r.data.error : /sales_book/.test(errMsg(r.error)) ? 'Run supabase/049_booking_to_board.sql in Supabase first.' : errMsg(r.error), true); return; }
       close(bg); await loadBoard(); await refresh();
-      const done = sheet('<h3>Booked ✓</h3><p class="sub" id="bk-done">' + esc(bookedText(r.data)) + (r.data.login ? ' The family can sign in with ' + esc(mail) + '.' : '') + '</p>' +
-        '<p class="meta">Assign the crew on the board. The family page fills in once your board has synced.</p>' +
+      const done = sheet('<h3>Booked ✓</h3><p class="sub" id="bk-done">' + esc(bookedText(r.data)) + (r.data.login ? ' The client can sign in with ' + esc(mail) + '.' : '') + '</p>' +
+        '<p class="meta">Assign the crew on the board. The client page fills in once your board has synced.</p>' +
         '<div class="acts"><button type="button" class="pillbtn light" id="bk-close">Done</button><button type="button" class="pillbtn rose" id="bk-adv">Record the advance</button></div>');
       done.querySelector('#bk-close').addEventListener('click', () => { close(done); openDoc(docs.find(x => x.id === d.id)); });
       done.querySelector('#bk-adv').addEventListener('click', () => { close(done); payForm('in', { party: d.party }); });
@@ -924,7 +924,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
         '<div class="lk-res" data-w="' + esc(w.key) + '" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div></div>';
     };
     const list = view === 'open' ? open : done;
-    const bg = sheet('<h3>Link to board clients</h3><p class="sub">A client\'s photos &amp; films open for the family when its bills here are 90% paid. Link each client on the board to its party (the ones moved from myBillBook too). Tap the right party; likely ones are suggested by phone and name.</p>' +
+    const bg = sheet('<h3>Link to board clients</h3><p class="sub">A client\'s photos &amp; films open for the client when its bills here are 90% paid. Link each client on the board to its party (the ones moved from myBillBook too). Tap the right party; likely ones are suggested by phone and name.</p>' +
       '<div class="chips" style="margin:8px 0"><button type="button" class="chip-b' + (view === 'open' ? ' on' : '') + '" data-lv="open">Not linked (' + open.length + ')</button><button type="button" class="chip-b' + (view === 'done' ? ' on' : '') + '" data-lv="done">Linked (' + done.length + ')</button></div>' +
       '<input class="in" id="lk-q" type="search" placeholder="Search a client" style="width:100%;margin-bottom:8px">' +
       '<div class="lst" id="lk-list">' + (list.length ? list.slice(0, 150).map(row).join('') : '<div class="empty">' + (view === 'open' ? 'Every client on the board is linked. 🎉' : 'Nothing linked yet.') + '</div>') + '</div>' +
@@ -995,7 +995,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       '<label>GSTIN<input class="in" id="ep-gstin" maxlength="15" value="' + esc(p.gstin || '') + '" placeholder="only for GST bills"></label>' +
       '<label>State<input class="in" id="ep-state" list="dl-states" value="' + esc(p.state || '') + '"></label>' +
       '<label class="wide">Address<textarea class="in" id="ep-addr" rows="2">' + esc(p.address || '') + '</textarea></label>' +
-      '<label class="wide">Client on the board<input class="in" id="ep-client" list="dl-clients" autocomplete="off" value="' + esc(p.wedding_key ? (weddings.find(w => w.key === p.wedding_key) || { title: '' }).title : '') + '" placeholder="their payments also show on the family page"></label>' +
+      '<label class="wide">Client on the board<input class="in" id="ep-client" list="dl-clients" autocomplete="off" value="' + esc(p.wedding_key ? (weddings.find(w => w.key === p.wedding_key) || { title: '' }).title : '') + '" placeholder="their payments also show on the client page"></label>' +
       '<label>Balance brought in ₹<input class="in" id="ep-open" inputmode="decimal" value="' + esc(p.opening || '') + '" placeholder="+ they owe, − we owe"></label>' +
       '<label class="wide">Notes<input class="in" id="ep-notes" value="' + esc(p.notes || '') + '"></label>' +
       (p.id ? '<label class="wide" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ep-active"' + (p.active !== false ? ' checked' : '') + '> Active</label>' : '') + '</div>' +
@@ -1240,7 +1240,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       '<label>Balance ₹<input class="in" id="ba-open" inputmode="decimal" value="' + esc(b.id ? b.opening : '') + '"></label><label>As on<input class="in" type="date" id="ba-on" value="' + esc(b.opening_on || today) + '"></label>' +
       '<label>Bank<input class="in" id="ba-bank" value="' + esc(b.bank || '') + '"></label><label>Account number<input class="in" id="ba-no" inputmode="numeric" value="' + esc(b.acc_no || '') + '"></label>' +
       '<label>IFSC<input class="in" id="ba-ifsc" value="' + esc(b.ifsc || '') + '"></label><label>UPI ID<input class="in" id="ba-upi" value="' + esc(b.upi || '') + '"></label>' +
-      '<label class="wide" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ba-bills"' + (b.on_bills ? ' checked' : '') + '> Print these details on bills and quotations (so families can pay)</label>' +
+      '<label class="wide" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ba-bills"' + (b.on_bills ? ' checked' : '') + '> Print these details on bills and quotations (so clients can pay)</label>' +
       (b.id ? '<label class="wide" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ba-active"' + (b.active !== false ? ' checked' : '') + '> In use</label>' : '') + '</div>' +
       (b.id ? '<p class="meta">Changing the balance or its date is written to Activity.</p>' : '') +
       '<div class="acts"><button type="button" class="pillbtn light" id="ba-x">Close</button><button type="button" class="pillbtn rose" id="ba-save">Save</button></div>');

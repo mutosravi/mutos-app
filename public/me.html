@@ -208,7 +208,7 @@
         '<div class="rowbtn" style="cursor:default;display:block" id="myphoto"></div>',
         // my phone number (039): changed here, it reaches the board, the crew pages and the families' "Your team" card
         '<div class="rowbtn" style="cursor:default;display:block" id="myphone"><b>My phone number</b><input class="in" id="mph" type="tel" inputmode="numeric" maxlength="16" placeholder="10-digit mobile" style="width:100%;margin:6px 0">' +
-          '<small style="display:block;color:var(--muted)">The team and families on your shoots call you on this number.</small><button type="button" class="pillbtn light" id="mphs" style="width:100%;margin-top:8px">Save my number</button></div>',
+          '<small style="display:block;color:var(--muted)">The team and clients on your shoots call you on this number.</small><button type="button" class="pillbtn light" id="mphs" style="width:100%;margin-top:8px">Save my number</button></div>',
         '<button type="button" class="rowbtn" id="so">' + IC('logout') + '<span><b>Sign out</b><small>Use another Google account</small></span></button>']);
       bg.querySelector('#so').addEventListener('click', () => app.signOut());
       if (window.MutosTeamPhotos) window.MutosTeamPhotos.mine(bg.querySelector('#myphoto'), c, toast);

@@ -28,7 +28,7 @@
     let st = {}, drive = {};
     try { const r = await c.rpc('my_team_photo'); if (r.error) { host.hidden = true; return; } st = r.data || {}; } catch (e) { host.hidden = true; return; }
     try { drive = await P.status(c); } catch (e) { drive = {}; }
-    const word = { pending: 'Waiting for Muto\'s to approve it', approved: 'Approved: families and the team see it', rejected: 'Not approved' + (st.why ? ': ' + st.why : '') + '. Add another one.' }[st.status] || 'Families see your face on their "Your team" card, once Muto\'s approves it.';
+    const word = { pending: 'Waiting for Muto\'s to approve it', approved: 'Approved: clients and the team see it', rejected: 'Not approved' + (st.why ? ': ' + st.why : '') + '. Add another one.' }[st.status] || 'Clients see your face on their "Your team" card, once Muto\'s approves it.';
     host.innerHTML = '<div class="myph">' + face('?', { pid: st.upload, size: 72 }) + '<div style="flex:1;min-width:0"><b>My photo</b><small id="tp-st">' + esc(word) + '</small></div></div>' +
       (drive.connected ? '<label class="pillbtn light" style="display:flex;justify-content:center;cursor:pointer;margin-top:10px">' + (st.upload ? '📷 Change photo' : '📷 Add my photo') + '<input type="file" accept="image/*" id="tp-in" hidden></label>'
         : '<p class="meta" style="margin:8px 0 0">Photos are not switched on yet. Ask Ravi to connect Google Drive.</p>');

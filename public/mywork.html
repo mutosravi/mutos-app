@@ -139,9 +139,9 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
   // 047: hand over finished work (Editor → Muto's approves → the family); selections and album design stay in the studio: Rendered ✓
   const INTERNAL = ['top', 'lr', 'album_sel', 'album'];
   function handState(j) {
-    if (j.review === 'waiting') return '<div class="ans wait hand-st" style="margin-top:8px">⏳ Handed over ' + esc(W.dayShort(String(j.hand_at).slice(0, 10))) + '. Muto\'s is checking it before the family sees it.' + (j.hand_note ? '<div class="meta">Your note: ' + esc(j.hand_note) + '</div>' : '') + '</div>';
+    if (j.review === 'waiting') return '<div class="ans wait hand-st" style="margin-top:8px">⏳ Handed over ' + esc(W.dayShort(String(j.hand_at).slice(0, 10))) + '. Muto\'s is checking it before the client sees it.' + (j.hand_note ? '<div class="meta">Your note: ' + esc(j.hand_note) + '</div>' : '') + '</div>';
     if (j.review === 'changes' && j.status === 'changes') return '<div class="ans no hand-st" style="margin-top:8px">✎ Muto\'s asked for changes: <b>' + esc(j.review_note || '') + '</b></div>';
-    if (j.review === 'approved') return '<div class="ans ok hand-st" style="margin-top:8px">✓ Approved and sent to the family.</div>';
+    if (j.review === 'approved') return '<div class="ans ok hand-st" style="margin-top:8px">✓ Approved and sent to the client.</div>';
     return '';
   }
   function handSheet(j) { window.MutosDeliver.sheet(c, j, { W, toast, onDone: async () => { await load(); renderJobs(); } }); }
@@ -259,7 +259,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
       // my phone number: changed here, it reaches the board, the crew pages and the families' "Your team" card (039)
       '<div class="job" id="myphoto"></div>' +
       '<div class="job" id="myphone"><div class="mini"><label class="wide">My phone number<input class="in" id="mph" type="tel" inputmode="numeric" maxlength="16" placeholder="10-digit mobile" value="' + esc(String(person.phone || '').replace(/\D/g, '').slice(-10)) + '"></label></div>' +
-        '<p class="meta" style="margin:4px 0 0">The team and families on your shoots call you on this number. Muto\'s is told when you change it.</p><button type="button" class="pillbtn light" id="mphs" style="width:100%;margin-top:8px">Save my number</button></div>' +
+        '<p class="meta" style="margin:4px 0 0">The team and clients on your shoots call you on this number. Muto\'s is told when you change it.</p><button type="button" class="pillbtn light" id="mphs" style="width:100%;margin-top:8px">Save my number</button></div>' +
       '<p class="sub">Your details for salary and emergencies. Only you, Ravi and the accountant see them.</p><div class="job"><div class="mini">' +
       '<label class="wide">Address<input class="in" id="ma" maxlength="300" value="' + esc(x.address || '') + '"></label>' +
       '<label>UPI ID<input class="in" id="mu" maxlength="80" value="' + esc(x.upi || '') + '" placeholder="name@okhdfc"></label>' +
