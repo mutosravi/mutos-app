@@ -111,7 +111,7 @@
       ['#desk-people', 'idcard', 'People', 'Everyone at Muto\'s' + (owner ? ', attendance, salaries' : '')],
       ['#desk-sales', 'rupee', 'Sales desk', 'Quotations, bills, payments, banks, GST']]) : [];
     const rows = deskRows.concat(sup() ? [['#out', 'logout', 'Sign out', who.email]] : [
-      ['/downloader.html', 'download', 'Downloader', 'Download a Google Drive link a freelancer or vendor shared, straight to this computer'],
+      ['/downloader.html', 'download', 'Downloader', 'Download from a Google Drive link'],
       owner && ['#logins', 'key', 'Team logins', 'Managers, gear desk, who can sign in'],
       owner && ['#backups', 'cloud', 'Backups', 'Nightly copies, download or back up now'],
       owner && ['#gdrive', 'cloud', 'Photos on Google Drive', 'Where card and client photos are kept'],
