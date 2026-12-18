@@ -14,6 +14,7 @@ import { walkLink } from './download.js';
 
 const json = (o, status = 200) => Response.json(o, { status });
 const sbBase = env => String(env.SUPABASE_URL).replace(/\/+$/, '');
+const SEEN_EVERY = 10 * 60000;
 const QUIET = 3 * 60 * 1000;   // a running job whose helper has not reported for 3 minutes is handed out again
 const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const okId = v => /^[0-9a-f-]{36}$/i.test(String(v || ''));
@@ -62,7 +63,13 @@ export async function nasApi(request, env, fetchFn = fetch) {
   if (!['/api/nas/next', '/api/nas/files', '/api/nas/progress'].includes(p) || request.method !== 'POST') return json({ error: 'Not found' }, 404);
   if (!await helperOk(request, env)) return json({ error: 'This NAS key is not valid any more. Make a new one in Muto\'s → Options → Downloader → Office NAS.' }, 401);
   const body = await request.json().catch(() => ({}));
-  if (body.hello) await env.BACKUPS.put('nas:seen', JSON.stringify({ at: new Date().toISOString(), version: String(body.hello.version || '').slice(0, 20), space: body.hello.space || null, folder: String(body.hello.folder || '').slice(0, 200) }));
+  // 18 Dec 2026: the free Cloudflare plan allows 1,000 KV writes a day and the helper says hello every 30 s, so "last seen"
+  // is written at most once every 10 minutes (or at once when the helper version / folder changes).
+  if (body.hello) {
+    const seen = { at: new Date().toISOString(), version: String(body.hello.version || '').slice(0, 20), space: body.hello.space || null, folder: String(body.hello.folder || '').slice(0, 200) };
+    let was = null; try { was = JSON.parse(await env.BACKUPS.get('nas:seen') || 'null'); } catch (e) {}
+    if (!was || Date.now() - Date.parse(was.at) >= SEEN_EVERY || was.version !== seen.version || was.folder !== seen.folder) await env.BACKUPS.put('nas:seen', JSON.stringify(seen));
+  }
 
   if (p === '/api/nas/next') {
     const quiet = new Date(Date.now() - QUIET).toISOString();

@@ -6,9 +6,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
 const SB = 'https://sb.test';
 const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const sa = { type: 'service_account', client_email: 'reader@mutos.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }), token_uri: 'https://oauth2.googleapis.com/token' };
-const kv = new Map();
+const kv = new Map(); let kvPuts = 0;
 const env = { SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: 'pub', SUPABASE_SECRET_KEY: 'sb_secret_x', GDRIVE_CLIENT_SECRET: 'csecret', GOOGLE_SERVICE_ACCOUNT: JSON.stringify(sa),
-  BACKUPS: { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); } } };
+  BACKUPS: { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kvPuts++; kv.set(k, v); }, delete: async k => { kv.delete(k); } } };
 const users = { 'tok-owner': ['o@x.com', 'owner'], 'tok-mgr': ['m@x.com', 'manager'], 'tok-crew': ['c@x.com', 'crew'] };
 const drive = {
   VENDOR0001: { name: 'Sharma Haldi (vendor)', folder: true },
@@ -79,6 +79,14 @@ r = await call('/api/nas/next', { nas: key, body: { hello: { version: '1.0', spa
 ok(r.status === 200 && r.data.job === null, 'nothing waiting: no job');
 r = await call('/api/nas/status', { get: true, tok: 'tok-mgr' });
 ok(r.data.connected && r.data.seen && r.data.version === '1.0' && r.data.space.free === 4e12 && r.data.folder === "Muto's downloads", 'status: connected, last seen, helper version, free space and folder name');
+{ const before = kvPuts, h = { hello: { version: '1.0', space: { free: 4e12, total: 8e12 }, folder: "Muto's downloads" } };
+  for (let i = 0; i < 20; i++) await call('/api/nas/next', { nas: key, body: h });
+  ok(kvPuts === before, 'hellos every 30 s do not write KV each time (free plan: 1,000 writes a day)');
+  await call('/api/nas/next', { nas: key, body: { hello: Object.assign({}, h.hello, { version: '1.1' }) } });
+  ok(kvPuts === before + 1 && JSON.parse(kv.get('nas:seen')).version === '1.1', 'a new helper version is written at once');
+  const old = JSON.parse(kv.get('nas:seen')); old.at = new Date(Date.now() - 11 * 60000).toISOString(); kv.set('nas:seen', JSON.stringify(old));
+  await call('/api/nas/next', { nas: key, body: { hello: Object.assign({}, h.hello, { version: '1.1' }) } });
+  ok(kvPuts === before + 2, '"last seen" is written again after 10 minutes'); }
 
 // a job: claimed, the whole link read (subfolder kept, Google Sheet left out), absolute signed links
 jobs.push(job('11111111-1111-1111-1111-111111111111'));
