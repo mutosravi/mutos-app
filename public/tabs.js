@@ -15,10 +15,11 @@
   const pageOf = u => { try { const x = new URL(u, location.href); return x.origin === location.origin && /\.html$/.test(x.pathname) ? x : null; } catch (e) { return null; } };
   // board.html?only=clients (10 Dec 2026, Ravi: the Clients window as a tab of its own) counts as a page of its own
   const onlyOf = x => x && x.pathname === '/board.html' ? new URLSearchParams(x.search).get('only') || '' : '';
-  const keyOf = x => x.pathname + (onlyOf(x) ? '?only=' + onlyOf(x) : '');
+  // board.html?only=client&k=<client> (18 Dec 2026): one client's page as a tab of its own; each client is its own tab
+  const keyOf = x => x.pathname + (onlyOf(x) ? '?only=' + onlyOf(x) + (onlyOf(x) === 'client' ? '&k=' + (new URLSearchParams(x.search).get('k') || '') : '') : '');
   const isAppPage = x => x && (onlyOf(x) ? true : !HOST.has(x.pathname) && !/\/(client|office|index|bill)\.html$/.test(x.pathname));
   const baseName = x => NAMES[x.pathname.replace(/^\/|\.html$/g, '')] || x.pathname.replace(/^\/|\.html$/g, '');
-  const label = x => { if (onlyOf(x)) return ({ clients: 'Clients' })[onlyOf(x)] || onlyOf(x); const t = new URLSearchParams(x.search).get('tab'), extra = { drives: 'Drives', today: 'Reports', month: 'Month', people: 'People', copy: 'To copy', hist: 'History', away: 'Days off' }[t];
+  const label = x => { if (onlyOf(x) === 'client') { const q = new URLSearchParams(x.search); return (q.get('i') || '👤') + ' ' + (q.get('t') || 'Client'); } if (onlyOf(x)) return ({ clients: 'Clients' })[onlyOf(x)] || onlyOf(x); const t = new URLSearchParams(x.search).get('tab'), extra = { drives: 'Drives', today: 'Reports', month: 'Month', people: 'People', copy: 'To copy', hist: 'History', away: 'Days off' }[t];
     return x.pathname === '/desk.html' && extra ? extra : baseName(x) + (x.pathname !== '/desk.html' && extra ? ' · ' + extra : ''); };
   const liveUrl = t => { try { const l = t.frame && t.frame.contentWindow && t.frame.contentWindow.location; if (l && l.origin === location.origin && l.pathname !== 'blank') return l.pathname + l.search + l.hash; } catch (e) {} return t.url; };
   const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ tabs: tabs.map(t => ({ url: liveUrl(t), title: t.title })), active: active === 'home' ? 'home' : tabs.findIndex(t => t.id === active) })); } catch (e) {} };
@@ -99,6 +100,11 @@
     } else if (t) {
       if (t.url !== want && !(opts && opts.keep)) { t.url = want; if (t.frame) { try { t.frame.contentWindow.location.href = want; } catch (e) { t.frame.src = want; } } }
     } else {
+      // at most N client tabs (18 Dec 2026): opening one more closes the client tab opened longest ago (never the one showing)
+      if (onlyOf(x) === 'client' && opts && opts.maxClients) {
+        const cl = tabs.filter(y => y.path.indexOf('?only=client&') > 0 && y.id !== active);
+        while (cl.length && tabs.filter(y => y.path.indexOf('?only=client&') > 0).length >= opts.maxClients) close(cl.shift().id);
+      }
       t = { id: 't' + (++seq), url: want, path: keyOf(x), title: label(x) };
       tabs.push(t);
     }
@@ -129,7 +135,10 @@
   window.addEventListener('pagehide', save);
   // a reload or close of the whole window would stop the uploads running in the Uploads tab
   window.addEventListener('beforeunload', e => { if (uploading() && !window.__mutosLeaving) { e.preventDefault(); e.returnValue = ''; } });
-  window.MUTOS_TABS = { saveNow: () => save(), open, show, close, home: () => show('home'), list: () => tabs.map(t => ({ id: t.id, url: t.url, title: t.title })), active: () => active, wide };
+  const tabOfWin = win => tabs.find(t => t.frame && t.frame.contentWindow === win);
+  window.MUTOS_TABS = { saveNow: () => save(), open, show, close,
+    closeWin: win => { const t = tabOfWin(win); if (t) close(t.id); },
+    retitle: (win, title) => { const t = tabOfWin(win); if (t && title && t.title !== title) { t.title = title; draw(); save(); } }, home: () => show('home'), list: () => tabs.map(t => ({ id: t.id, url: t.url, title: t.title })), active: () => active, wide };
   // the tabs come back after a reload (the page in each loads when you open it)
   try {
     const s = JSON.parse(sessionStorage.getItem(KEY) || 'null');

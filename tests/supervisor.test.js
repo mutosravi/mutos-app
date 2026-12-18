@@ -201,14 +201,17 @@ const srv = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p ===
   ok(errs.length === 0, 'no page errors on the board ' + errs.slice(0, 2).join(' | '));
 
   // ── clients, without money ──
-  await p.evaluate(() => window.MUTOS_CLIENTS.open()); await p.waitForSelector('.sb-modal');
-  ok(!(await p.$('#cl-packages')) && !(await p.$('[data-book]')) && !/overdue|to come|Paid in full/.test(await p.textContent('.sb-modal')), 'Clients window: no packages, payments or money');
-  ok(!(await p.$('[data-full]')), 'Clients window: no "All details" for the supervisor (admin and managers only)');
-  const make = await p.$('.sb-modal [data-make]'); ok(!!make, 'can add a family Gmail');
-  await make.click(); await p.waitForSelector('#cg-mails'); await p.fill('#cg-mails', FAM); await p.click('#cg-save'); await sleep(1200);
+  await p.evaluate(() => { window.__mutosClientsInline = true; window.MUTOS_CLIENTS.open(); }); await p.waitForSelector('.sb-modal .cl-open');
+  ok(!(await p.$('#cl-packages')) && !/overdue|to come|Paid in full/.test(await p.textContent('.sb-modal')), 'Clients window: no packages, payments or money');
+  await p.click('.sb-modal .cl-open'); await p.waitForSelector('.cp-page #cp-tiles');
+  ok(!(await p.$('[data-book]')) && !(await p.$('[data-after]')) && !(await p.$('#cp-stats')) && !/overdue|to come|Paid in full|₹/.test(await p.textContent('.sb-modal')), 'client\'s page: no package, After shoot or money for the supervisor');
+  ok(!(await p.$('[data-full]')), 'client\'s page: no "All details" for the supervisor (admin and managers only)');
+  const make = await p.$('.cp-page [data-make]'); ok(!!make, 'can add a client Gmail');
+  await make.click(); await p.waitForSelector('#cg-mails'); await p.fill('#cg-mails', FAM); await p.click('#cg-save'); await p.waitForSelector('.cp-page [data-mails]');
   const link = [...T.client_links.values()][0];
-  ok(link && link.emails.includes(FAM), 'family Gmail saved by the supervisor');
-  ok(await p.$('.sb-modal a[href*="client.html?k="]') && /Open & edit/.test(await p.textContent('.sb-modal')), '"Open & edit" the family\'s page');
+  ok(link && link.emails.includes(FAM), 'client Gmail saved by the supervisor');
+  ok(await p.$('.cp-page a[href*="client.html?k="]') && /Open & edit/.test(await p.textContent('.sb-modal')), '"Client\'s page · Open & edit as them"');
+  await p.click('#cp-close');
   // the family's form, edited for them
   await p.goto(B + '/client.html?k=' + link.token); await p.waitForSelector('.fn');
   ok(await p.isVisible('#studio-note') && await p.isHidden('#send') && await p.isVisible('#save') && !(await p.$eval('.fn input', x => x.disabled)), 'family page opens for editing, Send hidden (only the family sends)');

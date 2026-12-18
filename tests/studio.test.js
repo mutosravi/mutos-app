@@ -509,6 +509,8 @@ function photoApi(q, s) {
 const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/') || q.url.startsWith('/api/deliver/') || q.url.startsWith('/api/dl/') || q.url.startsWith('/fake-google/')) return photoApi(q, s); let p = decodeURIComponent(q.url.split('?')[0]); if (p === '/') p = '/index.html'; const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); });
 const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
 
+// open a client's page from the Clients list (18 Dec 2026: the buttons are tiles on the client's page)
+const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="' + key + '"]'); await pg.waitForSelector('.cp-page #cp-tiles'); };
 (async () => {
   console.log('seeded', seed('events', 'events') + seed('shooters', 'shooters') + seed('gear', 'gear') + seed('assistants', 'assistants'), 'docs');
   T.members.set(OWNER, { email: OWNER, role: 'owner', display_name: 'Owner' });
@@ -532,10 +534,10 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   ok(true, 'reload with the People desk open opens the People desk again');
   await owner.click('#mh-desk .mh-x'); await owner.click('[data-desk="clients"]'); await owner.waitForSelector('#mh-desk [data-tile="clients"]');
   ok(!(await owner.textContent('#mutos-bar .logo')).includes('Studio'), 'logo is just "Muto\'s"');
-  await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal [data-make]');
+  await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal .cl-open');
   const wed = await owner.evaluate(() => window.MUTOS_CLIENTS._weddings()[0]);
   ok(wed && wed.events.length >= 1, 'Clients lists upcoming weddings (first: ' + (wed && wed.title) + ', ' + (wed && wed.events.length) + ' functions)');
-  await owner.click('.sb-modal [data-make="' + wed.key + '"]'); await owner.waitForSelector('#cg-mails');
+  await openCl(owner, wed.key); await owner.click('.cp-page [data-make="' + wed.key + '"]'); await owner.waitForSelector('#cg-mails');
   await owner.fill('#cg-mails', 'not-an-email'); await owner.click('#cg-save'); await owner.waitForTimeout(300);
   ok(!T.client_links.get(wed.key), 'a wrong Gmail is not saved');
   await owner.fill('#cg-mails', 'Akriti.Family@gmail.com, rohan.family@gmail.com'); await owner.click('#cg-save'); await owner.waitForSelector('.sb-modal [data-wa="' + wed.key + '"]');
@@ -544,7 +546,7 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   const waHref = await owner.getAttribute('.sb-modal [data-wa="' + wed.key + '"]', 'href');
   ok(/wa\.me\/\d*\?text=/.test(waHref) && decodeURIComponent(waHref).includes('/client and sign in with ' + FAM + ' or rohan.family@gmail.com') && !decodeURIComponent(waHref).includes(link.token), 'WhatsApp message says where to sign in and with which Gmail (no secret link)');
   await owner.screenshot({ path: path.join(SHOTS, 'clients-window.png') });
-  await owner.keyboard.press('Escape');
+  await owner.click('#cp-close');
 
   // ── 20 Nov 2026 (Ravi): sort clients, a top bar that stays, desks in the bar, Back that only goes back ──
   { await owner.evaluate(() => window.MUTOS_CLIENTS.open()); await owner.waitForSelector('#cl-sort');
@@ -667,11 +669,11 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   // ── 3. owner checks the answers and applies them ──
   await owner.evaluate(() => window.MUTOS_CLIENTS._load()); await owner.evaluate(() => document.dispatchEvent(new Event('mutos:updates'))); await owner.waitForTimeout(400);
   ok((await owner.textContent('#mh-body')).includes('Client itineraries'), 'Home "Needs you" shows client itineraries to check');
-  await owner.click('[data-need="clients"]'); await owner.waitForSelector('.sb-modal [data-see="' + wed.key + '"]');
+  await owner.click('[data-need="clients"]'); await owner.waitForSelector('.sb-modal .cl-open[data-cl="' + wed.key + '"]');
   ok((await owner.textContent('.sb-modal')).includes('New answers to check'), 'Clients shows new answers');
   // opened from Needs you: the families who sent details come first, under their own heading (3 Dec 2026, Ravi)
-  ok(await owner.isVisible('#cl-fresh') && await owner.$eval('#cl-list .cl-row', (r, k) => r.classList.contains('cl-new') && !!r.querySelector('[data-see="' + k + '"]'), wed.key), 'Needs you → Clients: "Sent new details" on top with this family first');
-  await owner.click('.sb-modal [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal [data-apply="' + f0 + '"]');
+  ok(await owner.isVisible('#cl-fresh') && await owner.$eval('#cl-list .cl-row', (r, k) => r.classList.contains('cl-new') && r.dataset.cl === k, wed.key), 'Needs you → Clients: "Sent new details" on top with this family first');
+  await openCl(owner, wed.key); await owner.click('.cp-page [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal [data-apply="' + f0 + '"]');
   await owner.click('.sb-modal [data-apply="' + f0 + '"]');
   const ev0 = await owner.evaluate(id => window.__boardApi.state().events.find(e => e.id === id), f0);
   ok(ev0.location.includes('Taj Mahal Hotel') && ev0.mapLink === 'https://maps.app.goo.gl/abc123' && /From client: starts 19:30 · contact Rahul/.test(ev0.notes) && ev0.callTime === '19:00', 'Apply to board: venue, map and notes on the shoot; report time = start 7:30 pm − 30 min = 19:00');
@@ -1362,14 +1364,14 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   // ── 11. packages, payments, client lock, jobs from the package ──
   [['Basic (edit me)', 0, [{ kind: 'top', per: 'wedding' }, { kind: 'lr', per: 'wedding' }]], ['Premium (edit me)', 0, [{ kind: 'reel', per: 'function' }, { kind: 'trailer', per: 'wedding' }, { kind: 'album', per: 'wedding', note: '40 sheets' }]]].forEach(([name, price, items]) => { const id = crypto.randomUUID(); T.packages.set(id, { id, name, price, items, active: true }); });
   await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 });
-  await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal [data-book="' + wed.key + '"]');
+  await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal .cl-open[data-cl="' + wed.key + '"]');
   await owner.click('#cl-done'); await owner.waitForSelector('#mh-desk [data-tile="packages"]'); await owner.click('#mh-desk [data-tile="packages"]'); await owner.waitForSelector('#pk-new');   // closing a tool window shows its desk again
   ok(await owner.$$eval('[data-pk]', x => x.length) === 2, 'Clients desk → Packages opens the package list');
   await owner.click('#pk-back'); await owner.waitForSelector('#cl-packages');
   await owner.click('#cl-packages'); await owner.waitForSelector('[data-pk]'); await owner.click('[data-pk="' + [...T.packages.values()].find(p => p.name.startsWith('Premium')).id + '"]'); await owner.waitForSelector('#pk-p');
   await owner.fill('#pk-p', '300000'); await owner.click('#pk-save'); await owner.waitForSelector('#pk-new');
   ok([...T.packages.values()].some(p => p.price === 300000), 'owner sets a package price in Clients → Packages');
-  await owner.click('#pk-back'); await owner.click('.sb-modal [data-book="' + wed.key + '"]'); await owner.waitForSelector('#bk-pkg');
+  await owner.click('#pk-back'); await openCl(owner, wed.key); await owner.click('.cp-page [data-book="' + wed.key + '"]'); await owner.waitForSelector('#bk-pkg');
   const premium = [...T.packages.values()].find(p => p.name.startsWith('Premium'));
   await owner.selectOption('#bk-pkg', premium.id);
   ok(await owner.$$eval('.bk-it', x => x.length) === 3 && await owner.inputValue('#bk-total') === String(premium.price), 'picking a package fills its deliverables and price');
@@ -1384,8 +1386,10 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   ok(/₹1,50,000 overdue/.test(await owner.textContent('.sb-modal')), 'the money line shows ₹1,50,000 overdue');
   ok((await owner.getAttribute('#bk-wa', 'href') || '').includes(encodeURIComponent('was due')), 'a WhatsApp payment reminder is ready');
   if (process.env.SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'booking.png') });
-  await owner.click('#bk-back'); await owner.waitForSelector('.sb-modal [data-book]');
-  ok(/₹1,50,000 overdue/.test(await owner.textContent('.sb-modal')), 'Clients list: "₹1,50,000 overdue"');
+  await owner.click('#bk-back'); await owner.waitForSelector('.cp-page [data-book]');
+  ok(/₹1,50,000 overdue/.test(await owner.textContent('.sb-modal')), 'Back from Package & payments: the client\'s page says "₹1,50,000 overdue"');
+  await owner.click('#cp-back'); await owner.waitForSelector('.sb-modal .cl-open[data-cl="' + wed.key + '"]');
+  ok(/₹1,50,000 overdue/.test(await owner.textContent('.sb-modal .cl-open[data-cl="' + wed.key + '"]')), 'Clients list: "₹1,50,000 overdue"');
   await fam.goto(B + '/client.html'); await fam.waitForSelector('.fn');
   const ft = await fam.textContent('#top') + await fam.textContent('#list');
   ok(ft.includes('Your package') && ft.includes('Premium') && ft.includes('₹1,00,000') && /Payment reminder/.test(ft) && await fam.isVisible('#bar') && !(await fam.$eval('.fn:not(.sec) input.in', i => i.disabled)), 'the family sees the package, payments and a reminder; their details stay editable');
@@ -1420,8 +1424,8 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     }
   }
   // ── after the shoot (035): services to deliver, "We paid", approval, links open at 90 % ──
-  await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal [data-after="' + wed.key + '"]');
-  await owner.click('.sb-modal [data-after="' + wed.key + '"]'); await owner.waitForSelector('#af-svcs');
+  await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal .cl-open[data-cl="' + wed.key + '"]');
+  await openCl(owner, wed.key); await owner.click('.cp-page [data-after="' + wed.key + '"]'); await owner.waitForSelector('#af-svcs');
   ok(/Link this client's party there/.test(await owner.textContent('#af-state')), '043: no bills and no linked party: After shoot says to link the party in the Sales desk');
   ok(/Paid ₹2,50,000 of ₹3,00,000 \(83%\)/.test(await owner.textContent('#af-state')) && /₹20,000 more opens them/.test(await owner.textContent('#af-state')) && await owner.$$eval('#af-svcs .af-svc', x => x.length) === 15, 'After shoot: 83% paid, ₹20,000 more opens the deliveries; the 3 package items are listed to tick');
   { // default services, unticked: Raw JPGs carries its note; a frame never asks for a download date
@@ -1521,12 +1525,31 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
     await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]');
     await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("Clients")');
     const cf = owner.frameLocator('#mutos-frames iframe:not([hidden])');
-    await cf.locator('.sb-modal [data-after="' + wed.key + '"]').waitFor({ timeout: 20000 });
+    await cf.locator('.sb-modal .cl-open[data-cl="' + wed.key + '"]').waitFor({ timeout: 20000 });
     ok(!(await owner.$('#sb-active-modal')) && await cf.locator('#mutos-bar').isHidden(), 'Clients opens in its own tab (the list fills it); nothing pops up over Home');
-    await cf.locator('.sb-modal [data-after="' + wed.key + '"]').click(); await cf.locator('#af-svcs').waitFor();
-    await cf.locator('#af-back').click(); await cf.locator('.sb-modal [data-after="' + wed.key + '"]').waitFor();
     await cf.locator('.sb-modal-x').click(); await owner.waitForTimeout(700);
-    ok(await cf.locator('.sb-modal [data-after="' + wed.key + '"]').isVisible(), 'inside the tab: After shoot opens and goes back to the list; closing the list brings it back (the tab is the Clients page)');
+    ok(await cf.locator('.sb-modal .cl-open[data-cl="' + wed.key + '"]').isVisible(), 'closing the list in its tab brings it back (the tab is the Clients page)');
+    // a client opens as a tab of its own (18 Dec 2026, Ravi: "remains there until I finally cut it")
+    await cf.locator('.sb-modal .cl-open[data-cl="' + wed.key + '"]').click();
+    await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("' + wed.title + '")');
+    const kf = owner.frameLocator('#mutos-frames iframe:not([hidden])');
+    await kf.locator('.cp-page #cp-tiles').waitFor({ timeout: 20000 });
+    ok(await kf.locator('#mutos-bar').isHidden() && /Clients › /.test(await kf.locator('.cp-page .cp-bar').textContent()), 'the client opens as its own tab "' + wed.title + '" with its page (Clients › ' + wed.title + ')');
+    await kf.locator('.cp-page [data-after="' + wed.key + '"]').click(); await kf.locator('#af-svcs').waitFor();
+    ok(/Clients › .* › After shoot/.test(await kf.locator('.cp-bar').first().textContent()), 'inside the client tab: After shoot says Clients › ' + wed.title + ' › After shoot');
+    await kf.locator('#cp-sub-reload').click(); await kf.locator('#af-svcs').waitFor(); await owner.waitForTimeout(400);
+    ok(await kf.locator('#af-svcs').isVisible(), '↻ on After shoot reloads it and stays on After shoot');
+    await kf.locator('#af-back').click(); await kf.locator('.cp-page #cp-tiles').waitFor();
+    ok(true, 'After shoot\'s own Back: the client\'s page (not the list)');
+    await kf.locator('#cp-back').click(); await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("Clients")');
+    ok((await owner.$$('#mutos-tabs .mt-tab:has-text("' + wed.title + '")')).length === 1, '‹ on the client\'s page shows the Clients tab; the client\'s tab stays open');
+    await cf.locator('.sb-modal .cl-open[data-cl="' + wed.key + '"]').click(); await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("' + wed.title + '")');
+    ok((await owner.$$('#mutos-tabs .mt-tab:has-text("' + wed.title + '")')).length === 1, 'the same client again: its tab comes to the front (no second one)');
+    if (process.env.SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'client-tab.png') });
+    await kf.locator('#cp-close').click(); await owner.waitForTimeout(400);
+    ok((await owner.$$('#mutos-tabs .mt-tab:has-text("' + wed.title + '")')).length === 0 && (await owner.$$('#mutos-tabs .mt-tab:has-text("Clients")')).length === 1, '✕ on the client\'s page closes only that client\'s tab');
+    await owner.evaluate(() => { for (let i = 1; i <= 7; i++) window.MUTOS_TABS.open('/board.html?only=client&k=w%3Atest' + i + '&t=Test' + i + '&i=%F0%9F%92%8D', { maxClients: 5, background: true }); });
+    ok(await owner.evaluate(() => window.MUTOS_TABS.list().filter(t => /only=client&/.test(t.url)).length) === 5 && await owner.evaluate(() => !window.MUTOS_TABS.list().some(t => /test1&/.test(t.url))), 'at most 5 client tabs: the oldest one closes when a 6th opens');
     await owner.click('#mutos-tabs [data-tab="home"]'); await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]');
     await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("Clients")');
     ok((await owner.$$('#mutos-tabs .mt-tab:has-text("Clients")')).length === 1, 'Clients again: the same tab comes to the front (no second one)');
@@ -1536,7 +1559,7 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   { // 046: a download link has a last day; after it the family no longer gets the link and Home lists it for deleting
     const reel = [...T.client_deliveries.values()].find(d => d.link === 'https://drive.google.com/reel');
     await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]');
-    await owner.waitForSelector('.sb-modal [data-after="' + wed.key + '"]'); await owner.click('.sb-modal [data-after="' + wed.key + '"]'); await owner.waitForSelector('#af-svcs');
+    await owner.waitForSelector('.sb-modal .cl-open[data-cl="' + wed.key + '"]'); await openCl(owner, wed.key); await owner.click('.cp-page [data-after="' + wed.key + '"]'); await owner.waitForSelector('#af-svcs');
     const rr = '#af-svcs .af-svc:has(.af-link[value="https://drive.google.com/reel"]) ';
     ok(/No end date/.test(await owner.textContent(rr + '.af-expst')), 'After shoot: a link without a date says it has no end date');
     await owner.click(rr + '.af-expq[data-days="90"]');
@@ -1675,8 +1698,8 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   const it2 = T.client_itinerary.get(wed.key).data;
   ok(it2.couple && it2.couple.bride === 'Akriti Sharma' && it2.couple.groom === 'Rohan Verma' && (await fam.textContent('#top')).includes('Akriti & Rohan'), 'the family fills the couple\'s names; their page is headed "Akriti & Rohan"');
   ok(it2.contacts.length === 1 && it2.contacts[0].name === 'Rohit' && it2.vip.length === 1 && /^data:image\/jpeg;base64,/.test(it2.vip[0].photo) && it2.vip[0].photo.length < 60000, 'family saves a person to call and Dadi with a small photo');
-  await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal [data-see="' + wed.key + '"]');
-  await owner.click('.sb-modal [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal img');
+  await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal .cl-open[data-cl="' + wed.key + '"]');
+  await openCl(owner, wed.key); await owner.click('.cp-page [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal img');
   ok((await owner.textContent('.sb-modal')).includes('Rohit') && (await owner.textContent('.sb-modal')).includes('Dadi'), 'See answers shows the people to call and the important people with photos');
   ok(/Bride: Akriti Sharma · Groom: Rohan Verma/.test(await owner.textContent('.sb-modal .cl-couple')), 'See answers shows the couple');
   await owner.click('.sb-modal .ca-ph'); await owner.waitForFunction(() => [...document.querySelectorAll('body > div')].some(d => d.style.zIndex === '99999' && d.textContent.includes('Dadi')));
@@ -1686,7 +1709,7 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   { const t = await owner.textContent('#fd-body');
     ok(/Akriti Sharma/.test(await owner.textContent('#fd-couple')) && /Rohan Verma/.test(await owner.textContent('#fd-couple')) && (await owner.$$('#fd-body .fd-fn')).length >= wed.events.length && /Rohit/.test(t) && /Dadi/.test(t) && /Money/.test(t) && !(await owner.$('#fd-body .cl-couple')),
       'All details: the couple on top, every function with the board details and the family\'s answers, people to call, important people, money'); }
-  await owner.click('#fd-back'); await owner.waitForSelector('[data-cltab="past"]');
+  await owner.click('#fd-back'); await owner.waitForSelector('.cp-page #cp-tiles'); await owner.click('#cp-close');
   const evId = T.client_feed.get(wed.key).data.functions[0].id;
   T.crew_feed.set('hamza', { person_key: 'hamza', name: 'Hamza', data: { name: 'Hamza', shoots: [{ id: evId, date: istDay(1), day: 'Tomorrow', slot: 'Evening', shoot: 'Akriti Haldi', wedding: '', venue: 'Taj', role: 'Photo', gear: [], shared: [], team: [], notes: 'Bring the drone\nFrom client: starts 7:30 pm · Couple entry 8 pm' }] } });
   T.members.set(CREWE, { email: CREWE, role: 'crew', person_key: 'hamza', display_name: 'Hamza' }); // the owner's board removed this test login (Hamza has no Login Gmail on the test board)
@@ -1718,8 +1741,8 @@ const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
   await cr.click('.vipbox .ref-ph'); await cr.waitForSelector('#photo-view #pv-img[src^="blob:"]');
   ok(/Stage like this/.test(await cr.textContent('#photo-view')), 'tap → the full photo from Drive'); await cr.click('#photo-view [data-x="close"]');
   await cr.waitForSelector('.vipbox .vip-ph img[data-pid].pid-ok'); ok(true, 'Nana\'s photo shows for the crew (from Drive) next to Dadi\'s older one');
-  await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.evaluate(() => window.MUTOS_CLIENTS.open()); await owner.waitForSelector('.sb-modal [data-see="' + wed.key + '"]');
-  await owner.click('.sb-modal [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal .cl-refs img.pid-ok');
+  await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.evaluate(() => window.MUTOS_CLIENTS.open()); await owner.waitForSelector('.sb-modal .cl-open[data-cl="' + wed.key + '"]');
+  await openCl(owner, wed.key); await owner.click('.cp-page [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal .cl-refs img.pid-ok');
   ok(/Reference photos from the client \(2\)/.test(await owner.textContent('.sb-modal .cl-refs')) && /Stage like this/.test(await owner.textContent('.sb-modal .cl-refs')), 'Clients → See answers shows the reference photos');
   driveOn = false;
   // kind of client (17 Nov 2026): a birthday client's page says "Your birthday" and has no couple card

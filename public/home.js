@@ -14,7 +14,7 @@
   // studio page opens board.html?only=clients as a tab; in that tab only the Clients window shows, full size, and it comes back
   // whenever a window opened from it (After shoot, Data, History…) closes.
   const ONLY = new URLSearchParams(location.search).get('only');
-  if (ONLY === 'clients') document.documentElement.classList.add('mutos-only');
+  if (ONLY === 'clients' || ONLY === 'client') document.documentElement.classList.add('mutos-only');
   const clientsTab = fresh => {
     const T = window.MUTOS_TABS;
     // (__mutosClientsInline: tests that drive the Clients window itself keep it inline)
@@ -335,12 +335,22 @@
   }
 
   // the Clients tab (board.html?only=clients): the Clients window fills the tab and is always there
-  function onlyClients() {
-    const st = document.createElement('style');
+  // one client's page as its own tab (board.html?only=client&k=…, 18 Dec 2026): clients.js keeps it open until its ✕
+  function onlyClient() {
+    onlyCss();
+    const k = new URLSearchParams(location.search).get('k') || '';
+    const w = setInterval(() => { if (api() && window.MUTOS_CLIENTS && window.MUTOS_CLIENTS.page) { clearInterval(w); window.MUTOS_CLIENTS.page(k, { reload: true }); } }, 200);
+  }
+  function onlyCss() {
+    if (document.getElementById('mutos-only-css')) return;
+    const st = document.createElement('style'); st.id = 'mutos-only-css';
     st.textContent = 'html.mutos-only #mutos-bar,html.mutos-only #mutos-home,html.mutos-only .mh-bottom,html.mutos-only .mh-nav,html.mutos-only #mutos-back,html.mutos-only #mutos-reload{display:none!important}' +
       'html.mutos-only body{overflow:hidden}html.mutos-only .sb-modal-overlay{background:var(--bg,#fbf6f2);padding:12px;align-items:stretch}' +
       'html.mutos-only .sb-modal-overlay>.sb-modal{max-width:min(1100px,100%);max-height:none;height:100%;margin:0 auto;box-shadow:0 2px 14px rgba(42,30,34,.1)}';
     document.head.appendChild(st);
+  }
+  function onlyClients() {
+    onlyCss();
     let fresh = /[?&]clients=new/.test(location.search), t = null;
     const ready = () => api() && window.MUTOS_CLIENTS;
     const show = () => { if (!ready()) return; const o = fresh; fresh = false; window.MUTOS_CLIENTS.open(o ? { fresh: true } : undefined); };
@@ -483,7 +493,7 @@
     })();
     const wait = setInterval(() => { if (api()) { clearInterval(wait); render(); } }, 300);
     deepLink();
-    if (ONLY === 'clients') onlyClients();
+    if (ONLY === 'clients') onlyClients(); else if (ONLY === 'client') onlyClient();
     // the board's own windows close back to whatever was showing; refresh Home when one closes
     new MutationObserver(() => { if (!document.getElementById('sb-active-modal')) render(); }).observe(document.body, { childList: true });
   });

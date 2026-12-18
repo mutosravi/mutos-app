@@ -449,36 +449,55 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
 
   // ── Clients → Past: old clients with the data copied, history and payments ──
   await o.goto(B + '/board.html'); await o.waitForSelector('#mh-desks .desk', { timeout: 20000 });
-  await o.click('[data-desk="clients"]'); await o.click('#mh-desk [data-tile="clients"]'); await o.waitForSelector('[data-cltab="past"]');
+  await o.click('[data-desk="clients"]'); await o.click('#mh-desk [data-tile="clients"]'); await o.waitForSelector('[data-cltab="past"]', { timeout: 8000 }).catch(e => { console.log('ERRS', errs); throw e; });
   await o.click('[data-cltab="past"]'); await o.waitForSelector('.cl-past');
   const pastTxt = await o.textContent('#cl-list');
   ok(/Sharma/.test(pastTxt) && /Verma/.test(pastTxt) && !/Gupta/.test(pastTxt), 'Clients → Past lists the old clients (Sharma yesterday, Verma 40 days ago), not the coming ones');
   await o.fill('#cl-q', 'verma'); await sleep(100);
   ok((await o.$$eval('.cl-past', r => r.filter(x => x.style.display !== 'none').length)) === 1, 'search finds a past client');
   await o.fill('#cl-q', 'sharma'); await sleep(100);
-  await o.click('.cl-past:not([style*="none"]) [data-data]'); await o.waitForSelector('#dw-sum');
+  // a client opens its own page (18 Dec 2026): every button of that client is a tile there; windows come back to it
+  await o.click('.cl-past:not([style*="none"])'); await o.waitForSelector('.cp-page #cp-tiles');
+  ok(/Sharma/.test(await o.textContent('#cp-title')) && !!(await o.$('#cp-back')) && !!(await o.$('#cp-reload')) && !!(await o.$('#cp-close')), 'tapping a client opens the client\'s page (‹ Back, ↻, ✕)');
+  await shot(o, 'client-page.png');
+  { const vs = o.viewportSize(); await o.setViewportSize({ width: 390, height: 844 }); await sleep(300); await shot(o, 'client-page-phone.png'); await o.setViewportSize(vs); await sleep(200); }
+  ok(await o.evaluate(() => ['data-full', 'data-after', 'data-book', 'data-make', 'data-data', 'data-hist', 'data-ren'].every(a => !!document.querySelector('.cp-page [' + a + ']'))), 'the client\'s page has the tiles: All details, After shoot, Package, Gmail, Data, History, Rename');
+  await o.click('.cp-page [data-data]'); await o.waitForSelector('#dw-sum');
   ok(/M 5/.test(await o.textContent('#dw-body')), '"Data copied" shows where Sharma\'s footage was copied (M 5)');
+  ok(await o.isVisible('#cp-sub-back') && /Clients › Sharma › Data/.test(await o.textContent('.cp-bar')), 'the window has ‹ / ↻ and says where you are (Clients › Sharma › Data)');
   await shot(o, 'clients-past.png');
-  await o.click('#dw-back'); await o.waitForSelector('[data-cltab="past"]');
-  ok(await o.isVisible('.cl-past'), 'back returns to the Past list');
+  await o.click('#dw-back'); await o.waitForSelector('.cp-page #cp-tiles');
+  ok(await o.isVisible('.cp-page'), 'the window\'s own Back returns to the client\'s page (not the list)');
+  await o.click('.cp-page [data-data]'); await o.waitForSelector('#dw-sum'); await o.keyboard.press('Escape'); await o.waitForSelector('.cp-page #cp-tiles');
+  ok(true, 'Esc on a window: back to the client\'s page');
+  await o.keyboard.press('Escape'); await sleep(300);
+  ok(await o.isVisible('.cp-page'), 'Esc on the client\'s page does not close it (only ✕ does)');
+  await o.click('.cp-page [data-data]'); await o.waitForSelector('#dw-sum'); await o.evaluate(() => { window.__boardApi.closeModal(); }); await o.waitForSelector('.cp-page #cp-tiles');
+  ok(true, 'a window closed any other way comes back to the client\'s page');
+  await o.click('.cp-page [data-data]'); await o.waitForSelector('#dw-sum'); await o.click('#cp-sub-back'); await o.waitForSelector('.cp-page #cp-tiles');
+  ok(true, '‹ on a window: back to the client\'s page');
   // All details of a past client (5 Dec 2026, Ravi: "I cant see couple details … after shoots are over"): the couple and the functions
   T.client_itinerary.set('w:sharma', { wedding_key: 'w:sharma', data: { couple: { bride: 'Neha Sharma', groom: 'Arjun Mehra' } }, updated_at: new Date().toISOString(), submitted_at: new Date().toISOString() });
-  await o.click('.cl-past:not([style*="none"]) [data-full]'); await o.waitForSelector('#fd-body');
+  await o.click('#cp-reload'); await o.waitForFunction(() => /Neha Sharma/.test((document.querySelector('.cp-page .cp-meta') || {}).textContent || ''), null, { timeout: 8000 });
+  ok(/Neha Sharma & Arjun Mehra/.test(await o.textContent('.cp-page .cp-meta')), '↻ reloads the client: the couple\'s names the client just gave show on the page');
+  await o.click('.cp-page [data-full]'); await o.waitForSelector('#fd-body');
   ok(/Neha Sharma/.test(await o.textContent('#fd-couple')) && /Arjun Mehra/.test(await o.textContent('#fd-couple')) && /Past client/.test(await o.textContent('#fd-body')) && (await o.$$('#fd-body .fd-fn')).length >= 1, 'Past → All details: the couple\'s names and the functions of a past client');
-  await o.click('#fd-back'); await o.waitForSelector('.cl-past');
+  await o.click('#fd-back'); await o.waitForSelector('.cp-page #cp-tiles');
   // a past client gets a family Gmail too (24 Nov 2026, Ravi: "No option to add gmail for past clients?")
-  await o.fill('#cl-q', 'sharma'); await sleep(100);
-  await o.click('.cl-past:not([style*="none"]) [data-make]'); await o.waitForSelector('#cg-mails');
+  await o.click('.cp-page [data-make]'); await o.waitForSelector('#cg-mails');
   await o.fill('#cg-mails', 'sharma.family@gmail.com'); await o.click('#cg-save');
   await o.waitForFunction(() => /Saved/.test((document.getElementById('sb-toast') || {}).textContent || ''), null, { timeout: 10000 });
-  await o.waitForSelector('.cl-past [data-mails]');
+  await o.waitForSelector('.cp-page [data-mails]');
   const shl = [...T.client_links.values()].find(l => /sharma/i.test(l.wedding_key));
   const shf = shl && T.client_feed.get(shl.wedding_key);
-  ok(shl && shl.emails.join() === 'sharma.family@gmail.com' && /Signs in with: sharma\.family@gmail\.com/.test(await o.textContent('#cl-list')) && /Gmails \(1\)/.test(await o.textContent('#cl-list')), 'Past → "Add client Gmail": the family of a past client can now sign in (Gmails (1), signs in with …)');
+  ok(shl && shl.emails.join() === 'sharma.family@gmail.com' && /Gmails \(1\)/.test(await o.textContent('.cp-page')) && /Gmail added \(1\)/.test(await o.textContent('.cp-page')), 'Past → "Add client Gmail": the client of a past booking can now sign in (Gmails (1)), and Save comes back to the client\'s page');
   ok(shf && (shf.data.functions || []).length > 0, '… and their page gets their (past) functions, so photos & films and payments show');
+  await o.click('#cp-back'); await o.waitForSelector('[data-cltab="past"]');
+  ok(!(await o.$('.cp-page')) && await o.evaluate(() => !window.MUTOS_CLIENTS._cp()), '‹ on the client\'s page goes to the Clients list');
   // ── Rename a client (20 Nov 2026, Ravi): every shoot gets the new name, and what hangs on the old name moves with it ──
   await o.fill('#cl-q', 'verma'); await sleep(100);
-  await o.click('.cl-past:not([style*="none"]) [data-ren]'); await o.waitForSelector('#rn-name');
+  await o.click('.cl-past:not([style*="none"])'); await o.waitForSelector('.cp-page [data-ren]');
+  await o.click('.cp-page [data-ren]'); await o.waitForSelector('#rn-name');
   ok(await o.inputValue('#rn-name') === 'Verma', 'Rename opens with the current name');
   await o.fill('#rn-name', 'Varma Family'); await o.click('#rn-go');
   await o.waitForFunction(() => /is now Varma Family/.test((document.getElementById('sb-toast') || {}).textContent || ''), null, { timeout: 10000 });
@@ -487,7 +506,11 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   ok(rn.p_old === 'w:verma' && rn.p_new === 'w:varma family' && rn.p_title === 'Varma Family' && rn.p_events.length === evs.length && evs.length > 0, 'the database is asked to move w:verma → w:varma family, and all ' + evs.length + ' of its shoots say "Varma Family" on the board');
   ok(!bw.includes('Verma'), 'no shoot keeps the old name');
   ok([...T.client_log.values()].filter(l => l.kind === 'rename').length === evs.length, 'a History line on each of its shoots');
-  await o.waitForSelector('[data-cltab="past"]'); await o.click('[data-cltab="past"]'); await o.waitForSelector('.cl-past');
+  await o.waitForFunction(() => /Varma Family/.test((document.getElementById('cp-title') || {}).textContent || ''), null, { timeout: 8000 });
+  ok(true, 'after Rename the client\'s page stays open, under the new name');
+  await o.click('#cp-close'); await sleep(300);
+  ok(!(await o.$('.cp-page')) && await o.evaluate(() => !window.MUTOS_CLIENTS._cp()), '✕ closes the client');
+  await o.evaluate(() => window.MUTOS_CLIENTS.open()); await o.waitForSelector('[data-cltab="past"]'); await o.click('[data-cltab="past"]'); await o.waitForSelector('.cl-past');
   ok(/Varma Family/.test(await o.textContent('#cl-list')) && !/>Verma</.test(await o.innerHTML('#cl-list')), 'the Past list shows Varma Family');
 
   // ── Settings → Logs (Excel): cards, drives and gear in plain words ──

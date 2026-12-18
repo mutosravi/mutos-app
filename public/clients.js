@@ -152,7 +152,9 @@
   // their details must be shown on top first"): the families with new details come first under their own heading, whatever the sort.
   // Stays on while this window is moved around (tabs, sort, back from a client); Done turns it off.
   let freshTop = false;
-  async function open(opts) {
+  // inside a client's page every "back to the list" goes back to that client's page instead (18 Dec 2026); the list itself is openList
+  function open(opts) { if (cp && !(opts && opts.list === true)) return clientPage(cp.key); return openList(opts); }
+  async function openList(opts) {
     if (!api) { alert('The board is still loading.'); return; }
     if (opts && opts.fresh === true) { freshTop = true; clientsTab = 'coming'; }
     try { await load(); } catch (e) { const why = app.whyRefused ? await app.whyRefused(e) : null; api.toast(why || 'Could not load clients: ' + (e.message || e) + (/does not exist/.test(String(e.message || e)) ? '. Run supabase/004_studio.sql first.' : '')); return; }
@@ -163,25 +165,24 @@
     const ws = sortWs(past ? weddings(true).filter(w => w.last < today) : weddings(), sortMode, past);
     const tabs = '<div class="sb-btn-row" id="cl-tabs" style="padding:0 8px 6px"><button type="button" class="sb-btn-sm' + (past ? ' secondary' : '') + '" data-cltab="coming">Coming up</button><button type="button" class="sb-btn-sm' + (past ? '' : ' secondary') + '" data-cltab="past">Past</button>' +
       '<input class="sb-field" id="cl-q" placeholder="' + (past ? 'Search a past client' : 'Search a client') + '" style="flex:1 1 160px;min-width:0">' + sortSel('cl-sort', sortMode, past, past) + '</div>';
-    const pastRow = w => '<div class="sb-manage-row cl-past cl-row" data-q="' + esc((w.title + ' ' + w.events.map(e => e.name).join(' ')).toLowerCase()) + '" style="display:block;padding:10px 8px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:14px">' + esc(w.title) + '</b>' + occTag(w) + '<br><span class="sb-manage-sub">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '')) + '</span></div>' + moneyPill(w.key) + '</div>' +
-      '<div class="sb-btn-row" style="margin-top:8px">' + (sup() ? '' : '<button type="button" class="sb-btn-sm" data-full="' + esc(w.key) + '">All details</button>') + '<button type="button" class="sb-btn-sm secondary" data-data="' + esc(w.key) + '">Data copied</button>' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-ren="' + esc(w.key) + '">Rename</button><button type="button" class="sb-btn-sm secondary" data-hist="' + esc(w.key) + '">History</button><button type="button" class="sb-btn-sm secondary" data-book="' + esc(w.key) + '">' + (bookings.some(b => b.wedding_key === w.key) ? 'Package & payments' : 'Add package') + '</button><button type="button" class="sb-btn-sm secondary" data-after="' + esc(w.key) + '">After shoot' + (claims.some(x => x.wedding_key === w.key && x.status === 'pending') ? ' · ₹ to check' : '') + '</button>') +
-      // past clients get Gmails too (24 Nov 2026, Ravi: "No option to add gmail for past clients?"): the family signs in for their photos & films and payments
-      (() => { const l = links.find(x => x.wedding_key === w.key); return l ? '<button type="button" class="sb-btn-sm secondary" data-mails="' + esc(w.key) + '">Gmails (' + ((l.emails || []).length) + ')</button>' : '<button type="button" class="sb-btn-sm secondary" data-make="' + esc(w.key) + '">Add client Gmail</button>'; })() + '</div>' +
-      (() => { const l = links.find(x => x.wedding_key === w.key); return l && (l.emails || []).length ? '<div class="sb-manage-sub" style="margin-top:4px">Signs in with: ' + esc(l.emails.join(', ')) + '</div>' : ''; })() + '</div>';
+    // a client row opens that client's page (18 Dec 2026, Ravi: "There must be a dashboard for specific client when opened"):
+    // the buttons moved to the client's page; the list shows who, when and what needs attention
+    const mailNote = w => { const l = links.find(x => x.wedding_key === w.key); return l && !(l.emails || []).length ? '<div class="sb-manage-sub" style="color:#7a2d1e;margin-top:4px">No Gmail yet: the client cannot sign in.</div>' : ''; };
+    const flags = w => { const n = claims.filter(x => x.wedding_key === w.key && x.status === 'pending').length, r = reqs.filter(x => x.wedding_key === w.key && x.status === 'new').length;
+      return (n && !sup() ? '<span class="pill wait" style="font-size:11px;white-space:nowrap">₹ ' + n + ' to check</span>' : '') + (r && !sup() ? '<span class="pill wait" style="font-size:11px;white-space:nowrap">' + r + ' request' + (r > 1 ? 's' : '') + '</span>' : ''); };
+    const pastRow = w => '<div class="sb-manage-row cl-past cl-row cl-open" role="button" tabindex="0" data-cl="' + esc(w.key) + '" data-q="' + esc((w.title + ' ' + w.events.map(e => e.name).join(' ')).toLowerCase()) + '" style="display:block;padding:10px 8px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><b style="font-size:14px">' + esc(w.title) + '</b>' + occTag(w) + '<br><span class="sb-manage-sub">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '')) + '</span>' + mailNote(w) + '</div>' +
+      '<span style="display:flex;gap:6px;align-items:center;flex:0 0 auto"><span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">' + moneyPill(w.key) + flags(w) + '</span><span class="cl-go" aria-hidden="true">›</span></span></div></div>';
     const comingRow = w => {
       const s = stateOf(w), sx = strays(w);
-      return '<div class="sb-manage-row cl-row" data-q="' + esc((w.title + ' ' + w.events.map(e => e.name).join(' ')).toLowerCase()) + '" style="display:block;padding:10px 8px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:14px">' + esc(w.title) + '</b>' + occTag(w) + '<br><span class="sb-manage-sub">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '') + (w.phone ? ' · ' + w.phone : '')) + '</span>' +
+      return '<div class="sb-manage-row cl-row cl-open" role="button" tabindex="0" data-cl="' + esc(w.key) + '" data-q="' + esc((w.title + ' ' + w.events.map(e => e.name).join(' ')).toLowerCase()) + '" style="display:block;padding:10px 8px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><b style="font-size:14px">' + esc(w.title) + '</b>' + occTag(w) + '<br><span class="sb-manage-sub">' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '') + (w.phone ? ' · ' + w.phone : '')) + '</span>' +
         (sx.length ? '<div class="cl-stray" style="margin-top:6px;background:#f2dfa7;color:#5c4410;border-radius:10px;padding:6px 8px;font-size:12.5px;line-height:1.4">Same phone, but not under this client (the client will not see them): <b>' + esc(sx.map(e => e.name + ' (' + dayName(e.date) + ')').join(', ')) + '</b>' +
-          (w.key.startsWith('w:') && !sup() ? ' <button type="button" class="sb-btn-sm" data-join="' + esc(w.key) + '" style="margin-left:4px">Join them</button>' : '') + '</div>' : '') + '</div>' +
-        '<span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span class="pill ' + s.cls + '" style="font-size:11px;white-space:nowrap">' + esc(s.label) + '</span>' + moneyPill(w.key) + '</span></div><div class="sb-btn-row" style="margin-top:8px">' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-full="' + esc(w.key) + '">All details</button>') + '<button type="button" class="sb-btn-sm secondary" data-data="' + esc(w.key) + '">Data</button>' + (sup() ? '' : '<button type="button" class="sb-btn-sm secondary" data-ren="' + esc(w.key) + '">Rename</button><button type="button" class="sb-btn-sm secondary" data-hist="' + esc(w.key) + '">History</button>') + '<button type="button" class="sb-btn-sm secondary" data-book="' + esc(w.key) + '">' + (bookings.some(b => b.wedding_key === w.key) ? 'Package & payments' : 'Add package') + '</button><button type="button" class="sb-btn-sm secondary" data-after="' + esc(w.key) + '">After shoot' + (claims.some(x => x.wedding_key === w.key && x.status === 'pending') ? ' · ₹ to check' : '') + '</button>' +
-        (s.l ? (s.l.emails && s.l.emails.length ? '<a class="sb-btn-sm wa" data-wa="' + esc(w.key) + '" href="#">WhatsApp</a>' : '') + '<button type="button" class="sb-btn-sm secondary" data-mails="' + esc(w.key) + '">Gmails (' + ((s.l.emails || []).length) + ')</button><a class="sb-btn-sm secondary" href="' + esc(previewOf(s.l)) + '" target="_blank" rel="noopener">Open &amp; edit</a>' + (s.it && s.it.updated_at ? '<button type="button" class="sb-btn-sm" data-see="' + esc(w.key) + '">See answers</button>' : '')
-          : '<button type="button" class="sb-btn-sm" data-make="' + esc(w.key) + '">Add client Gmail</button>') + '</div>' +
-        (s.l && !(s.l.emails || []).length ? '<div class="sb-manage-sub" style="color:#7a2d1e;margin-top:4px">No Gmail yet: the client cannot sign in. Tap Gmails.</div>' : s.l ? '<div class="sb-manage-sub" style="margin-top:4px">Signs in with: ' + esc(s.l.emails.join(', ')) + '</div>' : '') + '</div>';
+          (w.key.startsWith('w:') && !sup() ? ' <button type="button" class="sb-btn-sm" data-join="' + esc(w.key) + '" style="margin-left:4px">Join them</button>' : '') + '</div>' : '') + mailNote(w) + '</div>' +
+        '<span style="display:flex;gap:6px;align-items:center;flex:0 0 auto"><span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span class="pill ' + s.cls + '" style="font-size:11px;white-space:nowrap">' + esc(s.label) + '</span>' + moneyPill(w.key) + flags(w) + '</span><span class="cl-go" aria-hidden="true">›</span></span></div></div>';
     };
     const freshWs = !past && freshTop ? ws.filter(w => stateOf(w).fresh).sort((a, b) => String(stateOf(b).it.submitted_at).localeCompare(String(stateOf(a).it.submitted_at))) : [];
     const restWs = freshWs.length ? ws.filter(w => !freshWs.includes(w)) : ws;
     const comingHtml = !ws.length ? '<p class="sb-modal-empty">No upcoming clients on the board. Past ones are under Past.</p>'
-      : freshWs.length ? '<div class="cl-sec" id="cl-fresh"><span>Sent new details</span><span class="cl-secn">' + freshWs.length + '</span></div>' + freshWs.map(w => comingRow(w).replace('class="sb-manage-row cl-row"', 'class="sb-manage-row cl-row cl-new"')).join('') +
+      : freshWs.length ? '<div class="cl-sec" id="cl-fresh"><span>Sent new details</span><span class="cl-secn">' + freshWs.length + '</span></div>' + freshWs.map(w => comingRow(w).replace('class="sb-manage-row cl-row cl-open"', 'class="sb-manage-row cl-row cl-open cl-new"')).join('') +
         (restWs.length ? '<div class="cl-sec"><span>All other clients</span><span class="cl-secn">' + restWs.length + '</span></div>' + restWs.map(comingRow).join('') : '')
       : ws.map(comingRow).join('');
     const html = tabs + (freshTop && !past ? '<style>.cl-sec{display:flex;align-items:center;gap:8px;margin:10px 8px 2px;font:700 11.5px/1 inherit;letter-spacing:.07em;text-transform:uppercase;color:var(--muted,#6f5f63)}.cl-secn{background:var(--ink,#2a1e22);color:#fff;border-radius:999px;padding:3px 8px;font-size:11px;letter-spacing:0}.cl-new{box-shadow:inset 3px 0 0 #c9973f;background:#fdf8ec}</style>' : '') +
@@ -197,24 +198,15 @@
     modal.querySelectorAll('[data-cltab]').forEach(b => b.addEventListener('click', () => { clientsTab = b.dataset.cltab; open(); }));
     { const qi = modal.querySelector('#cl-q'); if (qi) qi.addEventListener('input', () => { const v = qi.value.trim().toLowerCase(); modal.querySelectorAll('.cl-row').forEach(r => { r.style.display = !v || r.dataset.q.includes(v) ? 'block' : 'none'; }); }); }
     modal.querySelector('#cl-sort').addEventListener('change', e => { setSort('clients', e.target.value); open(); });
-    const byKey = k => ws.find(w => w.key === k);
-    modal.querySelectorAll('[data-make], [data-mails]').forEach(b => b.addEventListener('click', () => gmails(byKey(b.dataset.make || b.dataset.mails))));
-    modal.querySelectorAll('[data-wa]').forEach(a => {
-      const w = byKey(a.dataset.wa), l = links.find(x => x.wedding_key === w.key);
-      const msg = 'Namaste! This is Muto\'s. For ' + w.title + ', please fill in the details of each function (start time, venue, address and a contact person at the venue) so our team reaches on time.\n\nOpen ' + linkOf() + ' and sign in with ' + l.emails.join(' or ') + '\n\nIt takes about 5 minutes and you can change it any time. Thank you!';
-      a.href = 'https://wa.me/' + (digits(w.phone) || '') + '?text=' + encodeURIComponent(msg); a.target = '_blank'; a.rel = 'noopener';
+    modal.querySelectorAll('.cl-open').forEach(r => {
+      const go = e => { if (e.target.closest('button, a, input, select')) return; openClient(r.dataset.cl); };
+      r.addEventListener('click', go); r.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } });
     });
-    modal.querySelectorAll('[data-see]').forEach(b => b.addEventListener('click', () => answers(byKey(b.dataset.see))));
-    modal.querySelectorAll('[data-full]').forEach(b => b.addEventListener('click', () => fullWin(byKey(b.dataset.full), open)));
-    modal.querySelectorAll('[data-book]').forEach(b => b.addEventListener('click', () => booking(byKey(b.dataset.book))));
-    modal.querySelectorAll('[data-after]').forEach(b => b.addEventListener('click', () => afterWin(byKey(b.dataset.after))));
-    modal.querySelectorAll('[data-data]').forEach(b => b.addEventListener('click', () => dataWin(byKey(b.dataset.data), open)));
-    modal.querySelectorAll('[data-hist]').forEach(b => b.addEventListener('click', () => histWin(byKey(b.dataset.hist), open)));
-    modal.querySelectorAll('[data-ren]').forEach(b => b.addEventListener('click', () => renameWin(b.dataset.ren)));
+    if (!document.getElementById('cl-row-css')) { const st = document.createElement('style'); st.id = 'cl-row-css'; st.textContent = '.cl-open{cursor:pointer}.cl-open:hover{background:rgba(158,79,98,.05)}.cl-go{font-size:22px;line-height:1;color:var(--muted,#6f5f63);padding:0 2px}'; document.head.appendChild(st); }
     modal.querySelector('#cl-find').addEventListener('click', () => findData(open));
     { const j = modal.querySelector('#cl-joinsel'); if (sup()) j.remove(); else j.addEventListener('click', () => joinWin()); }
     const pk = modal.querySelector('#cl-packages'); if (pk) pk.addEventListener('click', () => packagesWin());
-    if (sup()) modal.querySelectorAll('[data-book], [data-after], #cl-packages').forEach(x => x.remove());
+    if (sup()) modal.querySelectorAll('#cl-packages').forEach(x => x.remove());
   }
   // ---------- after the shoot (23 Nov 2026, Ravi; 035_after_shoot.sql) ----------
   // Services to deliver (ticked from the package items, or typed) with status + link; the family sees the status any time and the
@@ -622,6 +614,7 @@
         }
         w.events.forEach(e => { e.wedding = name; }); api.save(); if (window.MUTOS_APP && window.MUTOS_APP.changed) window.MUTOS_APP.changed(); api.renderBoard();
         lastSig.delete(w.key); await load(); await sync();
+        if (cp && cp.key === w.key) cp.key = nk;   // the open client page follows the new name
         api.toast(w.title + ' is now ' + name + ' (' + w.events.length + ' shoot' + (w.events.length > 1 ? 's' : '') + ').'); open();
       } catch (e) { api.toast('Could not rename: ' + (e.message || e)); btn.disabled = false; btn.textContent = 'Rename'; }
     });
@@ -1014,10 +1007,209 @@
     }));
   }
 
+  // ---------- one client's page (18 Dec 2026, Ravi: "There must be a dashboard for specific client when opened and remains there
+  // until I finally cut it. Back option at every stage, refresh option at every stage, final back takes to main page of that client
+  // where all buttons are present to click") ----------
+  // Tapping a client in the list opens this page. Every window opened from it (All details, After shoot, Gmails…) gets a bar with
+  // ‹ (back to this page), ↻ (reload) and where you are; closing such a window any way (✕, Esc, outside, its own Back / Save) comes
+  // back here. Only ✕ on this page closes the client; ‹ here goes to the Clients list. On a computer each client is a tab of its
+  // own (board.html?only=client&k=…, at most 5 client tabs); on a phone it is a full page, and comes back after a reload.
+  let cp = null, cpT = null;
+  const CP_KEY = 'mutos-client-open', CP_MAX_TABS = 5;
+  const Q = new URLSearchParams(location.search), IN_TAB = Q.get('only') === 'client';
+  const topTabs = () => { try { const T = window.top.MUTOS_TABS; return T && T.wide && T.wide() ? T : null; } catch (e) { return null; } };
+  const occOf = w => OCC[w.occasion] || OCC.wedding;
+  const clientUrl = w => '/board.html?only=client&k=' + encodeURIComponent(w.key) + '&t=' + encodeURIComponent(w.title) + '&i=' + encodeURIComponent(occOf(w)[1]);
+  const remember = k => { if (IN_TAB) return; try { if (k) sessionStorage.setItem(CP_KEY, k); else sessionStorage.removeItem(CP_KEY); } catch (e) {} };
+  function openClient(key) {
+    const w = weddings(true).find(x => x.key === key); if (!w) { api.toast('This client is not on the board any more.'); return; }
+    const T = topTabs();
+    let inline = false; try { inline = !!window.top.__mutosClientsInline; } catch (e) {}   // (tests that drive the client's page inline)
+    if (T && !IN_TAB && !inline) { T.open(clientUrl(w), { maxClients: CP_MAX_TABS }); return; }
+    clientPage(key);
+  }
+  function cpClose() {
+    if (IN_TAB) { const T = topTabs(); if (T && T.closeWin) { T.closeWin(window); return; } }
+    cp = null; remember(null); api.closeModal(); api.renderBoard();
+  }
+  function cpList() {
+    if (IN_TAB) { const T = topTabs(); if (T) { T.open('/board.html?only=clients'); return; } }
+    cp = null; remember(null); openList();
+  }
+  async function cpReload(again) {
+    try { await load(); } catch (e) { api.toast('Could not reload: ' + (e.message || e)); return; }
+    sync(); api.toast('Up to date.'); again();
+  }
+  const CP_CSS = '.cp-ov .sb-modal-x{display:none!important}.cp-ov>.mutos-pagebar{display:none!important}' +
+    '.cp-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line,rgba(42,30,34,.1));background:var(--bg,#fbf6f2);position:sticky;top:0;z-index:4;border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;flex:0 0 auto}' +
+    '.cp-ic{width:36px;height:36px;border-radius:18px;border:0;background:#fff;box-shadow:0 1px 4px rgba(42,30,34,.14);display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1;color:#2a1e22;cursor:pointer;flex:0 0 auto;padding:0}.cp-ic:hover{background:#fbf1ee}.cp-ic.spin{animation:cpSpin .8s linear infinite}@keyframes cpSpin{to{transform:rotate(360deg)}}' +
+    '.cp-crumbs{flex:1;min-width:0;font-size:13px;color:var(--muted,#6f5f63);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cp-crumbs a{color:var(--rose,#9e4f62);font-weight:600;cursor:pointer;text-decoration:none}.cp-crumbs b{color:#2a1e22}' +
+    '.cp-body{padding:12px 14px 18px;overflow-y:auto;flex:1;min-height:0}' +
+    '.cp-hero{background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(90,50,60,.07);padding:14px 16px;display:flex;gap:14px;align-items:center}' +
+    '.cp-av{width:52px;height:52px;border-radius:26px;background:#f4d9d0;display:flex;align-items:center;justify-content:center;font-size:24px;flex:0 0 auto}' +
+    '.cp-hero h2{margin:0;font-size:19px;font-weight:800;line-height:1.25}.cp-meta{font-size:12.5px;color:var(--muted,#6f5f63);margin-top:2px}.cp-meta a{color:inherit}' +
+    '.cp-pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.cp-pills .pill{font-size:11px}' +
+    '.cp-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0 0}.cp-st{background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 2px 10px rgba(90,50,60,.07);min-width:0}.cp-st small{display:block;font-size:11px;color:var(--muted,#6f5f63)}.cp-st b{font-size:15px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.cp-sec{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#6f5f63);margin:16px 2px 8px}' +
+    '.cp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}' +
+    '.cp-tile{position:relative;background:#fff;border:0;border-radius:12px;box-shadow:0 2px 10px rgba(90,50,60,.07);padding:12px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:80px;text-align:left;font:inherit;color:#2a1e22;cursor:pointer;text-decoration:none}.cp-tile:hover{box-shadow:0 3px 14px rgba(90,50,60,.14)}' +
+    '.cp-tile .g{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:15px}.cp-tile b{font-size:13px}.cp-tile small{font-size:11px;color:var(--muted,#6f5f63);line-height:1.3}' +
+    '.cp-tile .dot{position:absolute;top:8px;right:8px;background:#c9973f;color:#2a1e22;font-size:10px;font-weight:700;border-radius:8px;padding:1px 6px}' +
+    '.cp-g1{background:#f4d9d0}.cp-g2{background:#f2dfa7}.cp-g3{background:#e6d8ec}.cp-g4{background:#dcebe6}.cp-g5{background:#efe4d6}' +
+    '.cp-fns{background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(90,50,60,.07)}.cp-fn{display:flex;justify-content:space-between;gap:10px;padding:10px 14px;border-top:1px solid var(--line,rgba(42,30,34,.08));font-size:13px}.cp-fn:first-child{border:0}.cp-fn span{color:var(--muted,#6f5f63);font-size:12px;text-align:right}.cp-fn.past{opacity:.6}' +
+    '.cp-stray{margin-top:10px;background:#f2dfa7;color:#5c4410;border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.4}' +
+    '@media (max-width:700px){.cp-stats{grid-template-columns:repeat(2,1fr)}.cp-grid{grid-template-columns:repeat(3,1fr)}.cp-tile{align-items:center;text-align:center;min-height:74px;padding:10px 6px}.cp-tile small{display:none}.cp-hero{padding:12px}.cp-hero h2{font-size:17px}.cp-body{padding:10px 10px 18px}}';
+  const cpCss = () => { if (!document.getElementById('cp-css')) { const st = document.createElement('style'); st.id = 'cp-css'; st.textContent = CP_CSS; document.head.appendChild(st); } };
+  // keep the ‹ / ↻ bar on windows opened from a client's page
+  function cpBar(modal, crumbs, ids) {
+    const bar = document.createElement('div'); bar.className = 'cp-bar';
+    bar.innerHTML = '<button type="button" class="cp-ic" id="' + ids[0] + '" aria-label="Back" title="Back">‹</button><button type="button" class="cp-ic" id="' + ids[1] + '" aria-label="Reload" title="Reload">↻</button><div class="cp-crumbs">' + crumbs + '</div>' + (ids[2] ? '<button type="button" class="cp-ic" id="' + ids[2] + '" aria-label="Close this client" title="Close this client">✕</button>' : '');
+    modal.insertBefore(bar, modal.firstChild);
+    return bar;
+  }
+  function cpWire(bar, w) {
+    bar.querySelectorAll('[data-cpgo]').forEach(a => a.addEventListener('click', () => a.dataset.cpgo === 'list' ? cpList() : clientPage(w.key)));
+  }
+  function cpDecorate() {
+    const ov = document.getElementById('sb-active-modal'); if (!cp || !ov || ov.classList.contains('cp-ov')) return;
+    const modal = ov.querySelector('.sb-modal'); if (!modal) return;
+    const w = weddings(true).find(x => x.key === cp.key); if (!w) return;
+    cpCss(); ov.classList.add('cp-ov');
+    // outside the window: back to the client's page (never closes the client)
+    ov.addEventListener('click', e => { if (e.target === ov) { e.stopImmediatePropagation(); if (!ov.classList.contains('cp-page')) clientPage(cp.key); } }, true);
+    if (ov.classList.contains('cp-page')) return;
+    const t0 = ((modal.querySelector('.sb-modal-title') || {}).textContent || 'Window').trim();
+    const t = t0.replace(new RegExp('\\s*·\\s*' + w.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'), '').replace(new RegExp('^' + w.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'), 'Details');
+    const again = cp.again || (() => clientPage(cp.key));
+    const bar = cpBar(modal, '<a data-cpgo="list">Clients</a> › <a data-cpgo="page">' + esc(w.title) + '</a> › <b>' + esc(t) + '</b>', ['cp-sub-back', 'cp-sub-reload']);
+    cpWire(bar, w);
+    bar.querySelector('#cp-sub-back').addEventListener('click', () => clientPage(cp.key));
+    bar.querySelector('#cp-sub-reload').addEventListener('click', e => { e.currentTarget.classList.add('spin'); cpReload(again); });
+  }
+  // windows opened from a client's page remember how to open again (for ↻)
+  const track = fn => function () { const a = arguments; if (cp) cp.again = () => fn.apply(null, a); return fn.apply(this, a); };
+  afterWin = track(afterWin); booking = track(booking); gmails = track(gmails); fullWin = track(fullWin); dataWin = track(dataWin); histWin = track(histWin); answers = track(answers); renameWin = track(renameWin);
+
+  async function clientPage(key, opts) {
+    if (!api) return;
+    opts = opts || {};
+    cp = { key, again: null }; remember(key);
+    if (opts.reload || !links.length) { try { await load(); } catch (e) { const why = app.whyRefused ? await app.whyRefused(e) : null; api.toast(why || 'Could not load the client: ' + (e.message || e)); } }
+    if (!cp || cp.key !== key) return;   // closed or moved on while loading
+    const w = weddings(true).find(x => x.key === key);
+    cpCss();
+    if (!w) {
+      const m0 = api.makeModal('<div class="cp-body"><p class="sb-modal-empty">This client is not on the board any more (renamed, joined or its shoots were deleted).</p></div>', true);
+      m0.parentElement.classList.add('cp-ov', 'cp-page');
+      const b0 = cpBar(m0, '<a data-cpgo="list">Clients</a>', ['cp-back', 'cp-reload', 'cp-close']);
+      b0.querySelector('#cp-back').addEventListener('click', cpList); b0.querySelector('#cp-reload').addEventListener('click', () => clientPage(key, { reload: true })); b0.querySelector('#cp-close').addEventListener('click', cpClose);
+      b0.querySelectorAll('[data-cpgo]').forEach(a => a.addEventListener('click', cpList));
+      return;
+    }
+    if (IN_TAB) {
+      try { const u = new URL(location.href); u.searchParams.set('k', w.key); u.searchParams.set('t', w.title); u.searchParams.set('i', occOf(w)[1]); history.replaceState(history.state, '', u.pathname + u.search); } catch (e) {}
+      try { const T = topTabs(); if (T && T.retitle) T.retitle(window, occOf(w)[1] + ' ' + w.title); } catch (e) {}
+      document.title = w.title + ' · Muto\'s';
+    }
+    const today = api.todayStr(), s = stateOf(w), l = s.l, it = s.it, a = (it && it.data) || {}, occ = occOf(w), studio = !sup();
+    const cpl = a.couple || {}, two = w.occasion === 'anniversary' ? ['wife', 'husband'] : ['bride', 'groom'];
+    const couple = [cpl.bride, cpl.groom].filter(Boolean).join(' & ');
+    const next = w.events.find(e => e.date >= today), daysTo = next ? Math.round((Date.parse(next.date) - Date.parse(today)) / 86400000) : null;
+    const pend = claims.filter(x => x.wedding_key === key && x.status === 'pending').length, newReq = reqs.filter(x => x.wedding_key === key && x.status === 'new').length;
+    const mine = dels.filter(d => d.wedding_key === key), ready = mine.filter(d => d.status === 'ready' || d.status === 'delivered').length;
+    const mails = l ? (l.emails || []) : [];
+    const pill = (cls, t) => '<span class="pill ' + cls + '">' + esc(t) + '</span>';
+    const pills = (mails.length ? pill('ok', 'Gmail added (' + mails.length + ')') : pill('no', 'No client Gmail')) +
+      (l ? pill(s.cls === 'ok' ? 'ok' : s.cls === 'wait' ? 'wait' : 'mute', s.label) : '') +
+      (studio ? moneyPill(key) : '') + (studio && pend ? pill('wait', '₹ ' + pend + ' to check') : '') + (studio && newReq ? pill('wait', newReq + ' request' + (newReq > 1 ? 's' : '')) : '') +
+      (next ? pill('mute', (() => { const n = next.name.replace(new RegExp('^' + w.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'), ''); return (n ? 'Next: ' + n : 'Next function') + (daysTo === 0 ? ' today' : daysTo === 1 ? ' tomorrow' : ' in ' + daysTo + ' days'); })()) : pill('mute', 'All functions over'));
+    const sx = strays(w);
+    const m = money(key);
+    const stats = studio ? '<div class="cp-stats" id="cp-stats">' +
+      '<div class="cp-st"><small>Total</small><b id="cp-total">' + (m ? inr(m.b.total) : '…') + '</b></div>' +
+      '<div class="cp-st"><small>Paid</small><b id="cp-paid">' + (m ? inr(m.paid) : '…') + '</b></div>' +
+      '<div class="cp-st"><small>Photos &amp; films</small><b>' + (mine.length ? ready + ' of ' + mine.length + ' ready' : 'None listed') + '</b></div>' +
+      '<div class="cp-st"><small>Functions</small><b>' + w.events.filter(e => e.date < today).length + ' done · ' + w.events.filter(e => e.date >= today).length + ' coming</b></div></div>' : '';
+    const tile = (attr, g, ic, title, sub, dot, href) => (href ? '<a class="cp-tile" ' + attr + ' href="' + esc(href) + '" target="_blank" rel="noopener">' : '<button type="button" class="cp-tile" ' + attr + '>') +
+      (dot ? '<span class="dot">' + esc(dot) + '</span>' : '') + '<span class="g cp-g' + g + '" aria-hidden="true">' + ic + '</span><b>' + esc(title) + '</b><small>' + esc(sub) + '</small>' + (href ? '</a>' : '</button>');
+    const k = esc(key), hasBook = bookings.some(b => b.wedding_key === key);
+    const tiles = [
+      studio ? tile('data-full="' + k + '"', 1, '📋', 'All details', 'Everything in one place') : '',
+      studio ? tile('data-after="' + k + '"', 2, '🎞', 'After shoot', mine.length ? ready + ' of ' + mine.length + ' ready' : 'Deliveries, links, payments', pend ? '₹' : newReq ? String(newReq) : '') : '',
+      studio ? tile('data-book="' + k + '"', 4, '₹', hasBook ? 'Package & payments' : 'Add package', hasBook ? 'Plan and instalments' : 'Price and what is delivered') : '',
+      l ? tile('data-mails="' + k + '"', 3, '✉', 'Gmails (' + mails.length + ')', mails.length ? 'Who can sign in' : 'Nobody can sign in yet') : tile('data-make="' + k + '"', 3, '✉', 'Add client Gmail', 'So the client can sign in'),
+      l ? tile('data-open="' + k + '"', 1, '👁', 'Client\'s page', 'Open & edit as them', '', previewOf(l)) : '',
+      it && it.updated_at ? tile('data-see="' + k + '"', 2, '💬', 'See answers', it.submitted_at ? 'Sent ' + dayName(String(it.submitted_at).slice(0, 10)) : 'Filling, not sent yet', s.fresh ? 'new' : '') : '',
+      tile('data-data="' + k + '"', 5, '💽', 'Data copied', 'Drives and folders'),
+      studio ? tile('data-hist="' + k + '"', 5, '🕑', 'History', 'Cards, forms, payments') : '',
+      mails.length ? tile('data-wa="' + k + '"', 4, '✆', 'WhatsApp', 'Sign-in message', '', '#') : '',
+      studio ? tile('data-ren="' + k + '"', 5, '✎', 'Rename', 'Change the client\'s name') : '',
+      studio ? tile('data-quote="' + k + '"', 3, '📄', 'New quotation', 'In the Sales desk', '', '/sales.html?new=quotation&client=' + encodeURIComponent(key)) : ''
+    ].join('');
+    const fnName = ev => ev.name.replace(new RegExp('^' + w.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'), '') || ev.name;
+    const fns = w.events.map(ev => { const x = a[ev.id] || {}, ok = x.time && x.venue;
+      return '<div class="cp-fn' + (ev.date < today ? ' past' : '') + '" data-ev="' + esc(ev.id) + '"><div><b>' + esc(fnName(ev)) + '</b> · ' + esc(dayName(ev.date) + (ev.slot ? ' · ' + ev.slot : '')) + '</div><span>' + esc(ev.location ? ev.location.slice(0, 60) : ok ? 'Client gave the venue' : 'No venue yet') + '</span></div>'; }).join('');
+    const html = '<div class="cp-body" id="cp-body"><div class="cp-hero"><div class="cp-av" aria-hidden="true">' + occ[1] + '</div><div style="min-width:0;flex:1"><h2 id="cp-title">' + esc(w.title) + '</h2>' +
+      '<div class="cp-meta">' + esc(occ[0]) + (couple ? ' · ' + esc(couple) : '') + (w.phone ? ' · <a href="tel:' + esc(w.phone) + '">' + esc(w.phone) + '</a>' : '') + ' · ' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '')) + '</div>' +
+      '<div class="cp-pills">' + pills + '</div></div></div>' +
+      (sx.length ? '<div class="cp-stray">Same phone, but not under this client (the client will not see them): <b>' + esc(sx.map(e => e.name + ' (' + dayName(e.date) + ')').join(', ')) + '</b>' + (w.key.startsWith('w:') && studio ? ' <button type="button" class="sb-btn-sm" id="cp-join">Join them</button>' : '') + '</div>' : '') +
+      stats + '<div class="cp-sec">Open</div><div class="cp-grid" id="cp-tiles">' + tiles + '</div>' +
+      '<div class="cp-sec">Functions</div><div class="cp-fns">' + fns + '</div></div>';
+    const modal = api.makeModal(html, true);
+    const ov = modal.parentElement; ov.classList.add('cp-page'); modal.classList.add('cp-modal');
+    const bar = cpBar(modal, '<a data-cpgo="list">Clients</a> › <b>' + esc(w.title) + '</b>', ['cp-back', 'cp-reload', 'cp-close']);
+    cpDecorate();
+    cpWire(bar, w);
+    bar.querySelector('#cp-back').addEventListener('click', cpList);
+    bar.querySelector('#cp-reload').addEventListener('click', e => { e.currentTarget.classList.add('spin'); cpReload(() => clientPage(key)); });
+    bar.querySelector('#cp-close').addEventListener('click', cpClose);
+    const on = (q, f) => { const el = modal.querySelector(q); if (el) el.addEventListener('click', f); };
+    on('[data-full]', () => fullWin(w, () => clientPage(key)));
+    on('[data-after]', () => afterWin(w));
+    on('[data-book]', () => booking(w));
+    on('[data-mails]', () => gmails(w)); on('[data-make]', () => gmails(w));
+    on('[data-see]', () => answers(w));
+    on('[data-data]', () => dataWin(w, () => clientPage(key)));
+    on('[data-hist]', () => histWin(w, () => clientPage(key)));
+    on('[data-ren]', () => renameWin(key));
+    { const wa = modal.querySelector('[data-wa]'); if (wa) { const msg = 'Namaste! This is Muto\'s. For ' + w.title + ', please fill in the details of each function (start time, venue, address and a contact person at the venue) so our team reaches on time.\n\nOpen ' + linkOf() + ' and sign in with ' + mails.join(' or ') + '\n\nIt takes about 5 minutes and you can change it any time. Thank you!';
+      wa.href = 'https://wa.me/' + (digits(w.phone) || '') + '?text=' + encodeURIComponent(msg); } }
+    { const q = modal.querySelector('[data-quote]'); if (q) q.addEventListener('click', e => { const u = q.getAttribute('href'); const T = topTabs(); if (T) { e.preventDefault(); T.open(u); } else if (window.MUTOS_GO) { e.preventDefault(); window.MUTOS_GO(u); } }); if (q) q.removeAttribute('target'); }
+    on('#cp-join', () => {
+      const name = w.events[0].wedding; if (!name || !sx.length) return;
+      if (!confirm('Put ' + sx.map(e => e.name).join(', ') + ' into "' + name + '"? The client will then see ' + (sx.length > 1 ? 'them' : 'it') + ' on their page too.')) return;
+      sx.forEach(e => { e.wedding = name; }); api.save(); if (window.MUTOS_APP && window.MUTOS_APP.changed) window.MUTOS_APP.changed(); api.renderBoard();
+      api.toast(sx.length + ' function' + (sx.length > 1 ? 's' : '') + ' joined to ' + name + '.'); clientPage(key);
+    });
+    // the money boxes also count the client's bills in the Sales desk (client_money, 043)
+    if (studio) {
+      try { const c0 = await app.client(), r = await c0.rpc('client_money', { p_key: key });
+        if (!r.error && r.data && !r.data.error && modal.isConnected) { const tot = Number(r.data.total) || 0, pd = Number(r.data.paid) || 0;
+          modal.querySelector('#cp-total').textContent = tot ? inr(tot) : 'No package or bills'; modal.querySelector('#cp-paid').textContent = tot ? inr(pd) + ' · ' + Math.round(pd * 100 / tot) + '%' : inr(pd); return; } } catch (e) {}
+      if (modal.isConnected) { if (!m) { modal.querySelector('#cp-total').textContent = 'No package'; modal.querySelector('#cp-paid').textContent = '—'; } else modal.querySelector('#cp-paid').textContent = inr(m.paid) + (Number(m.b.total) ? ' · ' + Math.round(m.paid * 100 / Number(m.b.total)) + '%' : ''); }
+    }
+  }
+  // a window opened from a client's page closing without another one: the client's page comes back
+  const cpWatch = () => new MutationObserver(() => {
+    if (!cp) return;
+    cpDecorate();
+    clearTimeout(cpT); cpT = setTimeout(() => { if (cp && !document.getElementById('sb-active-modal')) clientPage(cp.key); }, 120);
+  }).observe(document.body, { childList: true });
+  if (document.body) cpWatch(); else document.addEventListener('DOMContentLoaded', cpWatch);
+  // Esc: back to the client's page from a window; on the page itself it does nothing (✕ closes the client)
+  window.addEventListener('keydown', e => {
+    if (!cp || e.key !== 'Escape' || document.getElementById('mutos-ctx')) return;
+    const ov = document.getElementById('sb-active-modal'); if (!ov) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (!ov.classList.contains('cp-page')) clientPage(cp.key);
+  }, true);
+
   window.MUTOS_CLIENTS = {
-    attach(a) { const first = !api; api = a; if (first) { load().then(() => { sync(); document.dispatchEvent(new Event('mutos:updates')); }).catch(() => {}); setInterval(() => load().then(sync).catch(() => {}), 10 * 60 * 1000); } },
+    attach(a) { const first = !api; api = a; if (first) { load().then(() => { sync(); document.dispatchEvent(new Event('mutos:updates'));
+      try { const k = sessionStorage.getItem(CP_KEY), nav = (performance.getEntriesByType('navigation')[0] || {}).type; if (k && !IN_TAB && nav === 'reload' && !document.getElementById('sb-active-modal')) clientPage(k); else if (k && nav !== 'reload') remember(null); } catch (e) {}
+    }).catch(() => {}); setInterval(() => load().then(sync).catch(() => {}), 10 * 60 * 1000); } },
     changed() { clearTimeout(this._t); this._t = setTimeout(sync, 3500); },
-    open, summary, money, payments: () => payWin(), requests: () => reqWin(), expired: () => expiredWin(), review: () => reviewWin(), _afterWin: k => afterWin(weddings(true).find(w => w.key === k)), data: () => { if (!api) { alert('The board is still loading.'); return; } findData(null); }, _dataWin: (k) => dataWin(weddings(true).find(w => w.key === k), null), _weddings: () => weddings(), _sync: sync, _load: load,
+    open: opts => { if (cp) { cp = null; remember(null); } return openList(opts); }, page: (k, o) => clientPage(k, o), openClient, _cp: () => cp, summary, money, payments: () => payWin(), requests: () => reqWin(), expired: () => expiredWin(), review: () => reviewWin(), _afterWin: k => afterWin(weddings(true).find(w => w.key === k)), data: () => { if (!api) { alert('The board is still loading.'); return; } findData(null); }, _dataWin: (k) => dataWin(weddings(true).find(w => w.key === k), null), _weddings: () => weddings(), _sync: sync, _load: load,
     packages() { if (!api) { alert('The board is still loading.'); return; } load().then(packagesWin).catch(e => api.toast('Could not load packages: ' + (e.message || e))); }
   };
 })();
