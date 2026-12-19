@@ -159,7 +159,7 @@ if (/\.workers\.dev$/i.test(location.hostname)) location.replace(window.MUTOS_CO
 // by themselves, the folders and subfolders stay ("Vishesh Haldi & Sangeet/Videos Cine (X2)"). Only the box changes, before Save;
 // nothing already saved is touched. The disk's name is handed to the page (event "mutos-path") to pick or check the drive.
 (function () {
-  const BOXES = ['cp-folder', 'it-p', 'fo-p', 'mv-to', 'xd-path'];
+  const BOXES = ['cp-folder', 'it-p', 'fo-p', 'mv-to', 'xd-path', 'xf-path'];
   function clean(text) {
     let t = String(text == null ? '' : text).trim(), volume = '';
     const raw = t;

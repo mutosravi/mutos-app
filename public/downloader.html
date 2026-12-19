@@ -64,7 +64,7 @@
 </style>
 <script src="/config.js"></script>
 <script src="/app-core.js"></script><script src="/nav.js"></script>
-<script src="/work-core.js"></script>
+<script src="/work-core.js"></script><script src="/folder-picker.js"></script>
 <script src="/dl-engine.js"></script>
 </head>
 <body>
@@ -249,6 +249,12 @@
       (j.nas ? '' : '<p class="m">Copy the folder from this computer onto that drive first (or download straight onto it), then add it here.</p>') +
       '<div class="pillrow"><button type="button" class="pillbtn light" id="rg-x">Cancel</button><button type="button" class="pillbtn" id="rg-go">Add to the drive</button></div><p class="m" id="rg-err" style="color:#8a2e1e"></p>');
     const g = s => bg.querySelector(s), err = m => { g('#rg-err').textContent = m; };
+    // 📁 browse the picked drive folder by folder (19 Dec 2026)
+    if (window.MutosFolderPicker) window.MutosFolderPicker.attach(g('#it-p'), async () => {
+      const d = drives.find(x => x.id === g('#rg-d').value); if (!d) { err('Pick the drive first.'); return null; }
+      const out = []; for (let from = 0; from < 100000; from += 1000) { const r = await c.from('drive_items').select('path,size_label,files').eq('drive', d.id).is('removed_at', null).order('id').range(from, from + 999); if (r.error || !r.data) break; out.push(...r.data); if (r.data.length < 1000) break; }
+      return { root: d.name, key: d.id, lines: out };
+    });
     g('#rg-x').addEventListener('click', () => bg.remove());
     g('#rg-go').addEventListener('click', async () => {
       const d = drives.find(x => x.id === g('#rg-d').value);

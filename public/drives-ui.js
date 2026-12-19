@@ -185,70 +185,172 @@
       try { const s = await c.auth.getSession(); const tok = s && s.data && s.data.session && s.data.session.access_token; if (tok) fetch('/api/notify-drive', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ id }) }).catch(() => {}); } catch (e) {}
     }
 
+    // ---------- a drive like a file browser (19 Dec 2026, Ravi: "give a select button which remains permanent on top right just like
+    // ios … once selected the three dot button gives option to copy, move, rename and delete"; "make that three dots option button
+    // permanent with options like add new folder"; "App should behave clean and professional and not descriptive"): the page shows
+    // only the path and the folders. ⋯ = the drive's options; Select → tap rows → ⋯ = Copy · Move · Rename · Delete.
+    // Nothing pops up over the list (the old move bar at the bottom is gone). Tap = open, only in Select mode does a tap pick.
+    const DRV_CSS = '.dh{position:sticky;top:-20px;margin:-20px -18px 6px;padding:14px 18px 10px;background:var(--surface,#fff);z-index:3;border-bottom:1px solid var(--line,rgba(42,30,34,.1));border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0}' +
+      '.dh-row{display:flex;align-items:center;gap:6px}.dh-t{flex:1;min-width:0;margin:0 !important;font-size:18px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.dh-txt{border:0;background:transparent;font:inherit;font-size:15px;font-weight:700;color:var(--rose,#9e4f62);padding:6px 8px;cursor:pointer}' +
+      '.dh-ic{width:36px;height:36px;border-radius:18px;border:0;background:var(--bg,#fbf6f2);box-shadow:0 1px 4px rgba(42,30,34,.14);font-size:18px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink,#2a1e22);padding:0;flex:0 0 auto}' +
+      '.dh-ic.on{background:var(--rose,#9e4f62);color:#fff}.dh-ic:disabled{opacity:.4;cursor:default}' +
+      '.dh-info{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--muted,#6f5f63);min-height:18px}.dh-bar{flex:1;height:5px;border-radius:3px;background:var(--sand,#efe4d6);overflow:hidden}.dh-bar i{display:block;height:100%;background:var(--rose,#9e4f62)}' +
+      '.dh-info .x{font-weight:700}.dh-pend{margin:8px 0 0 !important;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.dh-pend span{flex:1;min-width:140px}' +
+      '#dtree .drow{display:flex;width:100%;align-items:center;gap:10px;border:0;border-top:1px solid var(--line,rgba(42,30,34,.08));background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;padding:10px 2px}' +
+      '#dtree .drow:first-of-type{border-top:0}#dtree .drow.picked{background:#fbf1ee}#dtree .dfi{width:34px;height:28px;border-radius:6px;background:#f6e7c1;display:flex;align-items:center;justify-content:center;font-size:16px;flex:0 0 auto}#dtree .dfi.f{background:#e6d8ec}' +
+      '#dtree .dnm{flex:1;min-width:0}#dtree .dnm b{display:block;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis}#dtree .dnm small{font-size:12px;color:var(--muted,#6f5f63)}' +
+      '#dtree .dbd{display:inline-flex;flex-direction:column;align-items:flex-end;flex:0 0 auto}#dtree .dgo{color:var(--muted,#6f5f63);font-size:18px;flex:0 0 auto}' +
+      '#dtree .dci{width:22px;height:22px;border-radius:11px;border:1.8px solid rgba(42,30,34,.3);flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px}#dtree .picked .dci{background:var(--rose,#9e4f62);border-color:var(--rose,#9e4f62)}' +
+      '#dtree .dfoot{margin-top:8px;padding-top:8px;border-top:1px solid var(--line,rgba(42,30,34,.08));font-size:12px;color:var(--muted,#6f5f63)}#dtree .dempty{padding:18px 0;text-align:center;color:var(--muted,#6f5f63);font-size:13.5px}' +
+      '.dmenu{position:fixed;z-index:1350;min-width:220px;max-width:min(300px,calc(100vw - 24px));background:#fff;border-radius:14px;box-shadow:0 12px 34px rgba(42,30,34,.24);overflow:hidden;padding:4px 0}' +
+      '.dmenu button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;font:inherit;font-size:14.5px;color:var(--ink,#2a1e22);text-align:left;padding:10px 14px;cursor:pointer}.dmenu button:hover{background:var(--bg,#fbf6f2)}' +
+      '.dmenu button[disabled]{color:rgba(42,30,34,.32);cursor:default;background:none}.dmenu .dm-ic{width:20px;text-align:center;flex:0 0 auto}.dmenu small{margin-left:auto;font-size:12px;color:var(--muted,#6f5f63)}.dmenu .dm-del{color:var(--no-ink,#7a2d1e)}' +
+      '.dmenu .dm-sep{height:6px;background:var(--bg,#fbf6f2);margin:4px 0}.dmenu .dm-on::after{content:"✓";margin-left:auto;color:var(--rose,#9e4f62);font-weight:700}' +
+      '.fo-kv{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line,rgba(42,30,34,.08));font-size:14px}.fo-kv>span:first-child{color:var(--muted,#6f5f63)}.fo-kv>span:last-child{text-align:right}' +
+      '@media (max-width:700px){.dh-x{display:none}.dh .dh-t{display:none}.dh .dh-row{justify-content:flex-end}}';
+    const drvCss = () => { if (!document.getElementById('drv-css')) { const st = document.createElement('style'); st.id = 'drv-css'; st.textContent = DRV_CSS; document.head.appendChild(st); } };
+    // one small menu under a button; an entry with kids opens its own list (Sort, Show)
+    function menu(btn, list) {
+      document.querySelectorAll('.dmenu').forEach(x => x.remove());
+      const m = document.createElement('div'); m.className = 'dmenu'; m.setAttribute('role', 'menu');
+      const tidy = L => L.filter(Boolean).filter((x, i, A) => !(x === '-' && (i === 0 || A[i - 1] === '-' || i === A.length - 1)));
+      const draw = (L0, back) => { const L = tidy(L0);
+        m.innerHTML = (back ? '<button type="button" data-dmb><span class="dm-ic">‹</span>' + esc(back) + '</button><div class="dm-sep"></div>' : '') +
+          L.map((x, i) => x === '-' ? '<div class="dm-sep"></div>' : '<button type="button" role="menuitem" data-mi="' + i + '" data-m="' + esc(x.k || '') + '"' + (x.dis ? ' disabled' : '') + ' class="' + (x.danger ? 'dm-del' : '') + (x.on ? ' dm-on' : '') + '"><span class="dm-ic">' + (x.ic || '') + '</span>' + esc(x.label) + (x.sub ? '<small>' + esc(x.sub) + '</small>' : x.kids ? '<small>›</small>' : '') + '</button>').join('');
+        const LL = L;
+        m.querySelectorAll('[data-mi]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); const x = LL[+b.dataset.mi]; if (!x || x === '-' || x.dis) return;
+          if (x.kids) { draw(x.kids, x.label); return; } close(); x.run(); }));
+        const bk = m.querySelector('[data-dmb]'); if (bk) bk.addEventListener('click', e => { e.stopPropagation(); draw(list); });
+      };
+      const close = () => { m.remove(); btn.classList.remove('on'); document.removeEventListener('click', outside, true); document.removeEventListener('keydown', esc2, true); };
+      const outside = e => { if (!m.contains(e.target) && e.target !== btn) close(); };
+      const esc2 = e => { if (e.key === 'Escape') { e.stopImmediatePropagation(); close(); } };
+      draw(list); document.body.appendChild(m); btn.classList.add('on');
+      const r = btn.getBoundingClientRect();
+      m.style.top = Math.min(r.bottom + 6, window.innerHeight - m.offsetHeight - 8) + 'px';
+      m.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+      setTimeout(() => { document.addEventListener('click', outside, true); document.addEventListener('keydown', esc2, true); }, 0);
+      return { close };
+    }
+    const virt = d => window.MutosFolderPicker ? window.MutosFolderPicker.extra(d.id) : new Set();
+    const linesFor = id => items.filter(it => it.drive === id).map(it => ({ path: pathOf(it), size_label: it.size_label, files: filesOf(it), _it: it }));
+    const pickerCtx = id => { const dd = drives.find(x => x.id === id) || {}; return { root: dd.name, key: id, lines: linesFor(id), badge: ls => backupBadge(ls.map(l => l._it).filter(Boolean)) }; };
+    const reopen = async (id, P) => { document.querySelectorAll('.sheet-bg').forEach(x => { if (x.querySelector('#dtree, .fo-crumbs, #xf-go, #it-add, #dremoved, #dhist, #dr-go, #nf-go')) x.remove(); }); await refresh(); openDrive(drives.find(x => x.id === id), P || ''); };
+
     async function openDrive(d, startPath) {
       if (!d) return;
-      const its = items.filter(it => it.drive === d.id), pm = pendingOf(d);
-      const bg = W.sheet('<h3>' + esc(d.name) + '</h3><p class="sub" style="margin:-4px 0 8px">' + esc([[d.size_label, d.kind].filter(Boolean).join(' '), d.model, d.format, d.owner_type === 'client' ? 'client drive' + (d.client_name && d.client_name !== d.name ? ': ' + d.client_name : '') : 'studio drive'].filter(Boolean).join(' · ')) + '</p>' +
-        '<div class="ans ' + (pm ? 'wait' : d.status !== 'in_use' ? 'no' : 'ok') + '" style="margin:0 0 10px"><b>' + esc(holderText(d)) + '</b>' + (pm ? ' · given to ' + esc(nameOf(pm.to_person)) + ', waiting for them to accept' + (pm.note ? ' (' + esc(pm.note) + ')' : '') : '') + (d.free_label || d.cleaned_on ? '<br>' + esc([d.free_label ? d.free_label + ' free' : '', d.cleaned_on ? 'cleaned ' + W.dayLong(d.cleaned_on) : ''].filter(Boolean).join(' · ')) : '') + (d.notes ? '<br>' + esc(d.notes) : '') + '</div>' +
-        '<div class="pillrow" style="margin-bottom:8px">' +
-          (pm && forMe(pm) ? '<button type="button" class="pillbtn light" id="dno">Not received</button><button type="button" class="pillbtn" id="dyes">I have it ✓</button>'
-            : (canGive(d) ? '<button type="button" class="pillbtn" id="dgive">' + (d.holder ? 'Give to someone' : 'Give out') + '</button>' : '') + (pm && (opts.staff || pm.given_by === opts.email) ? '<button type="button" class="pillbtn light" id="dcancel">Take back the handover</button>' : opts.staff ? '<button type="button" class="pillbtn light" id="dedit">Edit details</button>' : '')) + '</div>' +
-        '<div id="dtree"></div>' +
-        (canEdit(d) ? '<div id="addbox"><div class="form-grid" style="margin-top:8px"><label class="wide">Folder<input class="in" id="it-p" list="dl-path" maxlength="200" placeholder="e.g. Jyoti/Haldi/Candid"></label><label class="wide">Wedding or event<input class="in" id="it-t" list="dl-wed" maxlength="160" placeholder="e.g. Jyoti & Amit · Haldi"></label>' +
-          '<label>What<select class="in" id="it-w">' + WHAT.map(([k, l]) => '<option value="' + k + '">' + l + '</option>').join('') + '</select></label><label>Size<input class="in" id="it-s" maxlength="20" placeholder="e.g. 600 GB"></label>' +
-          '<label>Files<input class="in" id="it-f" type="number" min="0" inputmode="numeric" placeholder="e.g. 812"></label>' +
-          '<label class="wide">Note<input class="in" id="it-n" maxlength="300" placeholder="optional"></label></div><button type="button" class="pillbtn light" id="it-add" style="width:100%">＋ Add to this drive</button></div>' : '') +
-        (opts.staff && d.status === 'in_use' ? '<button type="button" class="pillbtn light" id="dclean" style="width:100%;margin-top:8px">Cleaned this drive</button>' : '') +
-        (opts.owner ? '<p style="margin-top:10px"><button type="button" class="x" id="dfix">Correct where it is</button></p>' : '') +
-        (opts.staff ? '<div id="dremoved"></div>' : '') +
-        '<h4>History</h4><div id="dhist" class="sub">Loading…</div>' +
-        '<div class="pillrow" style="margin-top:12px"><button type="button" class="pillbtn light" id="dclose">Close</button></div>' +
-        '<datalist id="dl-wed">' + (opts.weddings || []).map(w => '<option value="' + esc(w.title) + '">').join('') + '</datalist>' +
-        '<datalist id="dl-path">' + [...new Set(its.flatMap(it => { const segs = (it.path || '').split('/').filter(Boolean); return segs.map((x, i) => segs.slice(0, i + 1).join('/')); }))].sort().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>');
+      drvCss();
+      const its = items.filter(it => it.drive === d.id), pm = pendingOf(d), edit = canEdit(d) && d.status === 'in_use';
+      const cap = gbOf(d.size_label), used = sumGb(its);
+      const free = d.free_label ? d.free_label + ' free' : cap ? gbText(Math.max(0, cap - used)) + ' free' : '';
+      const where = d.status !== 'in_use' ? STATUS[d.status] || d.status : holderText(d).replace('In the office', 'Office');
+      const bg = W.sheet('<div class="dh"><div class="dh-row"><h3 class="dh-t" id="dtitle">💽 ' + esc(d.name) + '</h3>' +
+          (edit ? '<button type="button" class="dh-txt" id="dsel">Select</button>' : '') +
+          '<button type="button" class="dh-ic" id="dmore" aria-label="More options">⋯</button><button type="button" class="dh-ic dh-x" id="dclose" aria-label="Close">✕</button></div>' +
+          '<div class="dh-info" id="dinfo"></div>' +
+          (pm && forMe(pm) ? '<div class="ans wait dh-pend"><span>' + esc(d.name) + ' handed to you' + (pm.note ? ' · ' + esc(pm.note) : '') + '</span><button type="button" class="pillbtn light" id="dno">Not received</button><button type="button" class="pillbtn" id="dyes">I have it ✓</button></div>'
+            : pm ? '<div class="ans wait dh-pend"><span>→ ' + esc(nameOf(pm.to_person)) + ' · waiting</span></div>' : '') + '</div>' +
+        '<div id="dtree"></div>');
+      const st = bg._st = { d, P: '', sel: false, picks: new Set(), info: '<span>' + esc(where) + '</span>' + (cap ? '<span class="dh-bar"><i style="width:' + Math.min(100, Math.round(used / cap * 100)) + '%' + (used / cap > 0.9 ? ';background:var(--no-ink,#b23a26)' : '') + '"></i></span>' : '<span style="flex:1"></span>') + '<span>' + esc(free) + '</span>' };
       const g = id => bg.querySelector(id), on = (id, f) => { const x = g(id); if (x) x.addEventListener('click', f); };
       on('#dclose', () => bg.remove());
       on('#dyes', () => answer(pm.id, true)); on('#dno', () => answer(pm.id, false));
-      on('#dcancel', async () => { if (await rpc('drive_cancel', { p_move: pm.id }, 'Handover taken back.')) { bg.remove(); await refresh(); } });
-      on('#dedit', () => { bg.remove(); editDrive(d); });
-      on('#dgive', () => give(d, bg));
-      on('#dfix', () => fix(d, bg));
-      on('#dclean', () => clean(d, its, bg));
-      on('#it-add', async () => {
-        const t = g('#it-t').value.trim(); if (!t) { toast('Write the wedding or event.', true); return; }
+      on('#dsel', () => { st.sel = !st.sel; st.picks.clear(); drawTree(bg, d, items.filter(x => x.drive === d.id), st.P); });
+      on('#dmore', e => {
+        const its2 = items.filter(x => x.drive === d.id);
+        if (st.sel) { selMenu(e.currentTarget, bg); return; }
+        const LV = [['all', 'All'], ['none', 'No backup'], ['part', 'Partly backed up'], ['once', 'Single backup'], ['twice', 'Double backup +']];
+        const TS = [['name', 'Name'], ['new', 'Newest'], ['old', 'Oldest'], ['big', 'Biggest'], ['small', 'Smallest'], ['files', 'Most files']];
+        const redraw = () => drawTree(bg, d, items.filter(x => x.drive === d.id), st.P);
+        menu(e.currentTarget, [
+          edit ? { k: 'newfolder', ic: '📁', label: 'New folder', run: () => newFolder(d, bg) } : null,
+          edit ? { k: 'add', ic: '＋', label: 'Add data here', run: () => addSheet(d, st.P) } : null,
+          edit ? '-' : null,
+          its2.length ? { k: 'sort', ic: '↕', label: 'Sort', sub: (TS.find(x => x[0] === tSort) || TS[0])[1], kids: TS.map(([k, l]) => ({ k: 'sort-' + k, label: l, on: tSort === k, run: () => { tSort = k; try { localStorage.setItem('mutos-tree-sort', k); } catch (x) {} redraw(); } })) } : null,
+          its2.length ? { k: 'show', ic: '◐', label: 'Show', sub: (LV.find(x => x[0] === tLvl) || LV[0])[1], kids: LV.map(([k, l]) => ({ k: 'show-' + k, label: l, on: tLvl === k, run: () => { tLvl = k; redraw(); } })) } : null,
+          '-',
+          pm && (opts.staff || pm.given_by === opts.email) ? { k: 'takeback', ic: '↩', label: 'Take back the handover', run: async () => { if (await rpc('drive_cancel', { p_move: pm.id }, 'Handover taken back.')) { bg.remove(); await refresh(); } } }
+            : !pm && canGive(d) ? { k: 'give', ic: '⇄', label: 'Hand over', run: () => give(d, bg) } : null,
+          opts.staff ? { k: 'deleted', ic: '🗑', label: 'Recently deleted', run: () => deletedSheet(d) } : null,
+          { k: 'history', ic: '🕑', label: 'History', run: () => historySheet(d) },
+          opts.staff ? { k: 'details', ic: '✎', label: 'Drive details', run: () => { bg.remove(); editDrive(d); } } : null,
+          opts.staff && d.status === 'in_use' ? { k: 'clean', ic: '✓', label: 'Mark drive cleaned', run: () => clean(d, its2, bg) } : null,
+          opts.owner ? { k: 'fix', ic: '⌖', label: 'Correct where it is', run: () => fix(d, bg) } : null
+        ]);
+      });
+      const sp = startPath && (its.some(it => under(it, startPath)) || [...virt(d)].some(p => p === startPath || p.startsWith(startPath + '/'))) ? startPath : '';
+      drawTree(bg, d, its, sp);
+    }
+    function newFolder(d, bg) {
+      const st = bg._st, P = st.P;
+      const s = W.sheet('<h3>New folder</h3><p class="sub" style="margin:-4px 0 10px">💽 ' + esc([d.name].concat(P ? P.split('/') : []).join(' › ')) + '</p>' +
+        '<div class="form-grid"><label class="wide">Name<input class="in" id="nf-name" maxlength="80" data-nosuggest autocomplete="off"></label></div>' +
+        '<div class="pillrow"><button type="button" class="pillbtn light" id="nf-x">Cancel</button><button type="button" class="pillbtn" id="nf-go">Create</button></div>');
+      const i = s.querySelector('#nf-name'); setTimeout(() => i.focus(), 50);
+      const go = () => { const name = i.value.trim().replace(/\//g, ' ').replace(/\s+/g, ' '); if (!name) { toast('Type a name.', true); return; }
+        const p = (P ? P + '/' : '') + name, its = items.filter(x => x.drive === d.id);
+        if (its.some(it => under(it, p)) || virt(d).has(p)) { toast('"' + name + '" is already here.', true); return; }
+        virt(d).add(p); s.remove(); drawTree(bg, d, its, p); };
+      s.querySelector('#nf-go').addEventListener('click', go); s.querySelector('#nf-x').addEventListener('click', () => s.remove());
+      i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    }
+    function addSheet(d, P) {
+      const s = W.sheet('<h3>Add data</h3><div class="form-grid"><label class="wide">Folder<input class="in" id="it-p" maxlength="200" placeholder="Top of ' + esc(d.name) + '" value="' + esc(P || '') + '" data-nosuggest></label>' +
+        '<label class="wide">Client · function<input class="in" id="it-t" list="dl-wed" maxlength="160" placeholder="e.g. Jyoti & Amit · Haldi"></label>' +
+        '<label>Type<select class="in" id="it-w">' + WHAT.map(([k, l]) => '<option value="' + k + '">' + l + '</option>').join('') + '</select></label><label>Size<input class="in" id="it-s" maxlength="20" placeholder="600 GB"></label>' +
+        '<label>Files<input class="in" id="it-f" type="number" min="0" inputmode="numeric" placeholder="812"></label>' +
+        '<label class="wide">Note<input class="in" id="it-n" maxlength="300"></label></div>' +
+        '<div class="pillrow"><button type="button" class="pillbtn light" id="it-x">Cancel</button><button type="button" class="pillbtn" id="it-add">Add</button></div>' +
+        '<datalist id="dl-wed">' + (opts.weddings || []).map(w => '<option value="' + esc(w.title) + '">').join('') + '</datalist>');
+      const g = q2 => s.querySelector(q2);
+      if (window.MutosFolderPicker) window.MutosFolderPicker.attach(g('#it-p'), () => pickerCtx(d.id));
+      watchPath(s, 'it-p', d.name);
+      g('#it-x').addEventListener('click', () => s.remove());
+      g('#it-add').addEventListener('click', async () => {
+        const t = g('#it-t').value.trim(); if (!t) { toast('Write the client and function.', true); return; }
         const w = (opts.weddings || []).find(x => x.title.toLowerCase() === t.toLowerCase().split(' · ')[0]);
-        const fv = g('#it-f').value.trim(), row = { drive: d.id, title: t, path: (g('#it-p').value || '').trim() || null, what: g('#it-w').value, size_label: g('#it-s').value.trim() || null, note: g('#it-n').value.trim() || null, wedding_key: w ? w.key : null };
+        const path = g('#it-p').value.split('/').map(x => x.trim()).filter(Boolean).join('/') || null;
+        const fv = g('#it-f').value.trim(), row = { drive: d.id, title: t, path, what: g('#it-w').value, size_label: g('#it-s').value.trim() || null, note: g('#it-n').value.trim() || null, wedding_key: w ? w.key : null };
         if (fv) row.files = Math.max(0, Math.round(Number(fv)) || 0);
         const { error } = await c.from('drive_items').insert(row);
         if (error) { toast('Could not add: ' + error.message, true); return; }
-        bg.remove(); await refresh(); toast('Added to ' + d.name + '.'); openDrive(drives.find(x => x.id === d.id));
+        if (path) virt(d).delete(path);
+        toast('Added to ' + d.name + '.'); await reopen(d.id, path || '');
       });
-      drawTree(bg, d, its, startPath && its.some(it => under(it, startPath)) ? startPath : '');
-      // removed lines (admin / manager): bring back one removed by mistake (023_drive_restore.sql)
-      if (opts.staff) (async () => {
-        const { data: all } = await pageAll(() => c.from('drive_items').select('*').eq('drive', d.id));
-        const allGone = (all || []).filter(it => it.removed_at).sort((a, b) => String(b.removed_at).localeCompare(String(a.removed_at))), box = g('#dremoved');
-        if (!box || !allGone.length) return;
-        // lines marked deleted together (same moment, same reason, not moved) can come back together (drive_restore_lines, 033)
-        const groups = new Map(); allGone.filter(it => !it.moved_to).forEach(it => { const k = it.removed_at + '|' + (it.removed_why || ''); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); });
-        const together = [...groups.values()].filter(x => x.length > 1).slice(0, 10), inGroup = new Set(together.flat().map(it => it.id));
-        const gone = allGone.filter(it => !inGroup.has(it.id)).slice(0, 30);
-        box.innerHTML = '<details style="margin-top:6px"><summary class="sub" style="cursor:pointer">Removed from this drive (' + allGone.length + ')</summary>' +
-          together.map((list, i) => '<div class="rep dgone-grp" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span>📁 <b>' + esc([...new Set(list.map(it => (it.path || it.title)))].slice(0, 4).join(', ')) + '</b> · ' + list.length + ' items deleted together' +
-            '<br><span class="meta" style="display:inline">' + esc(when(list[0].removed_at)) + (list[0].removed_why ? ' · ' + esc(list[0].removed_why) : '') + '</span></span><button type="button" class="chip" data-backall="' + i + '" style="flex:0 0 auto">Bring back all</button></div>').join('') +
-          gone.map(it => '<div class="rep" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>' + esc(it.title) + '</b> · ' + esc(whatLabel(it.what)) +
-          '<br><span class="meta" style="display:inline">removed ' + esc(when(it.removed_at)) + (it.removed_why ? ' · ' + esc(it.removed_why) : '') + '</span></span>' +
-          (it.moved_to ? '<span class="meta" style="flex:0 0 auto">moved</span>' : '<button type="button" class="chip" data-back="' + it.id + '" style="flex:0 0 auto">Bring back</button>') + '</div>').join('') + '</details>';
-        box.querySelectorAll('[data-backall]').forEach(b => b.addEventListener('click', async () => {
-          const list = together[+b.dataset.backall], why = prompt('Why bring back these ' + list.length + ' items?', 'Removed by mistake'); if (!why) return;
-          if (await rpc('drive_restore_lines', { p_drive: d.id, p_items: list.map(it => it.id), p_why: why }, list.length + ' items brought back.')) { bg.remove(); await refresh(); openDrive(drives.find(x => x.id === d.id)); }
-        }));
-        box.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', async () => {
-          const why = prompt('Why bring it back?', 'Removed by mistake'); if (!why) return;
-          if (await rpc('drive_item_restore', { p_item: b.dataset.back, p_why: why }, 'Brought back.')) { bg.remove(); await refresh(); openDrive(drives.find(x => x.id === d.id)); }
-        }));
-      })();
-      const { data: log } = await c.from('drive_log').select('*').eq('drive', d.id).order('at', { ascending: false }).limit(40);
-      const h = g('#dhist'); if (h) h.innerHTML = (log || []).length ? log.map(l => '<div class="rep"><span class="meta" style="display:inline">' + esc(when(l.at)) + '</span> · ' + esc(l.what) + '</div>').join('') : 'Nothing yet.';
+    }
+    async function deletedSheet(d) {
+      const s = W.sheet('<h3>Recently deleted</h3><p class="sub" style="margin:-4px 0 8px">💽 ' + esc(d.name) + '</p><div id="dremoved"><p class="sub">Loading…</p></div>' +
+        '<div class="pillrow" style="margin-top:12px"><button type="button" class="pillbtn light" id="drm-x">Close</button></div>');
+      s.querySelector('#drm-x').addEventListener('click', () => s.remove());
+      const { data: all } = await pageAll(() => c.from('drive_items').select('*').eq('drive', d.id));
+      const allGone = (all || []).filter(it => it.removed_at).sort((a, b) => String(b.removed_at).localeCompare(String(a.removed_at))), box = s.querySelector('#dremoved');
+      if (!allGone.length) { box.innerHTML = '<p class="sub">Nothing deleted.</p>'; return; }
+      // lines marked deleted together (same moment, same reason, not moved) come back together (drive_restore_lines, 033)
+      const groups = new Map(); allGone.filter(it => !it.moved_to).forEach(it => { const k = it.removed_at + '|' + (it.removed_why || ''); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); });
+      const together = [...groups.values()].filter(x => x.length > 1).slice(0, 10), inGroup = new Set(together.flat().map(it => it.id));
+      const gone = allGone.filter(it => !inGroup.has(it.id)).slice(0, 40);
+      box.innerHTML = together.map((list, i) => '<div class="rep dgone-grp" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span>📁 <b>' + esc([...new Set(list.map(it => (it.path || it.title)))].slice(0, 4).join(', ')) + '</b> · ' + list.length + ' items' +
+          '<br><span class="meta" style="display:inline">' + esc(when(list[0].removed_at)) + (list[0].removed_why ? ' · ' + esc(list[0].removed_why) : '') + '</span></span><button type="button" class="chip" data-backall="' + i + '" style="flex:0 0 auto">Restore all</button></div>').join('') +
+        gone.map(it => '<div class="rep" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>' + esc(it.title) + '</b> · ' + esc(whatLabel(it.what)) +
+          '<br><span class="meta" style="display:inline">' + esc(when(it.removed_at)) + (it.removed_why ? ' · ' + esc(it.removed_why) : '') + '</span></span>' +
+          (it.moved_to ? '<span class="meta" style="flex:0 0 auto">moved</span>' : '<button type="button" class="chip" data-back="' + it.id + '" style="flex:0 0 auto">Restore</button>') + '</div>').join('');
+      box.querySelectorAll('[data-backall]').forEach(b => b.addEventListener('click', async () => {
+        const list = together[+b.dataset.backall], why = prompt('Why restore these ' + list.length + ' items?', 'Removed by mistake'); if (!why) return;
+        if (await rpc('drive_restore_lines', { p_drive: d.id, p_items: list.map(it => it.id), p_why: why }, list.length + ' items restored.')) await reopen(d.id, list[0].path || '');
+      }));
+      box.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', async () => {
+        const why = prompt('Why restore it?', 'Removed by mistake'); if (!why) return;
+        const it = allGone.find(x => x.id === b.dataset.back);
+        if (await rpc('drive_item_restore', { p_item: b.dataset.back, p_why: why }, 'Restored.')) await reopen(d.id, it && it.path || '');
+      }));
+    }
+    async function historySheet(d) {
+      const s = W.sheet('<h3>History</h3><p class="sub" style="margin:-4px 0 8px">💽 ' + esc(d.name) + '</p><div id="dhist" class="sub">Loading…</div>' +
+        '<div class="pillrow" style="margin-top:12px"><button type="button" class="pillbtn light" id="dh-x">Close</button></div>');
+      s.querySelector('#dh-x').addEventListener('click', () => s.remove());
+      const { data: log } = await c.from('drive_log').select('*').eq('drive', d.id).order('at', { ascending: false }).limit(60);
+      const h = s.querySelector('#dhist'); h.innerHTML = (log || []).length ? log.map(l => '<div class="rep"><span class="meta" style="display:inline">' + esc(when(l.at)) + '</span> · ' + esc(l.what) + '</div>').join('') : 'Nothing yet.';
     }
 
     // ---------- the drive like a Finder window (029): folders → subfolders → what is inside ----------
@@ -284,225 +386,248 @@
     }
     function drawTree(bg, d, its, P) {
       const box = bg.querySelector('#dtree'); if (!box) return;
-      const cap = gbOf(d.size_label), used = sumGb(its), sized = its.filter(it => it.size_label).length;
+      const st = bg._st || (bg._st = { d, P: '', sel: false, picks: new Set(), info: '' });
+      if (st.P !== P) st.picks.clear();
+      st.P = P;
       const here = its.filter(it => under(it, P)), sub = new Map(), inside = [];
       here.forEach(it => { const rest = P ? pathOf(it).slice(P.length + 1) : pathOf(it); if (!rest) { inside.push(it); return; } const k = rest.split('/')[0]; if (!sub.has(k)) sub.set(k, []); sub.get(k).push(it); });
+      // folders made in this page with nothing in them yet (New folder)
+      virt(d).forEach(p => { if (P ? p.startsWith(P + '/') : true) { const k = (P ? p.slice(P.length + 1) : p).split('/')[0]; if (k && !sub.has(k)) sub.set(k, []); } });
       const segs = P ? P.split('/') : [];
-      const crumbs = '<div class="dcrumbs" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:8px 0 4px;padding:6px 0;font-size:14px;position:sticky;top:0;z-index:2;background:var(--card,#fff)">💽 <button type="button" class="x" data-cd="" style="font-weight:700">' + esc(d.name) + '</button>' +
+      const crumbs = '<div class="dcrumbs" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:2px 0 4px;padding:4px 0;font-size:14px">💽 <button type="button" class="x" data-cd="" style="font-weight:700">' + esc(d.name) + '</button>' +
         segs.map((x, i) => ' › <button type="button" class="x" data-cd="' + esc(segs.slice(0, i + 1).join('/')) + '"' + (i === segs.length - 1 ? ' style="font-weight:700;text-decoration:none"' : '') + '>' + esc(x) + '</button>').join('') + '</div>';
-      const head = '<h4>On this drive · ' + its.length + ' item' + (its.length === 1 ? '' : 's') + '</h4>' + (its.length ? '<div class="meta" id="dstore">' + (cap ? gbText(used) + ' used of ' + gbText(cap) + ' · ' + gbText(Math.max(0, cap - used)) + ' free' : gbText(used) + ' listed') + (sized < its.length ? ' (' + (its.length - sized) + ' without a size)' : '') + '</div>' +
-        (cap ? '<div style="margin:6px 0 2px;height:8px;border-radius:4px;background:var(--sand,#eee);overflow:hidden"><i style="display:block;height:100%;width:' + Math.min(100, Math.round(used / cap * 100)) + '%;background:' + (used / cap > 0.9 ? 'var(--no-ink,#b23a26)' : 'var(--rose,#9e4f62)') + '"></i></div>' : '') : '');
-      const edit = canEdit(d), pick = key => edit ? '<input type="checkbox" class="dpick" data-pk="' + esc(key) + '" aria-label="Select" style="flex:0 0 auto;width:20px;height:20px;margin:0 2px 0 0">' : '';
-      const wrap = (key, html) => edit ? '<div style="display:flex;align-items:center;gap:6px">' + pick(key) + '<div style="flex:1 1 auto;min-width:0">' + html + '</div></div>' : html;
-      const folderRow = ([name, list]) => { const f = sumFiles(list), g = sumGb(list);
-        return wrap('f:' + (P ? P + '/' + name : name), '<button type="button" class="rep dsub" data-cd="' + esc(P ? P + '/' + name : name) + '" style="display:flex;width:100%;text-align:left;justify-content:space-between;gap:8px;align-items:center;border:0;background:none;font:inherit;color:inherit;cursor:pointer;padding:9px 2px">' +
-          '<span><span aria-hidden="true">📁</span> <b>' + esc(name) + '</b><br><span class="meta" style="display:inline">' + esc([list.length + ' item' + (list.length === 1 ? '' : 's'), f ? f + ' files' : '', g ? gbText(g) : ''].filter(Boolean).join(' · ')) + '</span></span><span style="flex:0 0 auto;display:flex;align-items:center;gap:4px"><span style="display:inline-flex;flex-direction:column;align-items:flex-end">' + backupBadge(list) + '</span> ›</span></button>'); };
-      const itemRow = it => { const f = filesOf(it), cp = copiesOf(it);
-        return wrap('i:' + it.id, '<button type="button" class="rep dfolder" data-fo="' + it.id + '" style="display:flex;width:100%;text-align:left;justify-content:space-between;gap:8px;align-items:center;border:0;background:none;font:inherit;color:inherit;cursor:pointer;padding:8px 2px">' +
-          '<span><span aria-hidden="true">🗂</span> ' + esc(it.title) + '<br><span class="meta" style="display:inline">' + esc([whatLabel(it.what), f != null ? f + ' files' : '', it.size_label || ''].filter(Boolean).join(' · ')) + '</span></span>' +
-          '<span style="flex:0 0 auto;display:flex;align-items:center;gap:4px"><span style="display:inline-flex;flex-direction:column;align-items:flex-end">' + (cp.length ? '<span class="pill ok">✓ ' + cp.length + ' more cop' + (cp.length > 1 ? 'ies' : 'y') + '</span>' + onDrives([it]) : it.no_backup ? '<span class="pill mute">no backup needed</span>' : it.what === 'raw' ? '<span class="pill wait">no backup</span>' : it.what === 'backup' ? '<span class="pill wait">only copy</span>' : '') + '</span> ›</span></button>'); };
-      const others = drives.filter(x => x.id !== d.id && x.status === 'in_use');
-      // filter by backup level + sort (6 Dec 2026, Ravi: "Filtering option for data backed up, single backup and even double backup in drives. Sorted by date, size")
-      // a folder's level = its weakest line (one line with no copy makes it "no backup" / partly); lines that need no copy are left out
       const lvlOf = list => { const need = list.filter(needsCopy); if (!need.length) return 'nb'; const ns = need.map(it => copiesOf(it).length), m = Math.min(...ns);
         return !ns.some(n => n > 0) ? 'none' : m === 0 ? 'part' : m >= 2 ? 'twice' : 'once'; };
-      const LV = [['all', 'All'], ['none', 'No backup'], ['part', 'Partly'], ['once', 'Single backup'], ['twice', 'Double +']];
-      const lvOk = list => tLvl === 'all' || lvlOf(list) === tLvl;
+      const lvOk = list => tLvl === 'all' || (list.length && lvlOf(list) === tLvl);
       const newest = list => list.reduce((m, it) => (it.added_at || '') > m ? it.added_at || '' : m, '');
-      const TS = [['name', 'Name'], ['new', 'Newest first'], ['old', 'Oldest first'], ['big', 'Biggest first'], ['small', 'Smallest first'], ['files', 'Most files']];
       const ord = (A, B, nameA, nameB) => ({ new: () => String(newest(B)).localeCompare(String(newest(A))), old: () => String(newest(A)).localeCompare(String(newest(B))),
         big: () => sumGb(B) - sumGb(A), small: () => sumGb(A) - sumGb(B), files: () => (sumFiles(B) || 0) - (sumFiles(A) || 0) }[tSort] || (() => 0))() || nameA.localeCompare(nameB, 'en', { numeric: true });
       const subs = [...sub.entries()].filter(([, l]) => lvOk(l)).sort((a, b) => ord(a[1], b[1], a[0], b[0]));
       const ins = inside.filter(it => lvOk([it])).sort((a, b) => ord([a], [b], a.title, b.title));
-      const tbar = here.length ? '<div id="dt-bar" style="display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 6px"><select class="in" id="dt-lvl" aria-label="Show" style="flex:1 1 150px">' + LV.map(([k, l]) => '<option value="' + k + '"' + (tLvl === k ? ' selected' : '') + '>' + (k === 'all' ? 'Show: all' : esc(l)) + '</option>').join('') + '</select>' +
-        '<select class="in" id="dt-sort" aria-label="Sort" style="flex:1 1 150px">' + TS.map(([k, l]) => '<option value="' + k + '"' + (tSort === k ? ' selected' : '') + '>Sort: ' + esc(l) + '</option>').join('') + '</select></div>' : '';
-      box.innerHTML = head + (its.length ? crumbs : '') + tbar +
-        (!its.length ? '<p class="sub">Nothing listed yet.</p>' : !here.length ? '<p class="sub">This folder is empty.</p>' : !subs.length && !ins.length ? '<p class="sub">Nothing here with this backup level. <button type="button" class="x" id="dt-clear">Show all</button></p>' :
-          subs.map(folderRow).join('') + ins.map(itemRow).join('')) +
-        (P && opts.staff && here.length && others.length ? '<div class="card" style="margin-top:10px;padding:10px 12px"><b>Back up "' + esc(segs[segs.length - 1]) + '"</b><p class="sub" style="margin:2px 0 6px">Copy the folder in Finder first, then record it here: everything in it (' + here.length + ' item' + (here.length === 1 ? '' : 's') + ', ' + gbText(sumGb(here)) + ') is listed on that drive in the same folders, and the cards in it with one copy turn <b>Copied ✓</b>.</p>' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap"><select class="in" id="tb-to" style="flex:1 1 180px"><option value="">Backed up to…</option>' + others.map(x => '<option value="' + x.id + '">' + esc(x.name + (x.size_label ? ' · ' + x.size_label : '')) + '</option>').join('') + '</select><button type="button" class="pillbtn" id="tb-go">Record the backup</button></div></div>' : '');
-      const lv = box.querySelector('#dt-lvl'), so = box.querySelector('#dt-sort'), cl = box.querySelector('#dt-clear');
-      if (lv) lv.addEventListener('change', () => { tLvl = lv.value; drawTree(bg, d, its, P); });
-      if (so) so.addEventListener('change', () => { tSort = so.value; try { localStorage.setItem('mutos-tree-sort', tSort); } catch (e) {} drawTree(bg, d, its, P); });
-      if (cl) cl.addEventListener('click', () => { tLvl = 'all'; drawTree(bg, d, its, P); });
-      // move / rename folders within this drive (030): tick folders or items, pick where they go
-      if (edit && here.length) {
-        const allFolders = [...new Set(its.flatMap(it => { const sg = pathOf(it).split('/'); return sg.map((x, i) => sg.slice(0, i + 1).join('/')); }))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-        box.insertAdjacentHTML('beforeend', '<div class="card" id="dmv" hidden style="margin-top:10px;padding:10px 12px;position:sticky;bottom:0;background:var(--card,#fff)"><b id="mv-n"></b>' +
-          '<div class="form-grid" style="margin-top:6px"><label class="wide" id="mv-namebox" hidden>New name<input class="in" id="mv-name" maxlength="80" data-nosuggest></label>' +
-          '<label class="wide">Move to (a folder on ' + esc(d.name) + ')<input class="in" id="mv-to" maxlength="200" list="dl-mvto" placeholder="Leave empty for the top of the drive" data-nosuggest><datalist id="dl-mvto">' + allFolders.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist></label></div>' +
-          '<div class="pillrow"><button type="button" class="pillbtn" id="mv-go">Move</button><button type="button" class="pillbtn light" id="xd-go">💽 To another drive</button><button type="button" class="pillbtn light" id="del-go">🗑 Deleted from drive</button><button type="button" class="pillbtn light" id="mv-x">Cancel</button></div></div>');
-        const bar = box.querySelector('#dmv'), picks = () => [...box.querySelectorAll('.dpick:checked')].map(x => x.dataset.pk);
-        const show = () => { const pk = picks(), nf = pk.filter(k => k[0] === 'f').length, ni = pk.length - nf; bar.hidden = !pk.length; if (!pk.length) return;
-          box.querySelector('#mv-n').textContent = [nf ? nf + ' folder' + (nf > 1 ? 's' : '') : '', ni ? ni + ' item' + (ni > 1 ? 's' : '') : ''].filter(Boolean).join(' and ') + ' selected';
-          const one = pk.length === 1 && nf === 1, nb = box.querySelector('#mv-namebox'), wasHidden = nb.hidden; nb.hidden = !one;
-          if (one && wasHidden) box.querySelector('#mv-name').value = pk[0].slice(2).split('/').pop();
-          const to = box.querySelector('#mv-to'); if (!to.dataset.touched) to.value = P; };
-        box.querySelector('#mv-to').addEventListener('input', e => { e.target.dataset.touched = '1'; });
-        box.querySelectorAll('.dpick').forEach(x => x.addEventListener('change', show));
-        box.querySelector('#mv-x').addEventListener('click', () => { box.querySelectorAll('.dpick:checked').forEach(x => { x.checked = false; }); show(); });
-        // the picked folders (with their subfolders) and items go to another drive, moved or copied (034)
-        box.querySelector('#xd-go').addEventListener('click', () => { const pk = picks(); if (pk.length) toDrive(d, its, pk, bg); });
-        // the picked folders (with their subfolders) and items were deleted from the real drive (033)
-        box.querySelector('#del-go').addEventListener('click', () => {
-          const pk = picks(), ids = new Set(), words = [];
-          pk.filter(k => k[0] === 'f').forEach(k => { const S = k.slice(2); its.filter(it => under(it, S)).forEach(it => ids.add(it.id)); words.push(S); });
-          pk.filter(k => k[0] === 'i').forEach(k => { const it = its.find(x => x.id === k.slice(2)); if (it && !ids.has(it.id)) { ids.add(it.id); words.push(it.title); } });
-          if (ids.size) deleteLines(d, [...ids], words, bg, P);
-        });
-        box.querySelector('#mv-go').addEventListener('click', async () => {
-          const pk = picks(), D = String(box.querySelector('#mv-to').value || '').split('/').map(x => x.trim()).filter(Boolean).join('/');
-          const nameIn = box.querySelector('#mv-namebox').hidden ? '' : box.querySelector('#mv-name').value.trim();
-          if (nameIn.includes('/')) { toast('A folder name cannot have "/" in it.', true); return; }
-          const moves = new Map(), words = [];
-          for (const k of pk.filter(k => k[0] === 'f')) {
-            const S = k.slice(2), name = nameIn || S.split('/').pop(), base = (D ? D + '/' : '') + name;
-            if (base === S) { toast(nameIn ? 'Type a new name or pick another place.' : name + ' is already there.', true); return; }
-            if (D === S || D.startsWith(S + '/')) { toast('A folder cannot go inside itself (' + S + ').', true); return; }
-            its.filter(it => under(it, S)).forEach(it => moves.set(it.id, base + pathOf(it).slice(S.length)));
-            words.push(S.split('/').pop() + (nameIn && nameIn !== S.split('/').pop() ? ' (renamed ' + nameIn + ')' : ''));
-          }
-          for (const k of pk.filter(k => k[0] === 'i')) { const it = its.find(x => x.id === k.slice(2)); if (!it || moves.has(it.id)) continue;
-            if (!D) { toast('Pick a folder for ' + it.title + ' (items need a folder).', true); return; }
-            moves.set(it.id, D); words.push(it.title); }
-          if (!moves.size) return;
-          const r = await rpc('drive_set_paths', { p_drive: d.id, p_moves: [...moves].map(([id, path]) => ({ id, path })), p_label: 'Moved ' + words.join(', ') + ' to ' + (D || 'the top of ' + d.name) }); if (!r) return;
-          toast(words.join(', ') + ' → ' + (D || 'top of ' + d.name) + ' (' + r.moved + ' item' + (r.moved === 1 ? '' : 's') + ').');
-          bg.remove(); await refresh(); openDrive(drives.find(x => x.id === d.id), D);
-        });
+      const ci = '<span class="dci" aria-hidden="true">✓</span>';
+      const folderRow = ([name, list]) => { const full = P ? P + '/' + name : name, f = sumFiles(list), gb = sumGb(list), nSub = new Set(list.map(it => pathOf(it)).filter(x => x.startsWith(full + '/')).map(x => x.slice(full.length + 1).split('/')[0])).size;
+        const meta = list.length ? [nSub ? nSub + ' folder' + (nSub > 1 ? 's' : '') : '', list.length + ' item' + (list.length === 1 ? '' : 's'), f ? f + ' files' : '', gb ? gbText(gb) : ''].filter(Boolean).join(' · ') : 'Empty';
+        const pk = 'f:' + full;
+        return '<button type="button" class="drow dsub' + (st.picks.has(pk) ? ' picked' : '') + '" data-cd="' + esc(full) + '" data-pk="' + esc(pk) + '">' + (st.sel ? ci : '') + '<span class="dfi" aria-hidden="true">📁</span>' +
+          '<span class="dnm"><b>' + esc(name) + '</b><small>' + esc(meta) + '</small></span><span class="dbd">' + (list.length ? backupBadge(list) : '') + '</span>' + (st.sel ? '' : '<span class="dgo" aria-hidden="true">›</span>') + '</button>'; };
+      const itemRow = it => { const f = filesOf(it), cp = copiesOf(it), pk = 'i:' + it.id;
+        return '<button type="button" class="drow dfolder' + (st.picks.has(pk) ? ' picked' : '') + '" data-fo="' + it.id + '" data-pk="' + esc(pk) + '">' + (st.sel ? ci : '') + '<span class="dfi f" aria-hidden="true">🗂</span>' +
+          '<span class="dnm"><b>' + esc(it.title) + '</b><small>' + esc([whatLabel(it.what), f != null ? f + ' files' : '', it.size_label || ''].filter(Boolean).join(' · ')) + '</small></span>' +
+          '<span class="dbd">' + (cp.length ? '<span class="pill ok">✓ ' + cp.length + ' more cop' + (cp.length > 1 ? 'ies' : 'y') + '</span>' + onDrives([it]) : it.no_backup ? '<span class="pill mute">no backup needed</span>' : it.what === 'raw' ? '<span class="pill wait">no backup</span>' : it.what === 'backup' ? '<span class="pill wait">only copy</span>' : '') + '</span>' +
+          (st.sel ? '' : '<span class="dgo" aria-hidden="true">›</span>') + '</button>'; };
+      const total = sumGb(here);
+      box.innerHTML = crumbs +
+        (!subs.length && !ins.length ? '<div class="dempty">' + (!here.length && !sub.size ? (its.length ? 'Empty folder' : 'Nothing listed yet') : 'Nothing with this backup level · <button type="button" class="x" id="dt-clear">Show all</button>') + '</div>'
+          : subs.map(folderRow).join('') + ins.map(itemRow).join('')) +
+        (here.length ? '<div class="dfoot">' + here.length + ' item' + (here.length === 1 ? '' : 's') + (total ? ' · ' + gbText(total) : '') + '</div>' : '');
+      // the header follows Select mode: "N selected", Cancel, Select all, ⋯ only with something picked
+      const t = bg.querySelector('#dtitle'), sel = bg.querySelector('#dsel'), more = bg.querySelector('#dmore'), info = bg.querySelector('#dinfo');
+      if (st.sel) {
+        const pk = [...st.picks], gbSel = pk.reduce((n, k) => n + (k[0] === 'f' ? sumGb(its.filter(it => under(it, k.slice(2)))) : gbOf((its.find(x => x.id === k.slice(2)) || {}).size_label)), 0);
+        if (t) t.textContent = pk.length ? pk.length + ' selected' : 'Select items';
+        if (sel) sel.textContent = 'Cancel';
+        if (more) more.disabled = !pk.length;
+        if (info) { const n = subs.length + ins.length; info.innerHTML = n ? '<button type="button" class="x" id="dselall">' + (pk.length === n ? 'Deselect all' : 'Select all') + '</button><span style="flex:1"></span><span>' + (gbSel ? gbText(gbSel) : '') + '</span>' : ''; }
+        const sa = bg.querySelector('#dselall'); if (sa) sa.addEventListener('click', () => {
+          const all = [...box.querySelectorAll('.drow')].map(r => r.dataset.pk), full = all.every(k => st.picks.has(k));
+          st.picks.clear(); if (!full) all.forEach(k => st.picks.add(k)); drawTree(bg, d, its, P); });
+      } else {
+        if (t) t.textContent = '💽 ' + d.name;
+        if (sel) sel.textContent = 'Select';
+        if (more) more.disabled = false;
+        if (info) info.innerHTML = st.info || '';
       }
-      box.querySelectorAll('[data-cd]').forEach(b => b.addEventListener('click', () => drawTree(bg, d, its, b.dataset.cd)));
-      box.querySelectorAll('[data-fo]').forEach(b => b.addEventListener('click', () => openFolder(items.find(it => it.id === b.dataset.fo), d, bg)));
-      watchPath(bg, 'it-p', d.name); watchPath(box, 'mv-to', d.name);
-      const ip = bg.querySelector('#it-p'); if (ip && !ip.dataset.touched) { ip.value = P; ip.addEventListener('input', () => { ip.dataset.touched = '1'; }, { once: true }); }
-      const go = box.querySelector('#tb-go'); if (go) go.addEventListener('click', async () => {
-        const to = box.querySelector('#tb-to').value; if (!to) { toast('Pick the drive it was backed up to.', true); return; }
-        const r = await rpc('drive_backup_folder', { p_drive: d.id, p_path: P, p_to: to }); if (!r) return;
-        const dn = (drives.find(x => x.id === to) || {}).name;
-        toast(segs[segs.length - 1] + ' backed up to ' + dn + ' (' + r.lines + ' item' + (r.lines === 1 ? '' : 's') + (r.skipped ? ', ' + r.skipped + ' already there' : '') + ').' + (r.cards_copied ? ' ' + r.cards.join(', ') + (r.cards_copied > 1 ? ' are' : ' is') + ' now Copied ✓.' : ''));
-        bg.remove(); await refresh(); openDrive(drives.find(x => x.id === d.id), P);
+      const cl = box.querySelector('#dt-clear'); if (cl) cl.addEventListener('click', () => { tLvl = 'all'; drawTree(bg, d, its, P); });
+      box.querySelectorAll('.dcrumbs [data-cd]').forEach(b => b.addEventListener('click', () => drawTree(bg, d, its, b.dataset.cd)));
+      box.querySelectorAll('.drow').forEach(b => b.addEventListener('click', () => {
+        if (st.sel) { const k = b.dataset.pk; if (st.picks.has(k)) st.picks.delete(k); else st.picks.add(k); drawTree(bg, d, its, P); return; }
+        if (b.dataset.cd != null) drawTree(bg, d, its, b.dataset.cd); else openFolder(items.find(it => it.id === b.dataset.fo), d, bg);
+      }));
+    }
+    // ⋯ in Select mode: what can be done with what is picked
+    function selMenu(btn, bg) {
+      const st = bg._st, d = st.d, pk = [...st.picks]; if (!pk.length) return;
+      const its = items.filter(x => x.drive === d.id);
+      menu(btn, [
+        { k: 'copy', ic: '⧉', label: 'Copy', run: () => xfer(d, its, pk, 'copy', st.P) },
+        { k: 'move', ic: '➜', label: 'Move', run: () => xfer(d, its, pk, 'move', st.P) },
+        { k: 'rename', ic: '✎', label: 'Rename', dis: pk.length !== 1, sub: pk.length !== 1 ? 'one only' : '', run: () => renameSheet(d, its, pk[0], st.P) },
+        '-',
+        { k: 'delete', ic: '🗑', label: 'Delete', danger: true, run: () => delPicked(d, its, pk, st.P) }
+      ]);
+    }
+    // the lines behind picked folders (with their subfolders) and items; folders made here with nothing in them are "empty"
+    const linesOfPicks = (its, pk) => { const ids = new Set(), words = [], empty = [];
+      pk.filter(k => k[0] === 'f').forEach(k => { const S = k.slice(2), ls = its.filter(it => under(it, S)); if (!ls.length) empty.push(S); ls.forEach(it => ids.add(it.id)); words.push(S.split('/').pop()); });
+      pk.filter(k => k[0] === 'i').forEach(k => { const it = its.find(x => x.id === k.slice(2)); if (it && !ids.has(it.id)) { ids.add(it.id); words.push(it.title); } });
+      return { ids: [...ids], words, empty }; };
+    function delPicked(d, its, pk, P) {
+      const { ids, words, empty } = linesOfPicks(its, pk);
+      empty.forEach(S => [...virt(d)].forEach(p => { if (p === S || p.startsWith(S + '/')) virt(d).delete(p); }));
+      if (!ids.length) { const bg = [...document.querySelectorAll('.sheet-bg')].find(x => x._st && x._st.d.id === d.id); if (bg) { bg._st.picks.clear(); drawTree(bg, d, its, P); } toast('Empty folder removed.'); return; }
+      const parent = [...document.querySelectorAll('.sheet-bg')].find(x => x._st && x._st.d.id === d.id);
+      deleteLines(d, ids, words, parent, P);
+    }
+    // Copy / Move (19 Dec 2026): a drive drop-down (this drive first) and the folder, with 📁 to browse folder by folder.
+    // Copy to another drive = a backup (034, admin / manager); copy on the same drive = just a copy (068); move on the same drive = 030;
+    // move to another drive = 034.
+    function xfer(d, its, pk, mode, P) {
+      const copy = mode === 'copy', { ids, words, empty } = linesOfPicks(its, pk);
+      if (!ids.length) { toast(empty.length ? 'This folder is empty: nothing to ' + mode + '.' : 'Select folders or files first.', true); return; }
+      const list = drives.filter(x => x.status === 'in_use' && (x.id === d.id || !copy || opts.staff)).sort((a, b) => a.id === d.id ? -1 : b.id === d.id ? 1 : a.name.localeCompare(b.name, 'en', { numeric: true }));
+      const what = pk.length === 1 ? '"' + words[0] + '"' : pk.length + ' items';
+      const s = W.sheet('<h3>' + (copy ? 'Copy ' : 'Move ') + esc(what) + '</h3><p class="sub" style="margin:-4px 0 10px">💽 ' + esc([d.name].concat(P ? P.split('/') : []).join(' › ')) + ' · ' + ids.length + ' item' + (ids.length === 1 ? '' : 's') + (sumGb(its.filter(it => ids.includes(it.id))) ? ' · ' + gbText(sumGb(its.filter(it => ids.includes(it.id)))) : '') + '</p>' +
+        '<div class="form-grid"><label class="wide">Drive<select class="in" id="xf-drive">' + list.map(x => '<option value="' + x.id + '">' + esc(x.name + (x.id === d.id ? ' (this drive)' : ' · ' + holderText(x).replace('In the office', 'Office'))) + '</option>').join('') + '</select></label>' +
+        '<label class="wide">Folder<input class="in" id="xf-path" maxlength="200" placeholder="Top of the drive" value="' + esc(P || '') + '" data-nosuggest></label></div>' +
+        '<div id="xf-note" style="margin:2px 0 4px"></div>' +
+        '<div class="pillrow"><button type="button" class="pillbtn light" id="xf-x">Cancel</button><button type="button" class="pillbtn" id="xf-go">' + (copy ? 'Copy here' : 'Move here') + '</button></div>');
+      const g = q2 => s.querySelector(q2), dst = () => drives.find(x => x.id === g('#xf-drive').value) || d;
+      const exclude = () => !copy && dst().id === d.id ? pk.filter(k => k[0] === 'f').map(k => k.slice(2)) : [];
+      if (window.MutosFolderPicker) window.MutosFolderPicker.attach(g('#xf-path'), () => Object.assign(pickerCtx(dst().id), { exclude: exclude() }));
+      const note = () => { const same = dst().id === d.id;
+        g('#xf-note').innerHTML = copy ? (same ? '<span class="pill wait">Same drive · not a backup</span>' : '<span class="pill ok">Backup</span>') : ''; };
+      g('#xf-drive').addEventListener('change', () => { note(); if (dst().id !== d.id) g('#xf-path').value = ''; else g('#xf-path').value = P || ''; });
+      g('#xf-path').addEventListener('mutos-path', e => { const m = window.MUTOS_PATH.matchDrive(e.detail.volume, list); if (m && m.id !== g('#xf-drive').value) { g('#xf-drive').value = m.id; note(); } }, true);
+      watchPath(s, 'xf-path', () => dst().name);
+      note();
+      g('#xf-x').addEventListener('click', () => s.remove());
+      g('#xf-go').addEventListener('click', async () => {
+        const to = dst(), same = to.id === d.id, D = g('#xf-path').value.split('/').map(x => x.trim()).filter(Boolean).join('/');
+        const moves = new Map();
+        for (const k of pk.filter(k => k[0] === 'f')) {
+          const S = k.slice(2), name = S.split('/').pop(), base = (D ? D + '/' : '') + name;
+          if (same && base === S) { toast(copy ? 'Pick another folder: "' + name + '" is already there.' : name + ' is already in this folder.', true); return; }
+          if (same && (D === S || D.startsWith(S + '/'))) { toast('A folder cannot go inside itself (' + name + ').', true); return; }
+          its.filter(it => under(it, S)).forEach(it => moves.set(it.id, base + pathOf(it).slice(S.length)));
+        }
+        for (const k of pk.filter(k => k[0] === 'i')) { const it = its.find(x => x.id === k.slice(2)); if (!it || moves.has(it.id)) continue;
+          if (same && (D || '') === pathOf(it)) { toast(copy ? 'Pick another folder: "' + it.title + '" is already there.' : it.title + ' is already in this folder.', true); return; }
+          if (!D && same) { toast('Pick a folder for ' + it.title + '.', true); return; }
+          moves.set(it.id, D || pathOf(it)); }
+        if (!moves.size) return;
+        const arr = [...moves].map(([id, path]) => ({ id, path })), whereTo = to.name + (D ? ' › ' + D.split('/').join(' › ') : '');
+        let r;
+        if (same && !copy) r = await rpc('drive_set_paths', { p_drive: d.id, p_moves: arr, p_label: 'Moved ' + words.join(', ') + ' to ' + (D || 'the top of ' + d.name) });
+        else if (same) r = await rpc('drive_copy_here', { p_drive: d.id, p_moves: arr });
+        else r = await rpc('drive_folders_to_drive', { p_drive: d.id, p_moves: arr, p_to: to.id, p_copy: copy });
+        if (!r) return;
+        const n = r.done != null ? r.done : r.moved != null ? r.moved : moves.size;
+        empty.forEach(S => [...virt(d)].forEach(p => { if (p === S || p.startsWith(S + '/')) virt(d).delete(p); }));
+        if (D) virt(to).delete(D);
+        toast((copy ? 'Copied' : 'Moved') + ' to ' + whereTo + ' · ' + n + ' item' + (n === 1 ? '' : 's') + (r.skipped ? ' · ' + r.skipped + ' already there' : '') + ((r.cards || []).length ? ' · cards copied ✓: ' + r.cards.join(', ') : ''));
+        s.remove(); await reopen(to.id, D);
       });
     }
+    function renameSheet(d, its, k, P) {
+      const isF = k[0] === 'f', S = k.slice(2), it = isF ? null : its.find(x => x.id === S);
+      const old = isF ? S.split('/').pop() : it ? it.title : '';
+      const s = W.sheet('<h3>Rename</h3><p class="sub" style="margin:-4px 0 10px">💽 ' + esc([d.name].concat((isF ? S : pathOf(it)).split('/')).join(' › ')) + '</p>' +
+        '<div class="form-grid"><label class="wide">Name<input class="in" id="dr-name" maxlength="' + (isF ? 80 : 160) + '" value="' + esc(old) + '" data-nosuggest autocomplete="off"></label></div>' +
+        '<div class="pillrow"><button type="button" class="pillbtn light" id="dr-x">Cancel</button><button type="button" class="pillbtn" id="dr-go">Rename</button></div>');
+      const i = s.querySelector('#dr-name'); setTimeout(() => { i.focus(); i.select(); }, 50);
+      s.querySelector('#dr-x').addEventListener('click', () => s.remove());
+      const go = async () => {
+        const name = i.value.trim().replace(/\s+/g, ' ');
+        if (!name) { toast('Type a name.', true); return; }
+        if (name === old) { toast('Type a different name.', true); return; }
+        if (isF) {
+          if (name.includes('/')) { toast('A folder name cannot have "/" in it.', true); return; }
+          const parent = S.split('/').slice(0, -1).join('/'), base = (parent ? parent + '/' : '') + name;
+          if (its.some(x => under(x, base)) || virt(d).has(base)) { toast('"' + name + '" is already here.', true); return; }
+          const moves = its.filter(x => under(x, S)).map(x => ({ id: x.id, path: base + pathOf(x).slice(S.length) }));
+          [...virt(d)].forEach(p => { if (p === S || p.startsWith(S + '/')) { virt(d).delete(p); virt(d).add(base + p.slice(S.length)); } });
+          if (moves.length && !(await rpc('drive_set_paths', { p_drive: d.id, p_moves: moves, p_label: 'Renamed ' + old + ' to ' + name }))) return;
+          toast('Renamed to ' + name + '.'); s.remove(); await reopen(d.id, P);
+        } else {
+          const { error } = await c.from('drive_items').update({ title: name }).eq('id', it.id);
+          if (error) { toast('Could not rename: ' + error.message, true); return; }
+          toast('Renamed to ' + name + '.'); s.remove(); await reopen(d.id, P);
+        }
+      };
+      s.querySelector('#dr-go').addEventListener('click', go);
+      i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    }
+    // a file (one line of the register): its details; its own ⋯ = Edit · Copy · Move · Rename · No backup needed · Delete
     function openFolder(it, d, parent) {
       if (!it) return;
-      const f = filesOf(it), cp = copiesOf(it), ks = cardsIn(it), others = drives.filter(x => x.id !== d.id && x.status === 'in_use' && !cp.some(y => y.drive === x.id));
+      drvCss();
+      const f = filesOf(it), cp = copiesOf(it), ks = cardsIn(it), edit = canEdit(d) && d.status === 'in_use';
       const ST = { empty: ['ok', 'Free'], hold: ['no', 'Hold · not copied'], single: ['wait', 'Single copy'], copied: ['ok', 'Copied ✓'] };
-      // where this line sits, like Finder's path bar: tap the drive or any folder to go there
       const segs = pathOf(it).split('/'), crumb = (label, P, last) => '<button type="button" class="x" data-go="' + esc(P) + '"' + (last ? ' style="font-weight:700"' : '') + '>' + esc(label) + '</button>';
-      const crumbs = '<div class="dcrumbs fo-crumbs" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 6px;font-size:14px">💽 ' + crumb(d.name, '', false) +
+      const crumbs = '<div class="dcrumbs fo-crumbs" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:6px 0 0;font-size:13.5px">💽 ' + crumb(d.name, '', false) +
         segs.map((x, i) => ' › ' + crumb(x, segs.slice(0, i + 1).join('/'), i === segs.length - 1)).join('') + '</div>';
-      const bg = W.sheet(crumbs + '<h3>🗂 ' + esc(it.title) + '</h3><p class="sub" style="margin:-4px 0 8px">' + esc([whatLabel(it.what), 'on ' + d.name, 'added ' + when(it.added_at)].join(' · ')) + '</p>' +
-        '<div class="form-grid"><label class="wide">Folder<input class="in" id="fo-p" maxlength="200" value="' + esc(it.path || '') + '" placeholder="e.g. Sharma/Haldi/Candid"' + (canEdit(d) ? '' : ' disabled') + '></label><label>Files<input class="in" id="fo-f" type="number" min="0" inputmode="numeric" value="' + (f != null ? f : '') + '"' + (canEdit(d) ? '' : ' disabled') + '></label><label>Size<input class="in" id="fo-s" maxlength="20" value="' + esc(it.size_label || '') + '" placeholder="e.g. 120 GB"' + (canEdit(d) ? '' : ' disabled') + '></label>' +
-        '<label class="wide">Note<input class="in" id="fo-n" maxlength="300" value="' + esc(it.note || '') + '"' + (canEdit(d) ? '' : ' disabled') + '></label></div>' +
-        (canEdit(d) ? '<button type="button" class="pillbtn light" id="fo-save" style="width:100%">Save</button>' : '') +
-        '<h4>Copies</h4>' + (cp.length ? cp.map(x => { const dd = drives.find(y => y.id === x.drive) || {}; return '<div class="rep">✓ <b>' + esc(dd.name || '?') + '</b> · ' + esc(whatLabel(x.what)) + ' · ' + esc(holderText(dd)) + '</div>'; }).join('') : '<p class="sub">' + (it.what === 'raw' ? 'Only here. Back it up to another drive.' : it.what === 'backup' ? 'Only here: the original it was copied from is not on any drive now, so this is the only copy. Back it up to another drive.' : 'Only here.') + '</p>') +
-        (ks.length ? '<h4>Cards in this folder</h4>' + ks.map(k => { const st = ST[k.data] || ['mute', k.data]; return '<span class="pill ' + st[0] + '" style="margin:0 6px 6px 0;display:inline-block">' + esc(k.code) + ' · ' + esc(st[1]) + '</span>'; }).join('') : '') +
-        // no backup needed (032): the folder shows it, and its cards with one copy turn copied or free
-        (opts.staff && it.what === 'raw' && !cp.length ? (it.no_backup ? '<div class="ans" style="margin:10px 0 0">No backup needed' + (it.no_backup_why ? ': ' + esc(it.no_backup_why) : '') + ' <button type="button" class="x" id="fo-needbk">Needs a backup after all</button></div>'
-          : '<h4>No backup needed?</h4><p class="sub">When one copy is enough. Its cards with one copy stop showing amber.</p><div class="form-grid"><label class="wide">Why<input class="in" id="fo-nbw" maxlength="200" placeholder="e.g. client took the raw, reel only"></label></div>' +
-            '<div class="pillrow"><button type="button" class="pillbtn light" id="fo-nbc">No backup · cards copied</button><button type="button" class="pillbtn light" id="fo-nbf">No backup · cards free</button></div>') : '') +
-        (opts.staff && others.length && !it.no_backup ? '<h4>Back up this folder</h4><p class="sub">Copy the folder in Finder first, then record it here. The cards in it that have only one copy turn <b>Copied ✓</b> (safe to format) by themselves.</p>' +
-          '<div class="form-grid"><label class="wide">Backed up to<select class="in" id="fo-to"><option value="">Pick the drive</option>' + others.map(x => '<option value="' + x.id + '">' + esc(x.name + (x.size_label ? ' · ' + x.size_label : '') + ' · ' + holderText(x)) + '</option>').join('') + '</select></label></div>' +
-          '<button type="button" class="pillbtn" id="fo-bk" style="width:100%">Record the backup</button>' : '') +
-        '<div class="pillrow" style="margin-top:12px">' + (canEdit(d) ? '<button type="button" class="pillbtn light" id="fo-mv">Move / copy</button><button type="button" class="pillbtn light" id="fo-rm">Remove</button>' : '') + '<button type="button" class="pillbtn light" id="fo-x">Close</button></div>');
+      const kv = (k, v) => v ? '<div class="fo-kv"><span>' + esc(k) + '</span><span>' + v + '</span></div>' : '';
+      const badge = cp.length ? '<span class="pill ok">✓ ' + cp.length + ' more cop' + (cp.length > 1 ? 'ies' : 'y') + '</span>' : it.no_backup ? '<span class="pill mute">No backup needed' + (it.no_backup_why ? ' · ' + esc(it.no_backup_why) : '') + '</span>' : it.what === 'raw' ? '<span class="pill wait">No backup</span>' : it.what === 'backup' ? '<span class="pill wait">Only copy</span>' : '';
+      const bg = W.sheet('<div class="dh"><div class="dh-row"><h3 class="dh-t">🗂 ' + esc(it.title) + '</h3><button type="button" class="dh-ic" id="fmore" aria-label="More options">⋯</button><button type="button" class="dh-ic dh-x" id="fo-x" aria-label="Close">✕</button></div>' + crumbs + '</div>' +
+        kv('Type', esc(whatLabel(it.what))) + kv('Files', f != null ? esc(String(f)) : '') + kv('Size', esc(it.size_label || '')) + kv('Added', esc(when(it.added_at))) + kv('Note', esc(it.note || '')) + kv('Backup', badge) +
+        (cp.length ? '<h4>Copies</h4>' + cp.map(x => { const dd = drives.find(y => y.id === x.drive) || {}; return '<div class="rep">💽 <b>' + esc(dd.name || '?') + '</b> · ' + esc(whatLabel(x.what)) + ' · ' + esc(holderText(dd)) + '</div>'; }).join('') : '') +
+        (ks.length ? '<h4>Cards</h4>' + ks.map(k => { const s2 = ST[k.data] || ['mute', k.data]; return '<span class="pill ' + s2[0] + '" style="margin:0 6px 6px 0;display:inline-block">' + esc(k.code) + ' · ' + esc(s2[1]) + '</span>'; }).join('') : ''));
       bg.querySelectorAll('.fo-crumbs [data-go]').forEach(b => b.addEventListener('click', () => {
         bg.remove(); if (!parent || !document.body.contains(parent)) { openDrive(d, b.dataset.go); return; }
         drawTree(parent, d, items.filter(x => x.drive === d.id), b.dataset.go); const t = parent.querySelector('#dtree'); if (t) t.scrollIntoView({ block: 'start' });
       }));
-      const g = s2 => bg.querySelector(s2), on = (s2, fn) => { const x = g(s2); if (x) x.addEventListener('click', fn); };
-      watchPath(bg, 'fo-p', d.name);
-      const back = async P2 => { bg.remove(); if (parent) parent.remove(); await refresh(); openDrive(drives.find(x => x.id === d.id), P2 != null ? P2 : (it.path || '')); };
-      on('#fo-x', () => bg.remove());
-      on('#fo-save', async () => {
-        const fv = g('#fo-f').value.trim(), row = { path: g('#fo-p').value.trim() || null, size_label: g('#fo-s').value.trim() || null, note: g('#fo-n').value.trim() || null, files: fv === '' ? null : Math.max(0, Math.round(Number(fv)) || 0) };
+      bg.querySelector('#fo-x').addEventListener('click', () => bg.remove());
+      const its = items.filter(x => x.drive === d.id), P = pathOf(it), pk = ['i:' + it.id], staffRaw = opts.staff && it.what === 'raw' && !cp.length;
+      bg.querySelector('#fmore').addEventListener('click', e => {
+        const L = [
+          edit ? { k: 'edit', ic: '✎', label: 'Edit', run: () => editItem(it, d, P) } : null,
+          '-',
+          edit ? { k: 'copy', ic: '⧉', label: 'Copy', run: () => xfer(d, its, pk, 'copy', P) } : null,
+          edit ? { k: 'move', ic: '➜', label: 'Move', run: () => xfer(d, its, pk, 'move', P) } : null,
+          edit ? { k: 'rename', ic: 'Aa', label: 'Rename', run: () => renameSheet(d, its, pk[0], P) } : null,
+          staffRaw && !it.no_backup ? { k: 'nobk', ic: '○', label: 'No backup needed', run: () => noBackup(it, d, P) } : null,
+          opts.staff && it.no_backup ? { k: 'needbk', ic: '●', label: 'Needs a backup', run: async () => { if (!(await rpc('drive_need_backup', { p_item: it.id }))) return; toast(it.title + ' needs a backup again.'); await reopen(d.id, P); } } : null,
+          '-',
+          edit ? { k: 'delete', ic: '🗑', label: 'Delete', danger: true, run: () => deleteLines(d, [it.id], [it.title], parent, P) } : null
+        ].filter(Boolean).filter((x, i, a) => !(x === '-' && (i === 0 || a[i - 1] === '-' || i === a.length - 1)));
+        menu(e.currentTarget, L.length ? L : [{ k: 'none', label: 'View only', dis: true }]);
+      });
+    }
+    function editItem(it, d, P) {
+      const f = filesOf(it);
+      const s = W.sheet('<h3>Edit</h3><p class="sub" style="margin:-4px 0 10px">🗂 ' + esc(it.title) + '</p><div class="form-grid">' +
+        '<label>Files<input class="in" id="fo-f" type="number" min="0" inputmode="numeric" value="' + (f != null ? f : '') + '"></label><label>Size<input class="in" id="fo-s" maxlength="20" value="' + esc(it.size_label || '') + '" placeholder="120 GB"></label>' +
+        '<label class="wide">Note<input class="in" id="fo-n" maxlength="300" value="' + esc(it.note || '') + '"></label></div>' +
+        '<div class="pillrow"><button type="button" class="pillbtn light" id="fo-cx">Cancel</button><button type="button" class="pillbtn" id="fo-save">Save</button></div>');
+      const g = q2 => s.querySelector(q2);
+      g('#fo-cx').addEventListener('click', () => s.remove());
+      g('#fo-save').addEventListener('click', async () => {
+        const fv = g('#fo-f').value.trim(), row = { size_label: g('#fo-s').value.trim() || null, note: g('#fo-n').value.trim() || null, files: fv === '' ? null : Math.max(0, Math.round(Number(fv)) || 0) };
+        const fNow = f != null ? f : null;
+        if (row.size_label === (it.size_label || null) && row.note === (it.note || null) && row.files === fNow) { toast('Nothing to save: change the files, size or note first.', true); return; }
         const { error } = await c.from('drive_items').update(row).eq('id', it.id);
         if (error) { toast('Could not save: ' + error.message, true); return; }
-        toast('Saved.'); await back(row.path ? row.path.split('/').filter(Boolean).join('/') : '');
+        toast('Saved.'); s.remove(); await reopen(d.id, P);
       });
-      on('#fo-bk', async () => {
-        const to = g('#fo-to').value; if (!to) { toast('Pick the drive it was backed up to.', true); return; }
-        const r = await rpc('drive_backup_item', { p_item: it.id, p_to: to });
-        if (!r) return;
-        const dn = (drives.find(x => x.id === to) || {}).name;
-        toast('Backed up to ' + dn + '.' + (r.cards_copied ? ' ' + r.cards.join(', ') + (r.cards_copied > 1 ? ' are' : ' is') + ' now Copied ✓ (safe to format).' : ''));
-        await back();
-      });
-      const noBk = async free => { const r = await rpc('drive_no_backup', { p_item: it.id, p_why: (g('#fo-nbw') || {}).value || '', p_free: free }); if (!r) return;
-        toast('No backup needed for ' + it.title + '.' + (r.cards && r.cards.length ? ' ' + r.cards.join(', ') + (r.cards.length > 1 ? ' are' : ' is') + ' now ' + (free ? 'free' : 'Copied ✓') + '.' : '')); await back(); };
-      on('#fo-nbc', () => noBk(false)); on('#fo-nbf', () => noBk(true));
-      on('#fo-needbk', async () => { if (!(await rpc('drive_need_backup', { p_item: it.id }))) return; toast(it.title + ' needs a backup again.'); await back(); });
-      on('#fo-mv', () => { if (parent) parent.remove(); moveItem(it, d, bg); });
-      on('#fo-rm', () => { if (parent) parent.remove(); removeItem(it, d, bg); });
+    }
+    function noBackup(it, d, P) {
+      const s = W.sheet('<h3>No backup needed</h3><p class="sub" style="margin:-4px 0 10px">🗂 ' + esc(it.title) + '</p><div class="form-grid"><label class="wide">Why<input class="in" id="fo-nbw" maxlength="200" placeholder="e.g. client took the raw"></label></div>' +
+        '<div class="pillrow"><button type="button" class="pillbtn light" id="fo-nbx">Cancel</button><button type="button" class="pillbtn light" id="fo-nbf">Cards free</button><button type="button" class="pillbtn" id="fo-nbc">Cards copied</button></div>');
+      const go = async free => { const r = await rpc('drive_no_backup', { p_item: it.id, p_why: s.querySelector('#fo-nbw').value || '', p_free: free }); if (!r) return;
+        toast('No backup needed for ' + it.title + '.' + (r.cards && r.cards.length ? ' ' + r.cards.join(', ') + (r.cards.length > 1 ? ' are' : ' is') + ' now ' + (free ? 'free' : 'Copied ✓') + '.' : '')); s.remove(); await reopen(d.id, P); };
+      s.querySelector('#fo-nbx').addEventListener('click', () => s.remove());
+      s.querySelector('#fo-nbc').addEventListener('click', () => go(false)); s.querySelector('#fo-nbf').addEventListener('click', () => go(true));
     }
 
     function give(d, parent) {
-      const bg = W.sheet('<h3>Give ' + esc(d.name) + '</h3><p class="sub">They get a notice and must tap <b>I have it</b>. Until then it stays ' + esc(holderText(d).toLowerCase()) + '.</p><div class="form-grid">' +
-        '<label class="wide">To<select class="in" id="gto"><option value="">Pick a person</option>' + (d.holder ? '<option value="office">Back to the office (a drive keeper accepts)</option>' : '') + dir.filter(p => p.id !== d.holder).map(p => '<option value="' + p.id + '">' + esc(p.name) + (p.keeper ? ' · drive keeper' : '') + '</option>').join('') + '</select><span class="hint">Someone missing? Only people on Home → People (with their Gmail) can receive drives, the admin and manager too.</span></label>' +
-        '<label class="wide">Note (optional)<input class="in" id="gnote" maxlength="300" placeholder="e.g. for Jyoti & Amit reel"></label></div>' +
-        '<div class="pillrow"><button type="button" class="pillbtn light" id="gcx">Cancel</button><button type="button" class="pillbtn" id="ggo">Give</button></div>');
+      const bg = W.sheet('<h3>Hand over ' + esc(d.name) + '</h3><div class="form-grid">' +
+        '<label class="wide">To<select class="in" id="gto"><option value="">Pick a person</option>' + (d.holder ? '<option value="office">Back to the office</option>' : '') + dir.filter(p => p.id !== d.holder).map(p => '<option value="' + p.id + '">' + esc(p.name) + (p.keeper ? ' · drive keeper' : '') + '</option>').join('') + '</select></label>' +
+        '<label class="wide">Note<input class="in" id="gnote" maxlength="300"></label></div>' +
+        '<div class="pillrow"><button type="button" class="pillbtn light" id="gcx">Cancel</button><button type="button" class="pillbtn" id="ggo">Hand over</button></div>');
       bg.querySelector('#gcx').addEventListener('click', () => bg.remove());
       bg.querySelector('#ggo').addEventListener('click', async () => {
         const v = bg.querySelector('#gto').value; if (!v) { toast('Pick who gets it.', true); return; }
         const r = await rpc('drive_give', { p_drive: d.id, p_to: v === 'office' ? null : v, p_note: bg.querySelector('#gnote').value.trim() || null });
         if (!r) return;
         notify(r.id); bg.remove(); parent.remove(); await refresh();
-        toast('Given. Waiting for ' + (v === 'office' ? 'a drive keeper' : nameOf(v)) + ' to accept.');
+        toast('Handed over. Waiting for ' + (v === 'office' ? 'a drive keeper' : nameOf(v)) + ' to accept.');
       });
     }
     function fix(d, parent) {
-      const bg = W.sheet('<h3>Where is ' + esc(d.name) + ' really?</h3><p class="sub">Only for corrections (e.g. after the first import). Normal handovers use Give.</p><div class="form-grid"><label class="wide">Now with<select class="in" id="fto"><option value="office">In the office</option>' + dir.map(p => '<option value="' + p.id + '"' + (p.id === d.holder ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label><label class="wide">Why<input class="in" id="fwhy" maxlength="200"></label></div>' +
+      const bg = W.sheet('<h3>Correct where ' + esc(d.name) + ' is</h3><div class="form-grid"><label class="wide">Now with<select class="in" id="fto"><option value="office">In the office</option>' + dir.map(p => '<option value="' + p.id + '"' + (p.id === d.holder ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label><label class="wide">Why<input class="in" id="fwhy" maxlength="200"></label></div>' +
         '<div class="pillrow"><button type="button" class="pillbtn light" id="fcx">Cancel</button><button type="button" class="pillbtn" id="fgo">Save</button></div>');
       bg.querySelector('#fcx').addEventListener('click', () => bg.remove());
       bg.querySelector('#fgo').addEventListener('click', async () => { const v = bg.querySelector('#fto').value; if (await rpc('drive_set_holder', { p_drive: d.id, p_person: v === 'office' ? null : v, p_why: bg.querySelector('#fwhy').value.trim() || null }, 'Corrected.')) { bg.remove(); parent.remove(); await refresh(); } });
-    }
-    function moveItem(it, d, parent) {
-      const others = drives.filter(x => x.id !== d.id && x.status === 'in_use');
-      const bg = W.sheet('<h3>Move or copy</h3><p class="sub"><b>' + esc(it.title) + '</b> · ' + esc(whatLabel(it.what)) + ' · now on ' + esc(d.name) + '</p><div class="form-grid"><label class="wide">To drive<input class="in" id="mto" list="dl-drv" placeholder="Type the drive name"></label></div>' +
-        '<datalist id="dl-drv">' + others.map(x => '<option value="' + esc(x.name) + '">').join('') + '</datalist>' +
-        '<p class="sub">Move: it leaves ' + esc(d.name) + ' (kept in its history). Copy: a backup on both.</p><div class="pillrow"><button type="button" class="pillbtn light" id="mcopy">Copy</button><button type="button" class="pillbtn" id="mmove">Move</button></div>' +
-        '<p style="margin-top:8px"><button type="button" class="x" id="mcx">Cancel</button></p>');
-      const go = async copy => {
-        const t = bg.querySelector('#mto').value.trim().toLowerCase(), to = others.find(x => x.name.toLowerCase() === t);
-        if (!to) { toast('Pick a drive from the list.', true); return; }
-        if (await rpc('drive_move_item', { p_item: it.id, p_to_drive: to.id, p_copy: copy }, (copy ? 'Copied to ' : 'Moved to ') + to.name + '.')) { bg.remove(); parent.remove(); await refresh(); openDrive(drives.find(x => x.id === d.id)); }
-      };
-      bg.querySelector('#mcopy').addEventListener('click', () => go(true)); bg.querySelector('#mmove').addEventListener('click', () => go(false));
-      bg.querySelector('#mcx').addEventListener('click', () => bg.remove());
-    }
-    // "To another drive" (034_drive_folders_to_drive.sql): the ticked folders keep their subfolders and land in the folder picked on
-    // the other drive (empty = the top). Move = the data left this drive; Copy = it is on both now (a backup; admin / manager).
-    function toDrive(d, its, pk, parent) {
-      const others = drives.filter(x => x.id !== d.id && x.status === 'in_use');
-      if (!others.length) { toast('There is no other drive in use.', true); return; }
-      const nf = pk.filter(k => k[0] === 'f').length, ni = pk.length - nf;
-      const foldersOn = id => [...new Set(items.filter(it => it.drive === id).flatMap(it => { const sg = pathOf(it).split('/'); return sg.map((x, i) => sg.slice(0, i + 1).join('/')); }))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-      const bg = W.sheet('<h3>To another drive</h3><p class="sub">' + esc([nf ? nf + ' folder' + (nf > 1 ? 's' : '') : '', ni ? ni + ' item' + (ni > 1 ? 's' : '') : ''].filter(Boolean).join(' and ')) + ' from <b>' + esc(d.name) + '</b>, with their subfolders. Copy or move them in Finder first, then record it here.</p>' +
-        '<div class="form-grid"><label class="wide">Drive<select class="in" id="xd-to"><option value="">Pick the drive</option>' + others.map(x => '<option value="' + x.id + '">' + esc(x.name + (x.size_label ? ' · ' + x.size_label : '')) + '</option>').join('') + '</select></label>' +
-        '<label class="wide">Into the folder<input class="in" id="xd-path" maxlength="200" list="dl-xd" placeholder="Leave empty for the top of the drive" data-nosuggest><datalist id="dl-xd"></datalist></label>' +
-        '<label class="wide">What happened<select class="in" id="xd-mode"><option value="move">Moved: it is not on ' + esc(d.name) + ' any more</option>' + (opts.staff ? '<option value="copy">Copied: it is on both drives now (backup)</option>' : '') + '</select></label></div>' +
-        '<p class="meta" id="xd-hint"></p><div class="pillrow"><button type="button" class="pillbtn light" id="xd-cx">Cancel</button><button type="button" class="pillbtn" id="xd-ok">Save</button></div>');
-      const g = q => bg.querySelector(q);
-      const hint = () => { const to = drives.find(x => x.id === g('#xd-to').value), D = g('#xd-path').value.split('/').map(x => x.trim()).filter(Boolean).join('/');
-        g('#dl-xd').innerHTML = to ? foldersOn(to.id).map(x => '<option value="' + esc(x) + '">').join('') : '';
-        const first = pk[0].slice(2), name = pk[0][0] === 'f' ? first.split('/').pop() : ((its.find(x => x.id === first) || {}).title || '');
-        g('#xd-hint').textContent = to ? 'Goes to ' + to.name + ' › ' + (D ? D.split('/').join(' › ') + ' › ' : '') + (pk[0][0] === 'f' ? name : '') + (pk.length > 1 ? ' (and the others)' : '') : ''; };
-      g('#xd-to').addEventListener('change', hint); g('#xd-path').addEventListener('input', hint);
-      // a pasted path names its disk: pick that drive when none is picked, else warn when it is another one
-      g('#xd-path').addEventListener('mutos-path', e => { if (!g('#xd-to').value) { const m = window.MUTOS_PATH.matchDrive(e.detail.volume, others); if (m) { g('#xd-to').value = m.id; hint(); } } }, true);
-      watchPath(bg, 'xd-path', () => { const x = drives.find(y => y.id === g('#xd-to').value); return x ? x.name : ''; });
-      g('#xd-cx').addEventListener('click', () => bg.remove());
-      g('#xd-ok').addEventListener('click', async () => {
-        const to = g('#xd-to').value; if (!to) { toast('Pick the drive.', true); return; }
-        const D = g('#xd-path').value.split('/').map(x => x.trim()).filter(Boolean).join('/'), copy = g('#xd-mode').value === 'copy', moves = new Map();
-        for (const k of pk.filter(k => k[0] === 'f')) { const S = k.slice(2), base = (D ? D + '/' : '') + S.split('/').pop(); its.filter(it => under(it, S)).forEach(it => moves.set(it.id, base + pathOf(it).slice(S.length))); }
-        for (const k of pk.filter(k => k[0] === 'i')) { const it = its.find(x => x.id === k.slice(2)); if (it && !moves.has(it.id)) moves.set(it.id, D || pathOf(it)); }
-        if (!moves.size) return;
-        const r = await rpc('drive_folders_to_drive', { p_drive: d.id, p_moves: [...moves].map(([id, path]) => ({ id, path })), p_to: to, p_copy: copy }); if (!r) return;
-        const dst = drives.find(x => x.id === to);
-        bg.remove(); if (parent) parent.remove(); await refresh();
-        toast(r.done + ' item' + (r.done === 1 ? '' : 's') + (copy ? ' copied' : ' moved') + ' to ' + dst.name + '.' + (r.skipped ? ' ' + r.skipped + ' were already there.' : '') + ((r.cards || []).length ? ' Cards now copied ✓: ' + r.cards.join(', ') + '.' : ''));
-        openDrive(drives.find(x => x.id === to), D);
-      });
     }
     // "Deleted from drive" for folders (033_drive_delete_folders.sql): first a check of what it does (only copies, cards that go back on
     // hold), then the reason; deleting the ONLY copy needs a tick and is for the admin / a manager only
@@ -511,16 +636,16 @@
       const chk = await rpc('drive_delete_lines', { p_drive: d.id, p_items: ids, p_why: 'check', p_check: true, p_last_ok: false }); if (!chk) return;
       const last = chk.last || [], cards = chk.cards || [], n = chk.count;
       const cardWord = k => k.after === 'hold' ? '<b>' + esc(k.code) + '</b> goes back <b style="color:var(--no-ink,#b23a26)">ON HOLD</b> (no copy left: do not format)' : '<b>' + esc(k.code) + '</b> becomes single copy (backup needed)';
-      const bg = W.sheet('<h3>Deleted from ' + esc(d.name) + '</h3><p class="sub"><b>' + esc(words.join(', ')) + '</b> · ' + n + ' item' + (n === 1 ? '' : 's') + '. Mark it here after deleting it on the drive itself. It stays in the drive\'s history and can be brought back.</p>' +
+      const bg = W.sheet('<h3>Delete</h3><p class="sub" style="margin:-4px 0 10px">💽 ' + esc(d.name) + ' · <b>' + esc(words.join(', ')) + '</b> · ' + n + ' item' + (n === 1 ? '' : 's') + '</p>' +
         (last.length ? '<div class="ans wait" id="dl-last" style="margin:0 0 10px;border-color:var(--no-ink,#b23a26)"><b>⚠ The only copy of ' + last.length + ' item' + (last.length > 1 ? 's' : '') + '</b> (no backup or copy on any other drive):<ul style="margin:4px 0 0 18px;padding:0">' +
           last.map(x => '<li>' + esc(x.title) + (x.path ? ' <span class="meta" style="display:inline">(' + esc(x.path) + ')</span>' : '') + (x.no_backup ? ' · no backup needed' : '') + '</li>').join('') + '</ul></div>'
-          : '<div class="ans ok" id="dl-safe" style="margin:0 0 10px">✓ Everything here has another copy on a drive.</div>') +
+          : '<div class="ans ok" id="dl-safe" style="margin:0 0 10px">✓ All have another copy</div>') +
         (cards.length ? '<div class="ans wait" id="dl-cards" style="margin:0 0 10px">Cards: ' + cards.map(cardWord).join(' · ') + '</div>' : '') +
         '<div class="form-grid"><label class="wide">Why<select class="in" id="dl-why">' + DEL_WHY.map(x => '<option>' + esc(x) + '</option>').join('') + '<option value="">Something else…</option></select></label>' +
         '<label class="wide" id="dl-otherbox" hidden>Write why<input class="in" id="dl-other" maxlength="200" data-nosuggest></label></div>' +
         (last.length ? (opts.staff ? '<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="dl-ok"> I know this is the only copy and it is gone</label>'
           : '<p class="sub" id="dl-noperm" style="color:var(--no-ink,#b23a26)">Only the admin or a manager can mark the only copy as deleted. Untick those items, or ask them.</p>') : '') +
-        '<div class="pillrow"><button type="button" class="pillbtn light" id="dl-cx">Cancel</button><button type="button" class="pillbtn" id="dl-go"' + (last.length && !opts.staff ? ' disabled' : '') + '>Mark deleted</button></div>');
+        '<div class="pillrow"><button type="button" class="pillbtn light" id="dl-cx">Cancel</button><button type="button" class="pillbtn" id="dl-go"' + (last.length && !opts.staff ? ' disabled' : '') + '>Delete</button></div>');
       const g = q => bg.querySelector(q);
       g('#dl-why').addEventListener('change', () => { g('#dl-otherbox').hidden = !!g('#dl-why').value; });
       g('#dl-cx').addEventListener('click', () => bg.remove());
@@ -528,24 +653,14 @@
         const why = g('#dl-why').value || g('#dl-other').value.trim(); if (!why) { toast('Write why it was deleted.', true); return; }
         if (last.length && !(g('#dl-ok') && g('#dl-ok').checked)) { toast('Tick "I know this is the only copy" first.', true); return; }
         const r = await rpc('drive_delete_lines', { p_drive: d.id, p_items: ids, p_why: why, p_check: false, p_last_ok: !!last.length }); if (!r) return;
-        bg.remove(); if (parent) parent.remove(); await refresh();
-        toast(r.deleted + ' item' + (r.deleted === 1 ? '' : 's') + ' marked deleted from ' + d.name + '.' + ((r.cards || []).length ? ' Cards updated: ' + r.cards.map(k => k.code + ' ' + (k.after === 'hold' ? 'on hold' : 'single')).join(', ') + '.' : ''));
-        const D = drives.find(x => x.id === d.id), left = items.filter(it => it.drive === d.id && !it.removed_at);
-        openDrive(D, P && left.some(it => under(it, P)) ? P : '');
-      });
-    }
-    function removeItem(it, d, parent) {
-      const bg = W.sheet('<h3>Remove from ' + esc(d.name) + '</h3><p class="sub"><b>' + esc(it.title) + '</b> · ' + esc(whatLabel(it.what)) + '. It stays in the drive\'s history.</p><div class="form-grid"><label class="wide">Why<select class="in" id="rwhy"><option value="cleaned">Deleted / cleaned from the drive</option><option value="delivered">Given to the client</option><option value="mistake">Listed by mistake</option></select></label></div>' +
-        '<div class="pillrow"><button type="button" class="pillbtn light" id="rcx">Cancel</button><button type="button" class="pillbtn" id="rgo">Remove</button></div>');
-      bg.querySelector('#rcx').addEventListener('click', () => bg.remove());
-      bg.querySelector('#rgo').addEventListener('click', async () => {
-        const { error } = await c.from('drive_items').update({ removed_at: new Date().toISOString(), removed_why: bg.querySelector('#rwhy').value }).eq('id', it.id);
-        if (error) { toast('Could not remove: ' + error.message, true); return; }
-        bg.remove(); parent.remove(); await refresh(); openDrive(drives.find(x => x.id === d.id));
+        bg.remove();
+        toast(r.deleted + ' deleted from ' + d.name + '.' + ((r.cards || []).length ? ' Cards: ' + r.cards.map(k => k.code + ' ' + (k.after === 'hold' ? 'on hold' : 'single')).join(', ') + '.' : ''));
+        const left = items.filter(it => it.drive === d.id && !it.removed_at && !ids.includes(it.id));
+        await reopen(d.id, P && (left.some(it => under(it, P)) || [...virt(d)].some(p => p === P || p.startsWith(P + '/'))) ? P : '');
       });
     }
     function clean(d, its, parent) {
-      const bg = W.sheet('<h3>Cleaned ' + esc(d.name) + '</h3><p class="sub">Tick what was deleted. It stays in the history, so you can always see what was on it.</p>' +
+      const bg = W.sheet('<h3>Mark ' + esc(d.name) + ' cleaned</h3><p class="sub" style="margin:-4px 0 8px">Tick what was deleted</p>' +
         (its.length ? '<div class="checks" id="cl-it">' + its.map(it => '<label><input type="checkbox" value="' + it.id + '">' + esc(it.title) + ' · ' + esc(whatLabel(it.what)) + '</label>').join('') + '</div>' : '') +
         '<div class="form-grid" style="margin-top:10px"><label>Cleaned on<input class="in" type="date" id="cl-d" value="' + W.todayIST() + '"></label><label>Free space now<input class="in" id="cl-f" maxlength="20" placeholder="e.g. 1.6 TB"></label></div>' +
         '<div class="pillrow"><button type="button" class="pillbtn light" id="clcx">Cancel</button><button type="button" class="pillbtn" id="clgo">Save</button></div>');
@@ -600,7 +715,7 @@
       const it = items.find(x => x.id === o.item && x.drive === d.id) || (o.title ? items.find(x => x.drive === d.id && x.title === o.title) : null);
       openDrive(d, it ? pathOf(it) : '');
       if (it) { const all = document.querySelectorAll('.sheet-bg'), b = all.length && all[all.length - 1].querySelector('.dfolder[data-fo="' + it.id + '"]'); if (b) b.click(); }
-      else if (o.item) toast('That line is no longer on ' + d.name + ' (see "Removed from this drive").');
+      else if (o.item) toast('No longer on ' + d.name + ' · see Recently deleted.', true);
       return true;
     }
     return { refresh, waiting, render, openAt };

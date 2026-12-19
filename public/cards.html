@@ -114,7 +114,7 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
 <script src="/config.js"></script>
 <script src="/app-core.js"></script><script src="/nav.js"></script>
 <script src="/icons.js"></script>
-<script src="/work-core.js"></script>
+<script src="/work-core.js"></script><script src="/folder-picker.js"></script>
 <script src="/push-client.js"></script>
 <script src="/photos.js"></script>
 </head>
@@ -686,6 +686,13 @@ textarea.in { min-height: 120px; font-family: ui-monospace, Menlo, monospace; fo
       g('#dl-fold').innerHTML = [...set].sort().map(x => '<option value="' + esc(x) + '/">').join('');
     };
     g('#cp-drive').addEventListener('change', fillFolders); g('#cp-drive').addEventListener('input', fillFolders);
+    // 📁 browse the picked drive folder by folder (19 Dec 2026)
+    if (window.MutosFolderPicker) window.MutosFolderPicker.attach(g('#cp-folder'), async () => {
+      const d = others.find(x => x.name.toLowerCase() === g('#cp-drive').value.trim().toLowerCase());
+      if (!d) { toast('Pick the drive first.', true); return null; }
+      const { data } = await pageAll(() => c.from('drive_items').select('path,size_label,files').eq('drive', d.id).is('removed_at', null));
+      return { root: d.name, key: d.id, lines: (data || []).map(r => ({ path: r.path, size_label: r.size_label, files: r.files })) };
+    });
     // a path pasted from the Mac names its disk (config.js MUTOS_PATH): pick that drive, or warn when another one is picked
     let vol = '';
     const pathNote = () => {

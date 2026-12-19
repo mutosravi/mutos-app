@@ -329,6 +329,15 @@ function rpc(fn, a, e) {
       dlog(src.id, e, (a.p_copy ? 'Copied ' : 'Moved ') + n + ' items to ' + dst.name); dlog(dst.id, e, n + ' items here from ' + src.name);
       return { data: { ok: true, done: n, skipped: 0, cards: [] }, error: null };
     }
+    if (fn === 'drive_copy_here') {   // 068 (exact rules in rls_drive_copy_here.sql)
+      const dr = T.drives.get(a.p_drive), me = [...T.people.values()].find(x => x.email === e), ms = a.p_moves || [];
+      if (!dr || !(staff(e) || (dr.holder && me && dr.holder === me.id))) return no('Only the studio or whoever has the drive can copy on it.');
+      if (!ms.length) return no('Pick what to copy.');
+      const tidy = x => String(x || '').split('/').map(y => y.trim()).filter(Boolean).join('/');
+      if (ms.some(m => { const it = T.drive_items.get(m.id); return !it || it.drive !== dr.id || it.removed_at || !tidy(m.path) || tidy(m.path) === tidy(it.path); })) return no('A copy cannot go into the folder it is already in.');
+      ms.forEach(m => { const it = T.drive_items.get(m.id), id = crypto.randomUUID(); T.drive_items.set(id, Object.assign({}, it, { id, path: tidy(m.path), from_item: it.id, removed_at: null, removed_why: null, moved_to: null, added_by: e, added_at: new Date().toISOString() })); });
+      dlog(dr.id, e, 'Copied ' + ms.length + ' items to another folder on this drive (not a backup)'); return { data: { ok: true, done: ms.length }, error: null };
+    }
     if (fn === 'drive_set_paths') {   // 030
       const dr = T.drives.get(a.p_drive), me = [...T.people.values()].find(x => x.email === e);
       if (!dr || !(staff(e) || (dr.holder && me && dr.holder === me.id))) return no('Only the studio or whoever has the drive can move its folders.');
@@ -1000,7 +1009,7 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await cr.click('#jd-x');
   // "Open ›" goes to the Drives tab with Z 9 open at that folder and the line's panel open
   await cr.click('.job[data-j="' + reel.id + '"] [data-data]'); await cr.waitForSelector('#jd-body .jd-open');
-  await cr.click('#jd-body .jd-open'); await cr.waitForSelector('#fo-f, #fo-p', { timeout: 10000 });
+  await cr.click('#jd-body .jd-open'); await cr.waitForSelector('.fo-crumbs', { timeout: 10000 });
   ok(!(await cr.isHidden('#tab-drives')) && /Z 9/.test(await cr.evaluate(() => [...document.querySelectorAll('.sheet-bg h3')].map(h => h.textContent).join(' '))), '"Open ›" opens Z 9 in Drives with that folder\'s panel');
   await cr.evaluate(() => document.querySelectorAll('.sheet-bg').forEach(x => x.remove()));
   await cr.click('.bnav .tab[data-tab="jobs"]'); await cr.waitForSelector('.job[data-j="' + reel.id + '"]');
@@ -1116,6 +1125,9 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
 
   // ── 10. drive register: give → accept, move data, find a wedding ──
   const DRV = n => [...T.drives.values()].find(d => d.name === n);
+  const dmenu = async (pg, k, sub) => { await pg.click('#dmore'); if (sub) await pg.click('.dmenu [data-m="' + sub + '"]'); await pg.click('.dmenu [data-m="' + k + '"]'); };
+  const dclose = async pg => { if (await pg.isVisible('#dclose')) return pg.click('#dclose'); await pg.locator('.sheet-bg .mutos-pageback').last().click(); };
+  const smenu = dmenu, fmenu = async (pg, k) => { await pg.click('#fmore'); await pg.click('.dmenu [data-m="' + k + '"]'); };
   ['M 1', 'M 5', 'Red', 'Dibba 2'].forEach(n => { const id = crypto.randomUUID(); T.drives.set(id, { id, name: n, owner_type: 'studio', kind: n.startsWith('M') ? 'SSD' : 'HDD', size_label: n.startsWith('M') ? '2 TB' : '4 TB', status: 'in_use', holder: n === 'Dibba 2' ? PP('Imran').id : null }); });
   PP('Kuldeep').skills = ['data']; const KUL = 'kuldeep.data@gmail.com';
   ok(role(KUL) === 'staff', 'Kuldeep has a login (made when his attendance was set up)');
@@ -1124,39 +1136,54 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   const kul = await as(KUL);
   await kul.goto(B + '/mywork.html?tab=drives'); await kul.waitForSelector('#tab-drives [data-d]');
   ok(!(await kul.$('#dadd')), 'the drive keeper has no "Add drive" (016: he only hands over and receives)');
-  await kul.click('[data-d="' + DRV('M 1').id + '"]'); await kul.waitForSelector('#dgive');
-  ok(!(await kul.$('#it-t')) && !(await kul.$('#dedit')) && !(await kul.$('#dclean')) && !(await kul.$('[data-mv]')), '… and on an office drive: no editing, no data list changes, no cleaning');
+  await kul.click('[data-d="' + DRV('M 1').id + '"]'); await kul.waitForSelector('#dmore');
+  ok(!(await kul.$('#dsel')), '… and on an office drive: no Select (no copy, move, rename or delete)');
+  await kul.click('#dmore'); const km = await kul.$$eval('.dmenu [data-m]', b => b.map(x => x.dataset.m)); await kul.keyboard.press('Escape');
+  ok(km.includes('give') && km.includes('history') && !km.includes('add') && !km.includes('newfolder') && !km.includes('clean') && !km.includes('details'), '… its ⋯ has Hand over and History only (' + km.join(',') + ')');
   ok(handle(KUL, { op: 'insert', table: 'drive_items', rows: [{ drive: DRV('M 1').id, title: 'x', what: 'raw' }], filters: [] }).error, '… which the rules refuse too');
-  await kul.click('#dclose');
-  await owner.click('[data-d="' + DRV('M 1').id + '"]'); await owner.waitForSelector('#it-t');
+  await dclose(kul);
+  await owner.click('[data-d="' + DRV('M 1').id + '"]'); await owner.waitForSelector('#dmore');
+  await dmenu(owner, 'add'); await owner.waitForSelector('#it-t');
   await owner.fill('#it-t', 'Client 59 · Haldi'); await owner.fill('#it-s', '600 GB'); await owner.fill('#it-f', '1450'); await owner.click('#it-add'); await owner.waitForFunction(() => /Added to M 1/.test(document.getElementById('toast').textContent));
   const raw = [...T.drive_items.values()].find(i => i.title === 'Client 59 · Haldi');
   ok(raw && raw.drive === DRV('M 1').id && raw.what === 'raw' && raw.added_by === OWNER && raw.files === 1450, 'the owner lists Client 59 Haldi raw on M 1 (1450 files)');
-  // 028: the drive opens like a Mac window: storage, folders per client with files and size; back up a folder to another drive
+  // the drive opens like Finder: storage on top, then folders per client with files and size
   await owner.waitForSelector('.dsub[data-cd="Client 59"]');
-  ok(/600 GB used of/.test(await owner.textContent('.sheet')) && /Client 59.*1 item · 1450 files · 600 GB.*no backup/s.test(await owner.textContent('.dsub[data-cd="Client 59"]')), 'M 1 opens like Finder: "600 GB used of …", 📁 Client 59 · 1 item · 1450 files · 600 GB · no backup');
+  ok(/free/.test(await owner.textContent('#dinfo')) && /Client 59.*1 item · 1450 files · 600 GB.*no backup/s.test(await owner.textContent('.dsub[data-cd="Client 59"]')), 'M 1 opens like Finder: storage line, 📁 Client 59 · 1 item · 1450 files · 600 GB · no backup');
   await owner.click('.dsub[data-cd="Client 59"]'); await owner.waitForSelector('.dfolder[data-fo="' + raw.id + '"]');
   const fv = await owner.textContent('.sheet');
   ok(/M 1 › Client 59/.test(fv) && /Raw · 1450 files · 600 GB/.test(fv), 'inside the folder (M 1 › Client 59): Haldi · Raw · 1450 files · 600 GB');
-  await owner.click('.dfolder[data-fo="' + raw.id + '"]'); await owner.waitForSelector('#fo-to');
-  await owner.fill('#fo-f', '1452'); await owner.fill('#fo-p', 'Client 59/Haldi/'); await owner.click('#fo-save'); await owner.waitForFunction(() => /Saved/.test(document.getElementById('toast').textContent));
-  ok(raw.files === 1452 && raw.path === 'Client 59/Haldi/', 'file count corrected and the item put in the folder Client 59/Haldi');
+  if (SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'drive-browser.png') });
+  await owner.click('.dfolder[data-fo="' + raw.id + '"]'); await owner.waitForSelector('#fmore');
+  ok(!(await owner.$('#fo-f')) && !(await owner.$('#fo-to')), 'tapping a file shows its details only (no boxes, no buttons)');
+  await fmenu(owner, 'edit'); await owner.waitForSelector('#fo-f');
+  await owner.click('#fo-save'); await owner.waitForFunction(() => /Nothing to save/.test(document.getElementById('toast').textContent));
+  await owner.fill('#fo-f', '1452'); await owner.click('#fo-save'); await owner.waitForFunction(() => /Saved/.test(document.getElementById('toast').textContent));
+  ok(raw.files === 1452, 'file ⋯ → Edit: file count corrected (unchanged boxes say "Nothing to save")');
+  await owner.waitForSelector('.dfolder[data-fo="' + raw.id + '"]'); await owner.click('.dfolder[data-fo="' + raw.id + '"]'); await fmenu(owner, 'move'); await owner.waitForSelector('#xf-path');
+  ok(await owner.inputValue('#xf-drive') === DRV('M 1').id, 'Move starts on this drive');
+  await owner.fill('#xf-path', 'Client 59/Haldi'); await owner.click('#xf-go'); await owner.waitForFunction(() => /Moved to M 1 › Client 59 › Haldi/.test(document.getElementById('toast').textContent));
+  ok(raw.path === 'Client 59/Haldi', 'moved into the folder Client 59/Haldi');
   await owner.waitForSelector('.dfolder[data-fo="' + raw.id + '"]');
   ok(/M 1 › Client 59 › Haldi/.test(await owner.textContent('.dcrumbs')), 'the drive reopens in that folder: M 1 › Client 59 › Haldi');
   await owner.click('.dcrumbs [data-cd=""]'); await owner.waitForSelector('.dsub[data-cd="Client 59"]'); await owner.click('.dsub[data-cd="Client 59"]'); await owner.waitForSelector('.dsub[data-cd="Client 59/Haldi"]');
   ok(true, 'folders → subfolders: Client 59 › Haldi');
   await owner.click('.dsub[data-cd="Client 59/Haldi"]'); await owner.waitForSelector('.dfolder[data-fo="' + raw.id + '"]');
-  await owner.click('.dfolder[data-fo="' + raw.id + '"]'); await owner.waitForSelector('#fo-to');
-  await owner.selectOption('#fo-to', DRV('Red').id); await owner.click('#fo-bk'); await owner.waitForFunction(() => /Backed up to Red/.test(document.getElementById('toast').textContent));
+  await owner.click('#dsel'); await owner.click('.dfolder[data-fo="' + raw.id + '"]'); await smenu(owner, 'copy'); await owner.waitForSelector('#xf-drive');
+  await owner.selectOption('#xf-drive', DRV('Red').id);
+  ok(/Backup/.test(await owner.textContent('#xf-note')) && await owner.inputValue('#xf-path') === '', 'Copy → Red: "Backup", folder box empty for the other drive');
+  await owner.fill('#xf-path', 'Client 59/Haldi'); await owner.click('#xf-go'); await owner.waitForFunction(() => /Copied to Red/.test(document.getElementById('toast').textContent));
   const bkF = [...T.drive_items.values()].find(i => i.drive === DRV('Red').id && i.from_item === raw.id && !i.removed_at);
-  ok(bkF && bkF.what === 'backup' && bkF.files === 1452 && bkF.size_label === '600 GB', 'Back up this folder → Red: the backup folder is listed on Red with the same files and size');
-  await owner.waitForSelector('.dfolder[data-fo="' + raw.id + '"] .pill.ok');
-  // a whole folder in one go (029): Client 59 → M 5
-  await owner.click('.dcrumbs [data-cd="Client 59"]'); await owner.waitForSelector('#tb-to'); await owner.selectOption('#tb-to', DRV('M 5').id); await owner.click('#tb-go');
-  await owner.waitForFunction(() => /Client 59 backed up to M 5 \(1 item\)/.test(document.getElementById('toast').textContent));
+  ok(bkF && bkF.what === 'backup' && bkF.files === 1452 && bkF.size_label === '600 GB' && bkF.path === 'Client 59/Haldi', 'the backup is listed on Red with the same files, size and folder');
+  // a whole folder in one go: Select "Client 59" on M 1 → Copy → M 5
+  await dclose(owner); await owner.click('[data-d="' + DRV('M 1').id + '"]'); await owner.waitForSelector('.dsub[data-cd="Client 59"]');
+  await owner.click('#dsel'); await owner.click('.dsub[data-cd="Client 59"]'); await smenu(owner, 'copy'); await owner.waitForSelector('#xf-drive');
+  await owner.selectOption('#xf-drive', DRV('M 5').id); await owner.click('#xf-go');
+  await owner.waitForFunction(() => /Copied to M 5 · 1 item/.test(document.getElementById('toast').textContent));
   const bkM5 = [...T.drive_items.values()].find(i => i.drive === DRV('M 5').id && i.from_item === raw.id && !i.removed_at);
-  ok(bkM5 && bkM5.path === 'Client 59/Haldi/', 'Back up "Client 59" (the whole folder) → M 5 gets the same folders');
+  ok(bkM5 && bkM5.path === 'Client 59/Haldi', 'Copy "Client 59" (the whole folder) → M 5 gets the same folders');
   T.drive_items.delete(bkM5.id);
+  await dclose(owner); await owner.click('[data-d="' + DRV('M 1').id + '"]'); await owner.waitForSelector('.dsub[data-cd="Client 59"]'); await owner.click('.dsub[data-cd="Client 59"]');
   await owner.waitForSelector('.dsub[data-cd="Client 59/Haldi"]'); await owner.click('.dsub[data-cd="Client 59/Haldi"]'); await owner.waitForSelector('.dfolder[data-fo="' + raw.id + '"] .pill.ok');
   ok(/✓ \d more cop/.test(await owner.textContent('.dfolder[data-fo="' + raw.id + '"]')) && /on M 5, Red|on Red, M 5/.test(await owner.textContent('.dfolder[data-fo="' + raw.id + '"] .bk-on')), 'on M 1 the item now shows "✓ … more copies" and under it which drives (on M 5, Red)');
   if (SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'drive-folders.png') });
@@ -1165,21 +1192,21 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   { const srcId = crypto.randomUUID(), bkId = crypto.randomUUID();
     T.drive_items.set(srcId, { id: srcId, drive: DRV('M 1').id, title: 'Client 59 · Mehndi', what: 'raw', path: 'Client 59/Mehndi', size_label: '200 GB', files: 400, added_at: '2026-11-20T00:00:00Z', removed_at: null });
     T.drive_items.set(bkId, { id: bkId, drive: DRV('Red').id, title: 'Client 59 · Mehndi', what: 'backup', path: 'Client 59/Mehndi', size_label: '200 GB', files: 400, from_item: srcId, added_at: '2026-11-21T00:00:00Z', removed_at: null });
-    await owner.click('#dclose'); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('Red').id + '"]');
+    await dclose(owner); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('Red').id + '"]');
     await owner.click('[data-d="' + DRV('Red').id + '"]'); await owner.waitForSelector('.dsub[data-cd="Client 59"]');
     ok(/✓ backed up|✓ copies/.test(await owner.textContent('.dsub[data-cd="Client 59"]')) && !/Partly/.test(await owner.textContent('.dsub[data-cd="Client 59"]')) && /on M 1/.test(await owner.textContent('.dsub[data-cd="Client 59"] .bk-on')), 'on Red, Client 59 (Haldi + Mehndi, both originals still on M 1) shows a green tick with "on M 1" under it');
     T.drive_items.get(srcId).removed_at = new Date().toISOString(); T.drive_items.get(srcId).removed_why = 'deleted from M 1';
-    await owner.click('#dclose'); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('Red').id + '"]');
+    await dclose(owner); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('Red').id + '"]');
     await owner.click('[data-d="' + DRV('Red').id + '"]'); await owner.waitForSelector('.dsub[data-cd="Client 59"]');
     const top = await owner.textContent('.dsub[data-cd="Client 59"]');
     ok(/⚠ Partly backed up · 1 of 2/.test(top) && !/✓/.test(top), 'the Mehndi original deleted from M 1: on Red, Client 59 says "⚠ Partly backed up · 1 of 2" (no green tick)');
     await owner.click('.dsub[data-cd="Client 59"]'); await owner.waitForSelector('.dsub[data-cd="Client 59/Mehndi"]');
     ok(/only copy/.test(await owner.textContent('.dsub[data-cd="Client 59/Mehndi"]')) && /✓/.test(await owner.textContent('.dsub[data-cd="Client 59/Haldi"]')), 'inside: Mehndi says "only copy", Haldi keeps its tick');
-    await owner.click('.dsub[data-cd="Client 59/Mehndi"]'); await owner.click('.dfolder[data-fo="' + bkId + '"]'); await owner.waitForSelector('#fo-to');
-    ok(/the only copy/.test(await owner.evaluate(() => [...document.querySelectorAll('.sheet')].map(x => x.textContent).join(' '))), 'its panel explains: the original is not on any drive now, back it up');
+    await owner.click('.dsub[data-cd="Client 59/Mehndi"]'); await owner.click('.dfolder[data-fo="' + bkId + '"]'); await owner.waitForSelector('.fo-crumbs');
+    ok(/Only copy/.test(await owner.evaluate(() => [...document.querySelectorAll('.sheet')].map(x => x.textContent).join(' '))), 'its panel says Only copy');
     if (SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'drive-partly.png') });
     T.drive_items.delete(srcId); T.drive_items.delete(bkId);
-    await owner.click('#dclose').catch(() => {}); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('M 1').id + '"]');
+    await dclose(owner).catch(() => {}); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('M 1').id + '"]');
   }
   // 4 Dec 2026 (Ravi): two lines with the SAME name on two drives but no link (two different cards of the same style) are not backups
   { const a1 = crypto.randomUUID(), a2 = crypto.randomUUID();
@@ -1190,7 +1217,7 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     const t = await owner.textContent('.dsub[data-cd="Jaunpur Events"]');
     ok(/no backup/.test(t) && !/✓/.test(t), 'same name on another drive but no link: "no backup", not "✓ backed up" (' + t.replace(/\s+/g, ' ').trim().slice(-40) + ')');
     T.drive_items.delete(a1); T.drive_items.delete(a2);
-    await owner.click('#dclose').catch(() => {}); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('M 1').id + '"]');
+    await dclose(owner).catch(() => {}); await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + DRV('M 1').id + '"]');
   }
   T.drive_items.delete(bkF.id);   // leave the rest of the story as it was
   // Backup by client (5 Dec 2026, Ravi): one row per client, fully / partly / not backed up; open it for his main folder on each drive
@@ -1225,11 +1252,11 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     await owner.click('.bkc[data-bkc="Zara Kapoor"] .bkf[data-fd="' + m1 + '"]'); await owner.waitForSelector('.dsub[data-cd="Zara Kapoor/Mehndi"]');
     ok(/no backup/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Mehndi"]')) && /backed up/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Haldi"]')), '… and a tap opens that folder in M 1, where Mehndi says "no backup"');
     ok(/on Dibba 2, M 5/.test(await owner.textContent('.dsub[data-cd="Zara Kapoor/Haldi"]')), 'a copy made FROM the Dibba 2 copy (on M 5) shows under M 1\'s Haldi too: "on Dibba 2, M 5"');
-    await owner.selectOption('#dt-lvl', 'none'); await owner.waitForFunction(() => !document.querySelector('.dsub[data-cd="Zara Kapoor/Haldi"]'));
-    ok(!!(await owner.$('.dsub[data-cd="Zara Kapoor/Mehndi"]')), 'inside a drive, "No backup" shows only Mehndi');
-    await owner.selectOption('#dt-lvl', 'twice'); await owner.waitForFunction(() => !document.querySelector('.dsub[data-cd="Zara Kapoor/Mehndi"]'));
-    ok(!!(await owner.$('.dsub[data-cd="Zara Kapoor/Haldi"]')), '… "Double +" shows Haldi (on 3 drives: M 1, Dibba 2, M 5)');
-    await owner.selectOption('#dt-lvl', 'all');
+    await dmenu(owner, 'show-none', 'show'); await owner.waitForFunction(() => !document.querySelector('.dsub[data-cd="Zara Kapoor/Haldi"]'));
+    ok(!!(await owner.$('.dsub[data-cd="Zara Kapoor/Mehndi"]')), 'inside a drive, ⋯ → Show → No backup shows only Mehndi');
+    await dmenu(owner, 'show-twice', 'show'); await owner.waitForFunction(() => !document.querySelector('.dsub[data-cd="Zara Kapoor/Mehndi"]'));
+    ok(!!(await owner.$('.dsub[data-cd="Zara Kapoor/Haldi"]')), '… "Double backup +" shows Haldi (on 3 drives: M 1, Dibba 2, M 5)');
+    await dmenu(owner, 'show-all', 'show');
     made.forEach(id => T.drive_items.delete(id)); await owner.fill('#bk-q', '').catch(() => {});
     await owner.reload(); await owner.waitForSelector('#tab-drives [data-dv="all"]'); await owner.click('#tab-drives [data-dv="all"]');
   }
@@ -1239,63 +1266,97 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     for (let i = 0; i < 40; i++) { const id = crypto.randomUUID(); T.drive_items.set(id, { id, drive: d6, title: 'Big · Card ' + i, what: 'raw', path: 'Big/Haldi', size_label: '2 GB', files: 10, added_at: '2026-11-18T00:00:00Z', removed_at: null }); }
     await owner.reload(); await owner.waitForSelector('#tab-drives [data-d="' + d6 + '"]'); await owner.click('[data-d="' + d6 + '"]'); await owner.waitForSelector('.dsub[data-cd="Big"]');
     ok(/Big.*40 items · 400 files · 80 GB/s.test(await owner.textContent('.dsub[data-cd="Big"]')) && /Late.*5 items/s.test(await owner.textContent('.dsub[data-cd="Late"]')), 'a register with more than 1000 lines: M 6 still shows all 40 card folders in Big and the 5 in Late (read in pages of 1000)');
-    // 032: a folder that needs no backup
+    // 032: a file that needs no backup (its own ⋯)
     { const one = [...T.drive_items.values()].find(x => x.drive === d6 && x.title === 'Big · Card 0');
-      await owner.click('.dsub[data-cd="Big"]'); await owner.click('.dsub[data-cd="Big/Haldi"]'); await owner.click('.dfolder[data-fo="' + one.id + '"]'); await owner.waitForSelector('#fo-nbc');
+      await owner.click('.dsub[data-cd="Big"]'); await owner.click('.dsub[data-cd="Big/Haldi"]'); await owner.click('.dfolder[data-fo="' + one.id + '"]'); await owner.waitForSelector('#fmore');
+      await fmenu(owner, 'nobk'); await owner.waitForSelector('#fo-nbc');
       await owner.fill('#fo-nbw', 'reel only'); await owner.click('#fo-nbc'); await owner.waitForSelector('.dfolder[data-fo="' + one.id + '"] .pill.mute');
-      ok(one.no_backup && one.no_backup_why === 'reel only' && /no backup needed/.test(await owner.textContent('.dfolder[data-fo="' + one.id + '"]')), 'No backup needed: the folder shows "no backup needed" instead of "no backup"');
-      await owner.click('.dfolder[data-fo="' + one.id + '"]'); await owner.waitForSelector('#fo-needbk'); await owner.click('#fo-needbk'); await owner.waitForSelector('.dfolder[data-fo="' + one.id + '"] .pill.wait');
-      ok(!one.no_backup, '"Needs a backup after all" puts it back');
+      ok(one.no_backup && one.no_backup_why === 'reel only' && /no backup needed/.test(await owner.textContent('.dfolder[data-fo="' + one.id + '"]')), 'file ⋯ → No backup needed: it shows "no backup needed" instead of "no backup"');
+      await owner.click('.dfolder[data-fo="' + one.id + '"]'); await owner.waitForSelector('#fmore'); await fmenu(owner, 'needbk'); await owner.waitForSelector('.dfolder[data-fo="' + one.id + '"] .pill.wait');
+      ok(!one.no_backup, '"Needs a backup" puts it back');
       await owner.click('.dcrumbs [data-cd=""]'); await owner.waitForSelector('.dsub[data-cd="Late"]'); }
-    // 030: a folder named wrong → rename it; then move two folders into another one
-    await owner.check('.dpick[data-pk="f:Late"]'); await owner.waitForSelector('#dmv:not([hidden]) #mv-namebox:not([hidden])');
-    ok(await owner.inputValue('#mv-name') === 'Late' && /1 folder selected/.test(await owner.textContent('#mv-n')), 'tick a folder: the move bar opens with its name ready to change');
-    await owner.fill('#mv-name', 'Latest'); await owner.click('#mv-go');
-    await owner.waitForFunction(() => /Late \(renamed Latest\) → top of M 6 \(5 items\)/.test(document.getElementById('toast').textContent));
+    // the drive page itself: path + folders only; everything else lives in ⋯ (19 Dec 2026, Ravi)
+    ok(!(await owner.$('#it-t')) && !(await owner.$('#tb-to')) && !(await owner.$('#dmv')) && !(await owner.$('#dt-lvl')) && !(await owner.$('#dgive')) && !(await owner.$('.dpick')), 'no add form, backup box, move bar, filters or buttons on the page');
+    await owner.click('#dmore'); const dm = await owner.$$eval('.dmenu [data-m]', b => b.map(x => x.dataset.m)); await owner.keyboard.press('Escape');
+    ok(['newfolder', 'add', 'sort', 'show', 'give', 'deleted', 'history', 'details', 'clean'].every(k => dm.includes(k)), '⋯ holds New folder, Add data, Sort, Show, Hand over, Recently deleted, History, Drive details, Mark cleaned (' + dm.join(',') + ')');
+    // New folder: made in the page, shown as Empty
+    await dmenu(owner, 'newfolder'); await owner.waitForSelector('#nf-name'); await owner.fill('#nf-name', 'Spare'); await owner.click('#nf-go');
+    await owner.waitForFunction(() => /M 6.*Spare/s.test(document.querySelector('#dtree .dcrumbs').textContent));
+    await owner.click('#dtree .dcrumbs [data-cd=""]'); await owner.waitForSelector('.dsub[data-cd="Spare"]');
+    ok(/Empty/.test(await owner.textContent('.dsub[data-cd="Spare"]')), 'New folder "Spare" shows as Empty');
+    // Select: tapping a row picks it (no ticks on the page until then); ⋯ has Copy / Move / Rename / Delete
+    await owner.click('#dsel'); await owner.click('.dsub[data-cd="Late"]');
+    ok(/1 selected/.test(await owner.textContent('#dtitle')) && await owner.isVisible('.dsub[data-cd="Late"].picked') && !(await owner.$('.dsub[data-cd="Late"] .dgo')), 'Select → tap Late: "1 selected", Late picked, the drive stays open (no folder opened)');
+    await owner.click('#dmore'); const sm = await owner.$$eval('.dmenu [data-m]', b => b.map(x => x.dataset.m)); ok(sm.join(',') === 'copy,move,rename,delete', 'its ⋯: Copy · Move · Rename · Delete (' + sm.join(',') + ')');
+    await owner.click('.dmenu [data-m="rename"]'); await owner.waitForSelector('#dr-name');
+    ok(await owner.inputValue('#dr-name') === 'Late', 'Rename starts with the folder name');
+    await owner.fill('#dr-name', 'Latest'); await owner.click('#dr-go');
+    await owner.waitForFunction(() => /Renamed to Latest/.test(document.getElementById('toast').textContent));
     ok([...T.drive_items.values()].filter(i => i.drive === d6 && i.path === 'Latest/Haldi').length === 5, 'renamed: the 5 lines are in Latest/Haldi now');
-    await owner.waitForSelector('.dsub[data-cd="Latest"]'); await owner.check('.dpick[data-pk="f:Big"]'); await owner.check('.dpick[data-pk="f:Latest"]');
-    if (SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'drive-move.png') });
-    ok(await owner.isHidden('#mv-namebox') && /2 folders selected/.test(await owner.textContent('#mv-n')), 'two folders ticked: no rename, just where to');
-    await owner.fill('#mv-to', '2026'); await owner.click('#mv-go');
+    await owner.waitForSelector('.dsub[data-cd="Latest"]'); await owner.click('#dsel'); await owner.click('.dsub[data-cd="Big"]'); await owner.click('.dsub[data-cd="Latest"]');
+    if (SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'drive-select.png') });
+    await owner.click('#dmore'); ok(/2 selected/.test(await owner.textContent('#dtitle')) && await owner.isDisabled('.dmenu [data-m="rename"]'), 'two picked: "2 selected", Rename is off (one only)');
+    await owner.click('.dmenu [data-m="move"]'); await owner.waitForSelector('#xf-path'); await owner.fill('#xf-path', '2026'); await owner.click('#xf-go');
     await owner.waitForSelector('.dsub[data-cd="2026/Big"]');
     ok([...T.drive_items.values()].filter(i => i.drive === d6 && /^2026\/(Big|Latest)\/Haldi$/.test(i.path)).length === 45 && /M 6.*2026/s.test(await owner.textContent('.dcrumbs')), 'moved Big and Latest into 2026 (with their subfolders); the drive opens in 2026');
-    await owner.check('.dpick[data-pk="f:2026/Big"]'); await owner.fill('#mv-to', '2026/Big/Haldi'); await owner.click('#mv-go');
+    ok([...T.drive_log.values()].some(l => l.drive === d6 && /Moved Big, Latest to 2026/.test(l.what)), 'the drive history says what moved');
+    await owner.click('#dsel'); await owner.click('.dsub[data-cd="2026/Big"]'); await smenu(owner, 'move'); await owner.waitForSelector('#xf-path'); await owner.fill('#xf-path', '2026/Big/Haldi'); await owner.click('#xf-go');
     await owner.waitForFunction(() => /cannot go inside itself/.test(document.getElementById('toast').textContent));
     ok(true, 'a folder cannot be moved inside itself');
-    ok([...T.drive_log.values()].some(l => l.drive === d6 && /Moved Big, Latest to 2026/.test(l.what)), 'the drive history says what moved');
-    // 033: a folder deleted on the real drive → tick it, "Deleted from drive" (it is the only copy: warned, needs a tick), then bring it all back
-    await owner.click('.dcrumbs [data-cd="2026"]'); await owner.waitForSelector('.dpick[data-pk="f:2026/Latest"]');
-    await owner.check('.dpick[data-pk="f:2026/Latest"]'); await owner.click('#del-go'); await owner.waitForSelector('#dl-go');
-    ok(/only copy of 5 items/.test(await owner.textContent('#dl-last')), 'Deleted from drive: warns that the 5 lines in Latest are the only copy');
+    // the folder picker (📁): one level at a time, like a file manager
+    await owner.fill('#xf-path', ''); await owner.click('.fp-btn'); await owner.waitForSelector('#fp .fp-row');
+    const lvl0 = await owner.$$eval('#fp .fp-row', r => r.map(x => x.dataset.fp));
+    ok(lvl0.includes('2026') && lvl0.includes('Spare') && !lvl0.some(x => x.includes('/')), 'Browse shows only the top folders of M 6 (' + lvl0.join(', ') + ')');
+    await owner.click('#fp .fp-row[data-fp="2026"]'); await owner.waitForSelector('#fp .fp-row[data-fp="2026/Latest"]');
+    ok(await owner.isDisabled('#fp .fp-row[data-fp="2026/Big"]'), '… a tap opens 2026; the folder being moved is greyed out');
+    if (SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'drive-picker.png') });
+    await owner.click('#fp .fp-row[data-fp="2026/Latest"]'); await owner.click('#fp-go');
+    ok(await owner.inputValue('#xf-path') === '2026/Latest', 'Choose fills the folder box (2026/Latest)');
+    await owner.click('#xf-x'); await owner.click('#dsel');
+    // 033: delete a folder that is the only copy: warned, needs a tick; ⋯ → Recently deleted → Restore all
+    await owner.click('#dsel'); await owner.click('.dsub[data-cd="2026/Latest"]'); await smenu(owner, 'delete'); await owner.waitForSelector('#dl-go');
+    ok(/only copy of 5 items/.test(await owner.textContent('#dl-last')), 'Delete: warns that the 5 lines in Latest are the only copy');
     await owner.selectOption('#dl-why', 'Space needed'); await owner.click('#dl-go');
     await owner.waitForFunction(() => /only copy/.test(document.getElementById('toast').textContent));
     ok([...T.drive_items.values()].every(i => !i.removed_at), 'without the tick nothing is marked');
-    await owner.check('#dl-ok'); await owner.click('#dl-go'); await owner.waitForFunction(() => /5 items marked deleted from M 6/.test(document.getElementById('toast').textContent));
+    await owner.check('#dl-ok'); await owner.click('#dl-go'); await owner.waitForFunction(() => /5 deleted from M 6/.test(document.getElementById('toast').textContent));
     ok([...T.drive_items.values()].filter(i => i.drive === d6 && i.removed_at && i.removed_why === 'Space needed').length === 5, 'with the tick: the 5 lines of 2026/Latest are marked deleted ("Space needed")');
-    await owner.waitForSelector('[data-backall]', { state: 'attached' });
-    ok(/5 items deleted together/.test(await owner.textContent('#dremoved')), '"Removed from this drive" shows them as one group');
-    owner.nextPrompt = 'Wrong folder'; await owner.click('#dremoved summary'); await owner.click('[data-backall]');
-    await owner.waitForFunction(() => /5 items brought back/.test(document.getElementById('toast').textContent));
-    ok([...T.drive_items.values()].filter(i => i.drive === d6 && i.removed_at).length === 0, '"Bring back all" puts the 5 lines back in one go');
+    await owner.waitForSelector('#dmore'); await dmenu(owner, 'deleted'); await owner.waitForSelector('[data-backall]');
+    ok(/5 items/.test(await owner.textContent('#dremoved')), 'Recently deleted shows them as one group');
+    owner.nextPrompt = 'Wrong folder'; await owner.click('[data-backall]');
+    await owner.waitForFunction(() => /5 items restored/.test(document.getElementById('toast').textContent));
+    ok([...T.drive_items.values()].filter(i => i.drive === d6 && i.removed_at).length === 0, '"Restore all" puts the 5 lines back in one go');
     // a link from Client data (desk.html?tab=drives&drive=…&item=…) opens the drive at that folder with the line's panel
     { const one = [...T.drive_items.values()].find(x => x.drive === d6 && x.title === 'Big · Card 3');
-      await owner.goto(B + '/desk.html?tab=drives&drive=' + d6 + '&item=' + one.id); await owner.waitForSelector('#fo-p', { timeout: 20000 });
-      ok(await owner.inputValue('#fo-p') === one.path && /M 6/.test(await owner.evaluate(() => [...document.querySelectorAll('.sheet-bg h3')].map(h => h.textContent).join(' '))), 'link from Client data: M 6 opens at ' + one.path + ' with that line\'s panel (check, copy, back up, move)');
-      // the path bar on top, like Finder: 💽 M 6 › 2026 › Big › Haldi; tap a folder or the drive to go there
+      await owner.goto(B + '/desk.html?tab=drives&drive=' + d6 + '&item=' + one.id); await owner.waitForSelector('.fo-crumbs', { timeout: 20000 });
+      const h3s = await owner.evaluate(() => [...document.querySelectorAll('.sheet-bg h3')].map(h => h.textContent).join(' '));
+      ok(/M 6/.test(h3s) && /Big · Card 3/.test(h3s), 'link from Client data: M 6 opens at ' + one.path + ' with that file\'s panel');
       ok(/M 6\s*›\s*2026\s*›\s*Big\s*›\s*Haldi/.test(await owner.textContent('.fo-crumbs')), 'the panel shows the path: M 6 › 2026 › Big › Haldi');
       await owner.click('.fo-crumbs [data-go="2026"]'); await owner.waitForSelector('.dsub[data-cd="2026/Big"]');
-      ok(!(await owner.$('#fo-p')) && /M 6.*2026/s.test(await owner.textContent('#dtree .dcrumbs')), 'tap "2026": the panel closes and the drive shows the 2026 folder');
+      ok(!(await owner.$('.fo-crumbs')) && /M 6.*2026/s.test(await owner.textContent('#dtree .dcrumbs')), 'tap "2026": the panel closes and the drive shows the 2026 folder');
       await owner.click('#dtree .dcrumbs [data-cd=""]'); await owner.waitForSelector('.dsub[data-cd="2026"]');
       ok(true, 'tap the drive name: back to the top of M 6');
       await owner.evaluate(() => document.querySelectorAll('.sheet-bg').forEach(x => x.remove()));
       await owner.goto(B + '/desk.html?tab=drives'); await owner.waitForSelector('#tab-drives [data-d="' + d6 + '"]'); await owner.click('[data-d="' + d6 + '"]'); await owner.waitForSelector('.dsub'); }
-    // 034: tick a folder → "To another drive" → M 1, into Archive, copied: the lines are on M 1 in Archive/Latest/Haldi as backups
+    // Copy to another drive = a backup (034); copy on the same drive = just a copy (068)
     { const m1 = DRV('M 1').id;
-      await owner.click('.dsub[data-cd="2026"]'); await owner.waitForSelector('.dpick[data-pk="f:2026/Latest"]');
-      await owner.check('.dpick[data-pk="f:2026/Latest"]'); await owner.click('#xd-go'); await owner.waitForSelector('#xd-ok');
-      await owner.selectOption('#xd-to', m1); await owner.fill('#xd-path', 'Archive'); await owner.selectOption('#xd-mode', 'copy');
-      ok(/Goes to M 1 › Archive › Latest/.test(await owner.textContent('#xd-hint')), 'To another drive: "Goes to M 1 › Archive › Latest"');
-      await owner.click('#xd-ok'); await owner.waitForFunction(() => /5 items copied to M 1/.test(document.getElementById('toast').textContent));
+      await owner.click('.dsub[data-cd="2026"]'); await owner.waitForSelector('.dsub[data-cd="2026/Latest"]');
+      await owner.click('#dsel'); await owner.click('.dsub[data-cd="2026/Latest"]'); await smenu(owner, 'copy'); await owner.waitForSelector('#xf-drive');
+      ok(/Same drive · not a backup/.test(await owner.textContent('#xf-note')), 'Copy starts on this drive: "Same drive · not a backup"');
+      await owner.fill('#xf-path', '2026'); await owner.click('#xf-go'); await owner.waitForFunction(() => /already there/.test(document.getElementById('toast').textContent));
+      ok(true, 'a copy into the folder it is already in is refused');
+      await owner.fill('#xf-path', '2026/Copy'); await owner.click('#xf-go'); await owner.waitForFunction(() => /Copied to M 6 › 2026 › Copy · 5 items/.test(document.getElementById('toast').textContent));
+      const cp6 = [...T.drive_items.values()].filter(i => i.drive === d6 && /^2026\/Copy\//.test(i.path || ''));
+      ok(cp6.length === 5 && cp6.every(i => i.path === '2026/Copy/Latest/Haldi' && i.what === 'raw' && i.from_item) && [...T.drive_items.values()].filter(i => i.drive === d6 && /^2026\/Latest/.test(i.path) && !i.removed_at).length === 5, 'copied on M 6: 5 lines in 2026/Copy/Latest/Haldi (still raw, linked to the originals), the originals stay');
+      await owner.waitForSelector('.dsub[data-cd="2026/Copy/Latest"]');
+      ok(/no backup/.test(await owner.textContent('.dsub[data-cd="2026/Copy/Latest"]')), 'a copy on the same drive is not a backup: "no backup"');
+      cp6.forEach(i => T.drive_items.delete(i.id));
+      await owner.evaluate(() => document.querySelectorAll('.sheet-bg').forEach(x => x.remove()));
+      await owner.click('[data-d="' + d6 + '"]'); await owner.click('.dsub[data-cd="2026"]'); await owner.waitForSelector('.dsub[data-cd="2026/Latest"]');
+      await owner.click('#dsel'); await owner.click('.dsub[data-cd="2026/Latest"]'); await smenu(owner, 'copy'); await owner.waitForSelector('#xf-drive');
+      await owner.selectOption('#xf-drive', m1); await owner.fill('#xf-path', 'Archive');
+      ok(/Backup/.test(await owner.textContent('#xf-note')), 'another drive picked: the copy is a Backup');
+      await owner.click('#xf-go'); await owner.waitForFunction(() => /Copied to M 1 › Archive · 5 items/.test(document.getElementById('toast').textContent));
       const onM1 = [...T.drive_items.values()].filter(i => i.drive === m1 && /^Archive\//.test(i.path || ''));
       ok(onM1.length === 5 && onM1.every(i => i.path === 'Archive/Latest/Haldi' && i.what === 'backup') && [...T.drive_items.values()].filter(i => i.drive === d6 && /^2026\/Latest/.test(i.path) && !i.removed_at).length === 5, 'copied: 5 backup lines on M 1 in Archive/Latest/Haldi, M 6 unchanged');
       await owner.waitForSelector('.dsub[data-cd="Archive/Latest"]');
@@ -1303,10 +1364,10 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
       onM1.forEach(i => T.drive_items.delete(i.id));
       await owner.evaluate(() => document.querySelectorAll('.sheet-bg').forEach(x => x.remove()));
       await owner.click('[data-d="' + d6 + '"]'); await owner.waitForSelector('.dsub'); }
-    await owner.click('#dclose');
+    await dclose(owner);
     [...T.drive_items.values()].filter(i => i.drive === d6 || /^Old \d/.test(i.title)).forEach(i => T.drive_items.delete(i.id)); T.drives.delete(d6); }
   await kul.reload(); await kul.waitForSelector('#tab-drives [data-d]'); await kul.click('[data-d="' + DRV('M 1').id + '"]');
-  await kul.waitForSelector('#dgive'); await kul.click('#dgive'); await kul.waitForSelector('#gto');
+  await kul.waitForSelector('#dmore'); await dmenu(kul, 'give'); await kul.waitForSelector('#gto');
   await kul.selectOption('#gto', PP('Hamza').id); await kul.fill('#gnote', 'for the reel'); await kul.click('#ggo');
   await kul.waitForFunction(() => /Waiting for Hamza/.test(document.getElementById('toast').textContent));
   ok(!DRV('M 1').holder && [...T.drive_moves.values()].some(m => m.status === 'pending' && m.to_person === PP('Hamza').id && m.given_by === KUL), 'Kuldeep gives M 1 to Hamza: still the office\'s until Hamza accepts');
@@ -1317,12 +1378,16 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await cr.click('[data-yes]'); await cr.waitForFunction(() => /now your responsibility/.test(document.getElementById('toast').textContent));
   ok(DRV('M 1').holder === PP('Hamza').id && [...T.drive_log.values()].some(l => l.what.includes('Hamza accepted M 1 from the office')), 'Hamza accepts: M 1 is his responsibility, and the history says so');
   await cr.click('.chip-b[data-dv="mine"]'); await cr.click('[data-d="' + DRV('M 1').id + '"]'); await cr.waitForSelector('.dsub[data-cd="Client 59"]'); await cr.click('.dsub[data-cd="Client 59"]'); await cr.click('.dsub[data-cd="Client 59/Haldi"]'); await cr.waitForSelector('[data-fo="' + raw.id + '"]');
-  await cr.click('[data-fo="' + raw.id + '"]'); await cr.waitForSelector('#fo-mv'); ok(!(await cr.$('#fo-bk')), 'an editor holding the drive can move a folder but not record backups'); await cr.click('#fo-mv'); await cr.waitForSelector('#mto'); await cr.fill('#mto', 'M 5'); await cr.click('#mmove');
+  ok(!!(await cr.$('#dsel')), 'an editor holding the drive gets Select');
+  if (SHOTS) { await cr.click('#dsel'); await cr.click('[data-fo="' + raw.id + '"]'); await cr.click('#dmore'); await cr.waitForSelector('.dmenu'); await cr.screenshot({ path: path.join(SHOTS, 'drive-phone.png') }); await cr.keyboard.press('Escape'); await cr.click('#dsel'); }
+  await cr.click('[data-fo="' + raw.id + '"]'); await cr.waitForSelector('#fmore'); await fmenu(cr, 'copy'); await cr.waitForSelector('#xf-drive');
+  ok(await cr.$$eval('#xf-drive option', o => o.length) === 1 && !(await cr.$('.dmenu [data-m="nobk"]')), '… Copy offers only his own drive (a copy to another drive is a backup: admin or manager)');
+  await cr.click('#xf-x'); await fmenu(cr, 'move'); await cr.waitForSelector('#xf-drive'); await cr.selectOption('#xf-drive', DRV('M 5').id); await cr.click('#xf-go');
   await cr.waitForFunction(() => /Moved to M 5/.test(document.getElementById('toast').textContent));
   const onM5 = [...T.drive_items.values()].find(i => i.drive === DRV('M 5').id && !i.removed_at);
-  ok(raw.removed_why === 'moved' && raw.moved_to === onM5.id && onM5.title === 'Client 59 · Haldi', 'Hamza moves the Haldi raw to M 5; M 1 keeps it in its history');
-  await cr.waitForSelector('#dclose'); await cr.click('#dclose');
-  await cr.click('[data-d="' + DRV('M 1').id + '"]'); await cr.waitForSelector('#dgive'); await cr.click('#dgive'); await cr.selectOption('#gto', 'office'); await cr.click('#ggo');
+  ok(raw.removed_why === 'moved' && raw.moved_to === onM5.id && onM5.title === 'Client 59 · Haldi' && onM5.path === 'Client 59/Haldi', 'Hamza moves the Haldi raw to M 5 (same folder); M 1 keeps it in its history');
+  await cr.waitForSelector('#dclose', { state: 'attached' }); await dclose(cr);
+  await cr.click('[data-d="' + DRV('M 1').id + '"]'); await cr.waitForSelector('#dmore'); await dmenu(cr, 'give'); await cr.selectOption('#gto', 'office'); await cr.click('#ggo');
   await cr.waitForFunction(() => /Waiting for a drive keeper/.test(document.getElementById('toast').textContent));
   ok(handle(OWNER, { op: 'rpc', fn: 'drive_give', args: { p_drive: DRV('M 5').id, p_to: PP('Saif').id } }).data.ok, 'the partner/owner can give out an office drive too');
   ok(handle(CREWE, { op: 'rpc', fn: 'drive_give', args: { p_drive: DRV('Red').id, p_to: PP('Saif').id } }).data.error, 'an editor cannot give a drive they do not have');
@@ -1346,18 +1411,19 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await owner.click('#dq-drives .dq-badge'); await owner.waitForSelector('#dtree'); ok(true, 'tapping a badge opens the drive');
   await owner.evaluate(() => document.querySelectorAll('.sheet-bg').forEach(x => x.remove()));
   // cleaning
-  await owner.reload(); await owner.waitForSelector('.chip-b[data-dv="all"]'); await owner.click('.chip-b[data-dv="all"]'); await owner.click('[data-d="' + DRV('Red').id + '"]'); await owner.waitForSelector('#dclean');
-  await owner.fill('#it-t', 'Old project'); await owner.selectOption('#it-w', 'project'); await owner.click('#it-add'); await owner.waitForSelector('#dclean');
-  await owner.click('#dclean'); await owner.waitForSelector('#cl-it input'); await owner.check('#cl-it input'); await owner.fill('#cl-f', '3.9 TB'); await owner.click('#clgo');
+  await owner.reload(); await owner.waitForSelector('.chip-b[data-dv="all"]'); await owner.click('.chip-b[data-dv="all"]'); await owner.click('[data-d="' + DRV('Red').id + '"]'); await owner.waitForSelector('#dmore');
+  await dmenu(owner, 'add'); await owner.waitForSelector('#it-t');
+  await owner.fill('#it-t', 'Old project'); await owner.selectOption('#it-w', 'project'); await owner.click('#it-add'); await owner.waitForFunction(() => /Added to Red/.test(document.getElementById('toast').textContent));
+  await dmenu(owner, 'clean'); await owner.waitForSelector('#cl-it input'); await owner.check('#cl-it input'); await owner.fill('#cl-f', '3.9 TB'); await owner.click('#clgo');
   await owner.waitForFunction(() => /Saved/.test(document.getElementById('toast').textContent));
-  ok(DRV('Red').cleaned_on === istDay() && DRV('Red').free_label === '3.9 TB' && [...T.drive_items.values()].find(i => i.title === 'Old project').removed_why === 'cleaned', 'the owner cleaned Red: date, free space, and what was deleted (kept in history)');
-  // removed by mistake: the admin brings the line back from the drive's "Removed" list (023)
-  await owner.reload(); await owner.waitForSelector('.chip-b[data-dv="all"]'); await owner.click('.chip-b[data-dv="all"]'); await owner.click('[data-d="' + DRV('Red').id + '"]'); await owner.waitForSelector('#dremoved details');
-  await owner.click('#dremoved summary'); const oldP = [...T.drive_items.values()].find(i => i.title === 'Old project');
-  owner.nextPrompt = 'Removed by mistake'; await owner.click('[data-back="' + oldP.id + '"]'); await owner.waitForFunction(() => /Brought back/.test(document.getElementById('toast').textContent));
+  ok(DRV('Red').cleaned_on === istDay() && DRV('Red').free_label === '3.9 TB' && [...T.drive_items.values()].find(i => i.title === 'Old project').removed_why === 'cleaned', '⋯ → Mark drive cleaned: date, free space, and what was deleted (kept in history)');
+  // removed by mistake: ⋯ → Recently deleted → Restore (023)
+  await owner.reload(); await owner.waitForSelector('.chip-b[data-dv="all"]'); await owner.click('.chip-b[data-dv="all"]'); await owner.click('[data-d="' + DRV('Red').id + '"]'); await owner.waitForSelector('#dmore');
+  await dmenu(owner, 'deleted'); const oldP = [...T.drive_items.values()].find(i => i.title === 'Old project'); await owner.waitForSelector('[data-back="' + oldP.id + '"]');
+  owner.nextPrompt = 'Removed by mistake'; await owner.click('[data-back="' + oldP.id + '"]'); await owner.waitForFunction(() => /Restored/.test(document.getElementById('toast').textContent));
   ok(!oldP.removed_at && [...T.drive_log.values()].some(l => /Data brought back: Old project \(Removed by mistake\)/.test(l.what)), 'Removed from this drive → Bring back: the same line is back on Red, with a line in the history');
   ok(handle(KUL, { op: 'rpc', fn: 'drive_item_restore', args: { p_item: oldP.id, p_why: 'x' } }).data.error, 'a drive keeper cannot bring lines back');
-  await owner.click('#dclose').catch(() => {});
+  await dclose(owner).catch(() => {});
   { const r = handle(KUL, { table: 'drives', op: 'update', filters: [['eq', 'id', DRV('Red').id]], rows: [{ holder: PP('Kuldeep').id }] }); ok((r.error || DRV('Red').holder !== PP('Kuldeep').id) && handle(OWNER, { table: 'drives', op: 'update', filters: [['eq', 'id', DRV('Red').id]], rows: [{ holder: PP('Kuldeep').id }] }).error, 'nobody can hand over a drive by editing it (not even the owner)'); }
   if (process.env.SHOTS) { await owner.click('.chip-b[data-dv="all"]').catch(() => {}); await owner.fill('#dq', ''); await owner.screenshot({ path: path.join(SHOTS, 'desk-drives.png'), fullPage: true }); await cr.screenshot({ path: path.join(SHOTS, 'mywork-drives.png'), fullPage: true }); }
 
