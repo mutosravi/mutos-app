@@ -450,6 +450,12 @@ const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/'
   // ── Clients → Past: old clients with the data copied, history and payments ──
   await o.goto(B + '/board.html'); await o.waitForSelector('#mh-desks .desk', { timeout: 20000 });
   await o.click('[data-desk="clients"]'); await o.click('#mh-desk [data-tile="clients"]'); await o.waitForSelector('[data-cltab="past"]', { timeout: 8000 }).catch(e => { console.log('ERRS', errs); throw e; });
+  // a search on Coming up also finds past clients (22 Dec 2026, Ravi)
+  ok(!(await o.isVisible('#cl-pastsec')) && (await o.$$eval('.cl-pastsr', r => r.filter(x => x.style.display !== 'none').length)) === 0, 'Coming up without a search: no past clients shown');
+  await o.fill('#cl-q', 'verma'); await sleep(100);
+  ok(await o.isVisible('#cl-pastsec') && (await o.$$eval('.cl-pastsr', r => r.filter(x => x.style.display !== 'none').map(x => x.textContent))).join().includes('Verma'), 'Coming up → search "verma": Verma (a past client) shows under Past clients');
+  await o.fill('#cl-q', ''); await sleep(100);
+  ok(!(await o.isVisible('#cl-pastsec')), '… and the search cleared hides them again');
   await o.click('[data-cltab="past"]'); await o.waitForSelector('.cl-past');
   const pastTxt = await o.textContent('#cl-list');
   ok(/Sharma/.test(pastTxt) && /Verma/.test(pastTxt) && !/Gupta/.test(pastTxt), 'Clients → Past lists the old clients (Sharma yesterday, Verma 40 days ago), not the coming ones');

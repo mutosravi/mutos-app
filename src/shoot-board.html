@@ -4313,10 +4313,11 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
   }
   // the main wedding function of a project (not a pre-wedding, not a decor-only shoot)
   function isWeddingShoot(ev) { const n = ev.name || ''; return isActive(ev) && /wedding|anantkaraj|antkaraj|baraat|shaadi|vivah|phera/i.test(n) && !/pre[\s\-_]*wed|prewed|decor/i.test(n); }
-  function baseVisible() {
+  // withPast: a search also finds past shoots (22 Dec 2026, Ravi: "When searched show past clients as well")
+  function baseVisible(withPast) {
     const today = todayStr();
     return state.events.filter(ev => {
-      if (!prefs.showPast && ev.date && ev.date < today) return false;
+      if (!prefs.showPast && !withPast && ev.date && ev.date < today) return false;
       if (prefs.season !== 'all' && seasonOf(ev.date).id !== prefs.season) return false;
       return true;
     });
@@ -4482,7 +4483,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     board.innerHTML = '';
     if (mode === 'loading' || (mode === 'cloud' && !KEYS.every(k => loaded[k]))) { const p = document.createElement('p'); p.className = 'sb-legend'; p.textContent = 'Loading your shoots…'; board.appendChild(p); monthEl.hidden = true; return; }
     if (!state.events.length && !state.shooters.length && !state.equipment.length) renderEmpty();
-    const base = baseVisible();
+    const base = baseVisible(!!searchText);
     // "Short on crew", "Double-booked" and "Premium" pick the dates to show, but every shoot on those dates stays
     // visible so you can see who is already busy elsewhere that day. Matching shoots are flagged; the rest are dimmed.
     let visible, matchIds = null;

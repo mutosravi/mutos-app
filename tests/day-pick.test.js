@@ -42,6 +42,14 @@ const server = http.createServer((q, s) => { const p = q.url.split('?')[0], f = 
   ok((await cards()).length === 3, 'picking "All shoots" in the drop-down does the same');
   await p.selectOption(sec + ' .sb-day-pick', set.ids[0]); await sleep(200); await p.evaluate(d => window.__boardApi.goToDate(d), set.day); await sleep(300);
   ok((await cards()).length === 3, 'going to the date from elsewhere (Team updates, calendar) shows all its shoots again');
+  // a search also finds past shoots (22 Dec 2026, Ravi: "When searched show past clients as well")
+  const pastId = await p.evaluate(() => { const A = window.__boardApi, st = A.state(), d0 = new Date(A.todayStr() + 'T12:00:00'); d0.setDate(d0.getDate() - 20);
+    const E = A.cleanEvent({ name: 'Zorawar Oldclient Haldi', wedding: 'Zorawar Oldclient', date: d0.toISOString().slice(0, 10), slot: 'Morning', coverage: '1+0', location: 'Lucknow' }); st.events.push(E); A.save(); A.renderBoard(); return E.id; });
+  ok(!(await p.$('#card-' + pastId)), 'a past shoot is hidden on the board');
+  await p.fill('#sb-search', 'zorawar'); await sleep(450);
+  ok(!!(await p.$('#card-' + pastId)) && (await p.$$('.sb-card')).length === 1, 'searching "zorawar" shows the past client\'s shoot');
+  await p.fill('#sb-search', ''); await sleep(450);
+  ok(!(await p.$('#card-' + pastId)), 'clearing the search hides past shoots again');
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await b.close(); server.close(); console.log(fails ? fails + ' FAILED' : 'ALL PASSED'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

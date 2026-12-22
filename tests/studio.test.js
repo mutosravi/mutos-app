@@ -559,7 +559,7 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
 
   // ── 20 Nov 2026 (Ravi): sort clients, a top bar that stays, desks in the bar, Back that only goes back ──
   { await owner.evaluate(() => window.MUTOS_CLIENTS.open()); await owner.waitForSelector('#cl-sort');
-    const names = () => owner.$$eval('#cl-list .cl-row b', bs => bs.map(b => b.textContent.trim().toLowerCase()));
+    const names = () => owner.$$eval('#cl-list .cl-row:not(.cl-pastsr) b', bs => bs.map(b => b.textContent.trim().toLowerCase()));
     await owner.selectOption('#cl-sort', 'za'); await owner.waitForTimeout(300); const za = await names();
     ok(za.length > 1 && za.every((n, i) => !i || za[i - 1].localeCompare(n) >= 0), 'Clients → Sort: Name Z–A puts ' + za[0] + ' first');
     await owner.selectOption('#cl-sort', 'az'); await owner.waitForTimeout(300); const az = await names();
@@ -574,7 +574,7 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
       mk('ny-1', 'Nextyear Wedding', 'Nextyear', ny); mk('lw-1', 'Lastweek Wedding', 'Lastweek', istDay(-7));
       await owner.reload(); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 });
       await owner.evaluate(() => window.MUTOS_CLIENTS.open()); await owner.waitForSelector('#cl-sort'); await owner.waitForTimeout(200);
-      const lbl = await owner.$eval('#cl-sort option[value="date"]', o => o.textContent), nb = await owner.$$eval('#cl-list .cl-row b', bs => bs.map(b => b.textContent.trim()));
+      const lbl = await owner.$eval('#cl-sort option[value="date"]', o => o.textContent), nb = await owner.$$eval('#cl-list .cl-row:not(.cl-pastsr) b', bs => bs.map(b => b.textContent.trim()));
       const nyRow = await owner.$eval('#cl-list .cl-row:has(b:text-is("Nextyear"))', r => r.textContent).catch(() => '');
       ok(/soonest first/.test(lbl) && nb[nb.length - 1] === 'Nextyear' && new RegExp(ny.slice(0, 4)).test(nyRow), 'Coming up → "Date, soonest first": next January\'s client comes last and its date shows the year (' + ny.slice(0, 4) + ')');
       for (let i = 0; i < 3 && await owner.$('.sb-modal-overlay'); i++) { await owner.keyboard.press('Escape'); await owner.waitForTimeout(150); }

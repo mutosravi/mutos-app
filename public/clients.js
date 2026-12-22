@@ -163,6 +163,7 @@
     const today = api.todayStr(), past = clientsTab === 'past';
     const sortMode = past && getSort('clients') === 'up' ? 'date' : getSort('clients');   // Past has no upcoming shoots
     const ws = sortWs(past ? weddings(true).filter(w => w.last < today) : weddings(), sortMode, past);
+    const pastWs = past ? [] : sortWs(weddings(true).filter(w => w.last < today), 'date', true);
     const tabs = '<div class="sb-btn-row" id="cl-tabs" style="padding:0 8px 6px"><button type="button" class="sb-btn-sm' + (past ? ' secondary' : '') + '" data-cltab="coming">Coming up</button><button type="button" class="sb-btn-sm' + (past ? '' : ' secondary') + '" data-cltab="past">Past</button>' +
       '<input class="sb-field" id="cl-q" placeholder="' + (past ? 'Search a past client' : 'Search a client') + '" style="flex:1 1 160px;min-width:0">' + sortSel('cl-sort', sortMode, past, past) + '</div>';
     // a client row opens that client's page (18 Dec 2026, Ravi: "There must be a dashboard for specific client when opened"):
@@ -186,7 +187,10 @@
         (restWs.length ? '<div class="cl-sec"><span>All other clients</span><span class="cl-secn">' + restWs.length + '</span></div>' + restWs.map(comingRow).join('') : '')
       : ws.map(comingRow).join('');
     const html = tabs + (freshTop && !past ? '<style>.cl-sec{display:flex;align-items:center;gap:8px;margin:10px 8px 2px;font:700 11.5px/1 inherit;letter-spacing:.07em;text-transform:uppercase;color:var(--muted,#6f5f63)}.cl-secn{background:var(--ink,#2a1e22);color:#fff;border-radius:999px;padding:3px 8px;font-size:11px;letter-spacing:0}.cl-new{box-shadow:inset 3px 0 0 #c9973f;background:#fdf8ec}</style>' : '') +
-      '<div class="sb-modal-list" id="cl-list">' + (past ? (ws.length ? ws.map(pastRow).join('') : '<p class="sb-modal-empty">No past clients on the board.</p>') : comingHtml) + '</div>';
+      '<div class="sb-modal-list" id="cl-list">' + (past ? (ws.length ? ws.map(pastRow).join('') : '<p class="sb-modal-empty">No past clients on the board.</p>') : comingHtml +
+        // a search on Coming up also finds past clients (22 Dec 2026, Ravi); shown only while searching
+        (pastWs.length ? '<div class="cl-sec cl-pastsec" id="cl-pastsec" style="display:none;align-items:center;gap:8px;margin:12px 8px 2px;font:700 11.5px/1 inherit;letter-spacing:.07em;text-transform:uppercase;color:var(--muted,#6f5f63)"><span>Past clients</span><span class="cl-pastn"></span></div>' +
+          pastWs.map(w => pastRow(w).replace('class="sb-manage-row cl-past cl-row cl-open"', 'class="sb-manage-row cl-past cl-row cl-open cl-pastsr" data-psr="1"').replace('style="display:block;padding', 'style="display:none;padding')).join('') : '')) + '</div>';
     const modal = api.makeModal(api.modalHead('Clients', 'Add the client\'s Gmail(s) to a client (wedding, birthday, anniversary, event…). They sign in at ' + location.host + '/client with that Gmail and fill time, venue, address and contact for every function. Nobody else can open it.') + html + '<div class="sb-modal-foot"><button type="button" class="secondary" id="cl-find">Find client data</button><button type="button" class="secondary" id="cl-joinsel">Join shoots into one client</button><button type="button" class="secondary" id="cl-packages">Packages</button><button type="button" id="cl-done">Done</button></div>', true);
     modal.querySelector('#cl-done').addEventListener('click', () => { freshTop = false; api.closeModal(); });
     modal.querySelectorAll('[data-join]').forEach(b => b.addEventListener('click', () => {
@@ -196,7 +200,9 @@
       api.toast(sx.length + ' function' + (sx.length > 1 ? 's' : '') + ' joined to ' + name + '.'); open();
     }));
     modal.querySelectorAll('[data-cltab]').forEach(b => b.addEventListener('click', () => { clientsTab = b.dataset.cltab; open(); }));
-    { const qi = modal.querySelector('#cl-q'); if (qi) qi.addEventListener('input', () => { const v = qi.value.trim().toLowerCase(); modal.querySelectorAll('.cl-row').forEach(r => { r.style.display = !v || r.dataset.q.includes(v) ? 'block' : 'none'; }); }); }
+    { const qi = modal.querySelector('#cl-q'); if (qi) qi.addEventListener('input', () => { const v = qi.value.trim().toLowerCase(); let np = 0;
+      modal.querySelectorAll('.cl-row').forEach(r => { const hit = r.dataset.q.includes(v), ps = !!r.dataset.psr; const show = ps ? !!v && hit : !v || hit; if (ps && show) np++; r.style.display = show ? 'block' : 'none'; });
+      const sec = modal.querySelector('#cl-pastsec'); if (sec) { sec.style.display = np ? 'flex' : 'none'; sec.querySelector('.cl-pastn').textContent = np; } }); }
     modal.querySelector('#cl-sort').addEventListener('change', e => { setSort('clients', e.target.value); open(); });
     modal.querySelectorAll('.cl-open').forEach(r => {
       const go = e => { if (e.target.closest('button, a, input, select')) return; openClient(r.dataset.cl); };
