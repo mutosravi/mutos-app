@@ -182,15 +182,27 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(true, 'Billing & payouts has a Bill requests button');
   // Bill review: the admin corrects a verbal switch straight from the person's bill
   await p.evaluate(k => window.__boardApi.openShooterBill(k, 'S1-2026'), ids.ka);
-  await p.waitForSelector('select.pb-act');
+  await p.waitForSelector('.pb-type');
   const before = await feed(ids.ka);
-  const sel = p.locator('select.pb-act[data-ev="' + ids.e1 + '"]');
-  await sel.selectOption('full');
-  await p.waitForFunction(() => /billed as full/.test(document.body.textContent));
+  await p.screenshot({ path: path.join(process.env.SHOTS || '/var/tmp/shots', 'bill-person.png') });
+  ok(await p.locator('.pb-t.on[data-ev="' + ids.e1 + '"][data-full="0"]').count() === 1, 'his bill: each shoot has a Short / Full switch (Bill Haldi on Short)');
+  await p.click('.pb-t[data-ev="' + ids.e1 + '"][data-full="1"]');
+  await p.waitForSelector('.pb-t.on[data-ev="' + ids.e1 + '"][data-full="1"]');
   const after = await feed(ids.ka);
-  ok(season(after, 'S1-2026').total - season(before, 'S1-2026').total === 2000, 'Bill review: "Make it full" from the ⋯ list, +₹2,000 straight away (own-kit rates)');
-  await p.locator('select.pb-act[data-ev="' + ids.e1 + '"]').selectOption('unfull');
-  ok(season(await feed(ids.ka), 'S1-2026').total === season(before, 'S1-2026').total, '"Back to short" undoes it');
+  ok(season(after, 'S1-2026').total - season(before, 'S1-2026').total === 2000, 'Full: +₹2,000 straight away (own-kit rates), marked "board: short"');
+  await p.click('.pb-t[data-ev="' + ids.e1 + '"][data-full="0"]');
+  await p.waitForSelector('.pb-t.on[data-ev="' + ids.e1 + '"][data-full="0"]');
+  ok(season(await feed(ids.ka), 'S1-2026').total === season(before, 'S1-2026').total, 'Short again undoes it');
+  // a full shoot made short for him (left early): the shoot stays full for the others
+  const fullEv = await p.evaluate(k => { const A = window.__boardApi; return A.billFeedFor([k]).seasons.find(s => s.id === 'S1-2026').rows.find(r => r.type === 'full'); }, ids.ka);
+  if (fullEv) {
+    await p.click('.pb-t[data-ev="' + fullEv.id + '"][data-full="0"]');
+    await p.waitForSelector('.pb-t.on[data-ev="' + fullEv.id + '"][data-full="0"]');
+    const r2 = (await feed(ids.ka)).seasons.find(s => s.id === 'S1-2026').rows.find(r => r.id === fullEv.id);
+    ok(r2.full === 0 && r2.madeShort === 1 && r2.extra === 0, 'a full shoot can be billed short for him ("made short"), extra shorts drop');
+    ok(await p.evaluate(id => window.__boardApi.state().events.find(e => e.id === id).eventType, fullEv.id) === 'full', 'the shoot itself stays full');
+    await p.click('.pb-t[data-ev="' + fullEv.id + '"][data-full="1"]');
+  } else ok(false, 'a full shoot in his bill to test');
   // the crew member's Bill tab (crew.html)
   members.set('a@x.com', { email: 'a@x.com', role: 'crew', person_key: ids.ka });
   const ctx2 = await b.newContext({ viewport: { width: 390, height: 844 } });

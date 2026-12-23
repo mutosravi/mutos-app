@@ -47,7 +47,7 @@ window.MutosBill = function (o) {
     ok.disabled = !!accepted || !!pend.length || !!S.missing;
     $('bl-rows').innerHTML = S.rows.slice().sort((a, b) => a.date.localeCompare(b.date)).map(r => {
       const rq = reqs.filter(q => q.event_id === r.id && q.kind !== 'accept' && q.status === 'pending');
-      const type = (r.full ? 'Full' + (r.made ? ' (made full)' : '') : 'Short') + (r.extra ? ' + ' + r.extra + ' short' : '');
+      const type = (r.full ? 'Full' + (r.made ? ' (made full)' : '') : 'Short' + (r.madeShort ? ' (made short)' : '')) + (r.extra ? ' + ' + r.extra + ' short' : '');
       return '<div class="brow" data-brow="' + esc(r.id) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>' + esc([r.slot, r.role, type].filter(Boolean).join(' · ')) + '</span>' +
         rq.map(q => '<span class="pill wait">' + esc(KIND[q.kind]) + '</span>').join('') + '</div><div class="ba">' + (r.rate == null ? '—' : inr(r.amt)) + '</div>' +
         (r.date <= t ? '<button type="button" class="bm" data-bm="' + esc(r.id) + '" aria-label="Correct ' + esc(r.shoot) + '">⋯</button>' : '<span class="bm" aria-hidden="true"></span>') + '</div>';
