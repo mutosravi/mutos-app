@@ -3,7 +3,7 @@
 (function () {
   const app = window.mutosApp;
   let api = null, timer = null, busy = false, again = false, known = null, last = { at: '', feeds: 0, error: '' };
-  const sigOf = d => JSON.stringify([d.name, d.shoots]);
+  const sigOf = d => JSON.stringify([d.name, d.shoots, d.bill || null]);
 
   // people with a Login Gmail, grouped by name (a shooter and an assistant with one name are one person: "Ravi · Cine" and
   // "Ravi · Drone" share one page). Entries with different names but the same Gmail are one person too: their page shows
@@ -50,7 +50,8 @@
       let wrote = 0;
       const d30 = new Date(Date.now() - 45 * 864e5), pad = n => String(n).padStart(2, '0'), since = d30.getFullYear() + '-' + pad(d30.getMonth() + 1) + '-' + pad(d30.getDate());
       for (const p of want.values()) {
-        const data = { name: p.name, shoots: feedFor(p, since), updated: new Date().toISOString() }; // includes the last 30 days, for data handover and gear return
+        const data = { name: p.name, shoots: feedFor(p, since), updated: new Date().toISOString() };
+        if (api.billFeedFor) { try { data.bill = api.billFeedFor(p.keys); } catch (e) {} } // his bill (069: My bill tab)
         const sig = sigOf(data);
         if (known.get(p.key) === sig) continue;
         const { error } = await c.from('crew_feed').upsert({ person_key: p.key, name: p.name, data });

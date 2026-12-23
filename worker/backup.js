@@ -23,7 +23,7 @@ export async function allRows(env, fetchFn, table, select, order) {
 export const STUDIO_TABLES = [
   ['people', 'id'], ['people_private', 'person'],
   ['employees', 'email'], ['att_settings', 'id'], ['att_punch', 'id'], ['att_requests', 'id'], ['att_log', 'id'], ['holidays', 'id'],
-  ['payroll_runs', 'month'], ['payslips', 'month,email'], ['salary_history', 'person,month'], ['salary_payments', 'id'],
+  ['payroll_runs', 'month'], ['payslips', 'month,email'], ['salary_history', 'person,month'], ['salary_payments', 'id'], ['bill_requests', 'id'],
   ['work_jobs', 'id'], ['work_reports', 'id'],
   ['drives', 'id'], ['drive_items', 'id'], ['drive_moves', 'id'], ['drive_log', 'id'],
   ['cards', 'id'], ['card_moves', 'id'], ['card_uses', 'id'], ['card_copies', 'id'], ['card_log', 'id'], ['client_log', 'id'],

@@ -27,6 +27,32 @@
 .ww-loc { background: var(--ink, #2a1e22); color: #fff; }
 a.ww-loc small { color: #f3d58e; }
 .ww .tbc, .ww > .tbc { background: #fff4e0; color: #8a4b12; border: 2px dashed #c9973f; }
+/* My bill (069, crew-bill.js) */
+.sheet-bg { position: fixed; inset: 0; background: rgba(42,30,34,.45); z-index: 40; display: flex; align-items: flex-end; justify-content: center; }
+.sheet { background: var(--surface); width: 100%; max-width: 520px; border-radius: 24px 24px 0 0; padding: 20px 18px max(18px, env(safe-area-inset-bottom)); max-height: 92vh; overflow: auto; }
+@media (min-width: 640px) { .sheet-bg { align-items: center; } .sheet { border-radius: 24px; } }
+.sheet h3 { margin: 0 0 2px; font-size: 19px; }
+.bseg { display: inline-flex; background: var(--bg); border-radius: 12px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.bseg button { border: 0; background: transparent; border-radius: 9px; padding: 8px 14px; font: 600 13px var(--font-body); color: var(--ink); cursor: pointer; }
+.bseg button.on { background: var(--ink); color: #fff; }
+.bsum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.bsum div { background: var(--surface); border-radius: 16px; padding: 12px; box-shadow: var(--shadow); }
+.bsum b { display: block; font-size: 20px; font-weight: 800; } .bsum span { font-size: 12px; opacity: .7; }
+.bacts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.brow { display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: 14px; padding: 10px 12px; margin-top: 6px; box-shadow: var(--shadow); }
+.brow .bd { flex: 0 0 72px; font-size: 12.5px; opacity: .75; }
+.brow .bn { flex: 1 1 auto; min-width: 0; } .brow .bn b { display: block; font-size: 14.5px; overflow-wrap: anywhere; } .brow .bn > span { display: block; font-size: 12.5px; opacity: .75; }
+.brow .ba { font-weight: 700; white-space: nowrap; }
+.brow .bm { border: 0; background: var(--bg); border-radius: 10px; width: 36px; height: 36px; font-size: 18px; cursor: pointer; color: var(--ink); flex: none; }
+.brow span.bm { background: none; }
+.brq { display: flex; align-items: flex-start; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--sand); font-size: 14px; }
+.brq > div { flex: 1; } .brq small { display: block; opacity: .75; }
+.bact { display: flex; justify-content: space-between; width: 100%; text-align: left; border: 2px solid transparent; background: var(--bg); border-radius: 14px; padding: 14px; margin-top: 8px; font: 600 15px var(--font-body); color: var(--ink); cursor: pointer; }
+.bact em { font-style: normal; font-weight: 700; opacity: .7; } .bact.on { border-color: var(--ink); }
+.bpick { display: block; width: 100%; text-align: left; border: 2px solid var(--sand); background: var(--surface); border-radius: 12px; padding: 10px 12px; margin-top: 6px; font: inherit; color: var(--ink); cursor: pointer; }
+.bpick.on { border-color: var(--ink); } .bpick small { display: block; opacity: .75; }
+.bline { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-weight: 700; }
+.bfield { display: block; margin-top: 12px; } .bfield > span { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 </style>
 <script src="/config.js"></script>
 <script src="/app-core.js"></script><script src="/nav.js"></script>
@@ -34,6 +60,7 @@ a.ww-loc small { color: #f3d58e; }
 <script src="/icons.js"></script>
 <script src="/photos.js"></script>
 <script src="/team-photos.js"></script>
+<script src="/crew-bill.js"></script>
 </head>
 <body>
 <main class="wrap">
@@ -46,6 +73,7 @@ a.ww-loc small { color: #f3d58e; }
   <button type="button" role="tab" class="tab on" data-tab="home" aria-selected="true"><span data-ic="camera"></span>Next</button>
   <button type="button" role="tab" class="tab" data-tab="shoots" aria-selected="false"><span data-ic="calendar"></span>Shoots<b class="dot" id="nav-shoots-n" hidden></b></button>
   <button type="button" role="tab" class="tab" data-tab="away" aria-selected="false"><span data-ic="off"></span>Days off</button>
+  <button type="button" role="tab" class="tab" data-tab="bill" aria-selected="false" id="nav-bill" hidden><span data-ic="rupee"></span>Bill<b class="dot" id="nav-bill-n" hidden></b></button>
   <a class="tab" id="nav-work" href="/work.html" style="display:none!important" hidden><span data-ic="clock"></span>Work</a>
   <a class="tab" id="nav-jobs" href="/mywork.html" style="display:none!important" hidden><span data-ic="film"></span>Jobs</a>
 </nav>
@@ -82,6 +110,14 @@ a.ww-loc small { color: #f3d58e; }
     <h2 class="h2">Your dates</h2>
     <div id="aw-list"></div>
   </section>
+  <section id="tab-bill" hidden>
+    <h2 class="h2" style="margin-top:22px">My bill</h2><div class="bseg" id="bl-seasons"></div>
+    <div class="bsum" id="bl-sum"></div>
+    <div class="bacts" id="bl-acts"><button type="button" class="chip" id="bl-add">＋ Add a shoot</button><button type="button" class="chip yes" id="bl-ok">✓ My bill is correct</button></div>
+    <div id="bl-rows"></div>
+    <h2 class="h2" id="bl-rq-h" hidden>Requests</h2>
+    <div id="bl-rq"></div>
+  </section>
   <p class="foot" id="foot"></p>
   <p class="who" style="margin-top:4px">Signed in as <span id="who"></span></p>
   <div class="toast" id="toast" hidden></div>
@@ -117,7 +153,7 @@ a.ww-loc small { color: #f3d58e; }
   if (!staff) c.from('employees').select('email').eq('email', me.email).maybeSingle().then(r => { if (r && r.data) $('nav-work').hidden = false; }).catch(() => {});
 
   // ---------- what is on screen ----------
-  let feeds = null, current = null, row = null, statusBy = new Map(), aways = [], desk = [];
+  let feeds = null, current = null, row = null, statusBy = new Map(), aways = [], desk = [], billReqs = [], bill = null;
   const viewOnly = () => staff; // staff preview what crew see; answers come only from the crew member
   const myKey = () => staff ? current : me.personKey;
   const today = () => dstr(new Date());
@@ -151,6 +187,7 @@ a.ww-loc small { color: #f3d58e; }
       const gl = await c.from('gear_log').select('gear_name, action, qty, event_id, condition, note, at').eq('person_key', key).order('at', { ascending: true });
       desk = gl.error ? [] : gl.data; // entries the Gear desk made about this person
       st.data.forEach(r => statusBy.set(r.event_id, r));
+      { const br = await c.from('bill_requests').select('*').eq('person_key', key).order('created_at', { ascending: false }).limit(300); billReqs = br.error ? [] : br.data; }
       aways = aw.data;
     }
   }
@@ -339,6 +376,7 @@ a.ww-loc small { color: #f3d58e; }
 
   // ---------- page ----------
   function render() {
+    { const b = row && row.data && row.data.bill; $('nav-bill').hidden = !(b && b.seasons && b.seasons.length); $('nav-bill-n').hidden = !billReqs.some(r => r.status === 'pending' && r.kind !== 'accept'); if (!$('tab-bill').hidden && bill) bill.render(); }
     const t = today(), tmr = addDays(t, 1);
     const all = (row && row.data && row.data.shoots) || [];
     const shoots = all.filter(s => s.date >= t), past = all.filter(s => s.date < t);
@@ -483,9 +521,11 @@ a.ww-loc small { color: #f3d58e; }
       else if (k === 'call') location.href = tel(sp);
     }));
   }
+  if (window.MutosBill) bill = window.MutosBill({ c, me, $, esc, toast, today, dayName, stamp, viewOnly, getRow: () => row, getReqs: () => billReqs, refresh: () => refresh() });
   function showTab(t) {
     document.querySelectorAll('.bnav .tab').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-    $('tab-home').hidden = t !== 'home'; $('tab-shoots').hidden = t !== 'shoots'; $('tab-away').hidden = t !== 'away';
+    $('tab-home').hidden = t !== 'home'; $('tab-shoots').hidden = t !== 'shoots'; $('tab-away').hidden = t !== 'away'; $('tab-bill').hidden = t !== 'bill';
+    if (t === 'bill' && bill) bill.render();
     if (t === 'away' && !$('aw-from').value) $('aw-from').min = today();
     if (window.MUTOS_NAV && window.MUTOS_NAV.keep) window.MUTOS_NAV.keep(t);
     window.scrollTo(0, 0);
@@ -505,7 +545,7 @@ a.ww-loc small { color: #f3d58e; }
     finally { busy = false; }
   }
   await refresh();
-  { const first = new URLSearchParams(location.search).get('tab'); if (['away', 'shoots'].includes(first)) showTab(first); }
+  { const first = new URLSearchParams(location.search).get('tab'); if (['away', 'shoots', 'bill'].includes(first)) showTab(first); }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.activeElement.matches('input, textarea, select')) refresh(); });
   setInterval(() => { if (!document.hidden && !document.activeElement.matches('input, textarea, select')) refresh(); }, 3 * 60 * 1000);
 })();

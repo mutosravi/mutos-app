@@ -264,6 +264,7 @@
     if (csum && csum.toCheck) needs.splice(Math.min(1, needs.length), 0, ['clients', 'lilac', csum.toCheck, 'Client itineraries', 'sent by clients · venues already on the board']);
     if (photoWait.length && !sup()) needs.push(['teamphotos', 'sand', photoWait.length, 'Profile photos to approve', 'clients see them once you approve']);
     if ((leadDue.due || leadDue.fresh) && !sup()) needs.splice(0, 0, ['leads', 'blush', leadDue.due + leadDue.fresh, leadDue.due ? 'Follow-ups due' : 'New enquiries', leadDue.due ? (leadDue.mine ? leadDue.mine + ' yours · ' : '') + 'enquiries to call back' + (leadDue.fresh ? ' · ' + leadDue.fresh + ' new' : '') : 'nobody has called them yet']);
+    if (billReqN && who && who.role === 'owner') needs.push(['billreq', 'sand', billReqN, 'Bill requests', 'from the team, to approve']);
     if (phoneChanges.length && !sup()) needs.push(['phones', 'sand', phoneChanges.length, 'Phone numbers changed', 'by the team themselves']);
     if (csum && csum.payToCheck && !sup()) needs.splice(0, 0, ['paycheck', 'lilac', csum.payToCheck, 'Payments to check', 'clients said "we paid"']);
     if (csum && csum.requests && !sup()) needs.splice(0, 0, ['requests', 'peach', csum.requests, 'Service requests', 'clients asked for something more']);
@@ -316,7 +317,7 @@
   function runNeed(k) {
     const a = api(); if (!a) return;
     {
-      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') openClients({ fresh: true }); else if (k === 'cpay') openClients(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'leads') (window.MUTOS_GO || (u => location.assign(u)))('/sales.html?tab=leads'); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
+      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') openClients({ fresh: true }); else if (k === 'cpay') openClients(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'billreq') { if (a.openBillRequests) a.openBillRequests('pending'); } else if (k === 'leads') (window.MUTOS_GO || (u => location.assign(u)))('/sales.html?tab=leads'); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
       else if (k === 'short' || k === 'clash') toBoard(() => { const f = document.querySelector('#sb-filter-chips [data-filter="' + (k === 'short' ? 'short' : 'clash') + '"]'); if (f) f.click(); window.scrollTo(0, 0); });
     }
   }
@@ -388,6 +389,11 @@
       const next = { due: d.length, fresh: f.length, mine: d.filter(l => l.assigned_to === who.email).length };
       const was = JSON.stringify(leadDue); leadDue = next; if (was !== JSON.stringify(next)) render();
     } catch (e) {}
+  }
+  let billReqN = 0;
+  async function loadBillReqs() {
+    const a = api(); if (!who || who.role !== 'owner' || !a || !a.billReqCount) return;
+    const n = await a.billReqCount(); if (n !== billReqN) { billReqN = n; render(); }
   }
   async function loadPhones() {
     if (!who || !['owner', 'manager'].includes(who.role)) return;
@@ -481,6 +487,7 @@
     document.addEventListener('mutos:updates', render);
     loadTeamPhotos(); setInterval(loadTeamPhotos, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadTeamPhotos(); });
     loadLeads(); setInterval(loadLeads, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadLeads(); });
+    loadBillReqs(); setInterval(loadBillReqs, 5 * 60 * 1000); document.addEventListener('mutos:billreq', loadBillReqs); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadBillReqs(); });
     loadPhones(); setInterval(loadPhones, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadPhones(); });
     loadCards(); setInterval(loadCards, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadCards(); loadMyDay(); } });
     loadMyDay(); setInterval(loadMyDay, 2 * 60 * 1000);

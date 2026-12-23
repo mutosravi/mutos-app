@@ -592,11 +592,20 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       ...(() => { const q = {}; if (ev.sharedQty && typeof ev.sharedQty === 'object' && Array.isArray(ev.equipmentIds)) ev.equipmentIds.forEach(id => { const n = Math.floor(Number(ev.sharedQty[id])); if (n > 1) q[id] = n; }); return Object.keys(q).length ? { sharedQty: q } : {}; })(),
       ...(ev.outstation === true || ev.outstation === false ? { outstation: ev.outstation } : {}),
       ...(ev.assistOK ? { assistOK: true } : {}),
-      ...(ev.bookedFrom ? { bookedFrom: String(ev.bookedFrom) } : {}),   // the Sales desk quotation that booked it (049)
+      ...(ev.bookedFrom ? { bookedFrom: String(ev.bookedFrom) } : {}),
+      ...(() => { const b = cleanAdj(ev.billAdj); return b ? { billAdj: b } : {}; })(),   // bill corrections per person (069)
+      ...(ev.fromBill ? { fromBill: String(ev.fromBill) } : {}),   // the Sales desk quotation that booked it (049)
       ...(ev.bookingCancelled && typeof ev.bookingCancelled === 'object' ? { bookingCancelled: { doc: String(ev.bookingCancelled.doc || ''), why: String(ev.bookingCancelled.why || ''), at: String(ev.bookingCancelled.at || '') } } : {})
     };
   }
   function num(v) { const n = Number(v); return isFinite(n) && v !== '' && v !== null && v !== undefined ? n : null; }
+  // ev.billAdj = { <person record id>: { full: 1 (a short event billed as full for him), extra: n (extra short events: it ran over) } }
+  function cleanAdj(o) {
+    if (!o || typeof o !== 'object') return null;
+    const out = {};
+    Object.keys(o).forEach(k => { const v = o[k] || {}, r = {}; if (v.full) r.full = 1; const n = Math.floor(Number(v.extra)); if (n > 0) r.extra = Math.min(n, 9); if (Object.keys(r).length) out[k] = r; });
+    return Object.keys(out).length ? out : null;
+  }
   function cleanPerson(p, i) {
     const o = { id: p.id || uid(), name: p.name || 'Unnamed', role: p.role || '', order: typeof p.order === 'number' ? p.order : i,
       phone: p.phone || '', rateShort: num(p.rateShort), rateFull: num(p.rateFull), sentSig: p.sentSig || '', sentAt: p.sentAt || '', sentFrom: p.sentFrom || '' };
@@ -3555,7 +3564,9 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       ev.assignments.forEach(a => { const p = findShooter(a.memberId); if (p && normalizeName(p.name) === key && !isTeam(p)) out.push({ ev, p, role: p.role || 'Shooter' }); });
       ev.assistantIds.forEach(id => { const p = findAssistantPerson(id); if (p && normalizeName(p.name) === key) out.push({ ev, p, role: 'Assistant' + (p.role ? ' (' + p.role + ')' : '') }); });
     });
-    out.forEach(x => { const full = x.ev.eventType === 'full'; x.full = full; x.rate = full ? (x.p.rateFull ?? (x.p.rateShort != null ? x.p.rateShort * 2 : null)) : x.p.rateShort; x.amt = x.rate || 0; });
+    out.forEach(x => { const adj = adjOf(x.ev, x.p.id), full = x.ev.eventType === 'full' || !!adj.full; x.full = full; x.madeFull = full && x.ev.eventType !== 'full'; x.extra = adj.extra || 0;
+      x.rate = full ? (x.p.rateFull ?? (x.p.rateShort != null ? x.p.rateShort * 2 : null)) : x.p.rateShort; x.amt = (x.rate || 0) + x.extra * (x.p.rateShort || 0);
+      if (x.extra && x.p.rateShort == null) x.rate = null; });
     return out.sort((a, b) => a.ev.date.localeCompare(b.ev.date) || (SLOT_ORDER[a.ev.slot] || 0) - (SLOT_ORDER[b.ev.slot] || 0));
   }
   function openShooterProfile(key, back) {
@@ -3591,10 +3602,10 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       const d1 = season.closedOn, paid = (season.paid || {})[key] || {}, parts = [['i1', 0.5, d1], ['i2', 0.25, addDays(d1, 30)], ['i3', 0.25, addDays(d1, 60)]];
       pay = '<h3>Payout</h3><table><tr><th>Part</th><th>Due</th><th class="n">Amount</th><th>Status</th></tr>' + parts.map(([k, sh, d], i) => '<tr><td>' + ['50%', '25%', '25%'][i] + '</td><td>' + escapeHtml(formatDate(d)) + '</td><td class="n">' + money(total * sh) + '</td><td>' + (paid[k] ? 'Paid' : 'Due') + '</td></tr>').join('') + '</table>';
     }
-    return { rows, total, missing, text: name + ' · ' + seasonOf(from).label + '\n' + rows.map(x => formatDate(x.ev.date) + ' · ' + x.ev.name + ' · ' + (x.full ? 'Full' : 'Short') + ' · ' + (x.rate == null ? 'no rate' : money(x.rate))).join('\n') + '\nTotal: ' + money(total),
+    return { rows, total, missing, text: name + ' · ' + seasonOf(from).label + '\n' + rows.map(x => formatDate(x.ev.date) + ' · ' + x.ev.name + ' · ' + typeWord(x) + ' · ' + (x.rate == null ? 'no rate' : money(x.amt))).join('\n') + '\nTotal: ' + money(total),
       html: '<!doctype html><' + 'html><head><meta charset="utf-8"><title>Bill · ' + escapeHtml(name) + '</title><style>body{font:14px/1.5 "Open Sans",Arial,sans-serif;color:#2a1e22;margin:32px;}h1{font-size:28px;margin:0}h2{font-size:16px;font-weight:600;margin:4px 0 18px;color:#6f5f63}h3{font-size:14px;margin:22px 0 6px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #eadfd5}th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#6f5f63}.n{text-align:right}.tot td{font-weight:700;border-top:2px solid #2a1e22}.note{color:#6f5f63;font-size:12px;margin-top:18px}@media print{body{margin:12mm}}</style></head><body>' +
         '<h1>Muto\'s</h1><h2>Shoot bill · ' + escapeHtml(name) + ' · ' + escapeHtml(seasonOf(from).label) + '</h2>' +
-        '<table><tr><th>Date</th><th>Shoot</th><th>Role</th><th>Type</th><th class="n">Rate</th></tr>' + rows.map(x => '<tr><td>' + escapeHtml(formatDay(x.ev.date)) + '</td><td>' + escapeHtml(x.ev.name) + ' · ' + escapeHtml(x.ev.slot) + '</td><td>' + escapeHtml(x.role) + '</td><td>' + (x.full ? 'Full event' : 'Short event') + '</td><td class="n">' + (x.rate == null ? '—' : money(x.rate)) + '</td></tr>').join('') +
+        '<table><tr><th>Date</th><th>Shoot</th><th>Role</th><th>Type</th><th class="n">Rate</th></tr>' + rows.map(x => '<tr><td>' + escapeHtml(formatDay(x.ev.date)) + '</td><td>' + escapeHtml(x.ev.name) + ' · ' + escapeHtml(x.ev.slot) + '</td><td>' + escapeHtml(x.role) + '</td><td>' + typeWord(x, true) + '</td><td class="n">' + (x.rate == null ? '—' : money(x.amt)) + '</td></tr>').join('') +
         '<tr class="tot"><td colspan="4">' + rows.length + ' shoot' + (rows.length === 1 ? '' : 's') + ' · ' + rows.filter(x => x.full).length + ' full, ' + rows.filter(x => !x.full).length + ' short</td><td class="n">' + money(total) + '</td></tr></table>' + pay +
         (missing ? '<p class="note">Some shoots have no rate yet, so the total is not final.</p>' : '') + '<p class="note">Made on ' + escapeHtml(formatDay(todayStr())) + ' from the Muto\'s shoot board. Cancelled shoots are not counted.</p></body></' + 'html>' };
   }
@@ -3602,11 +3613,19 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     const b = billHtml(key, sid), name = displayName(key);
     const opts = seasonList().filter(s => state.events.some(e => isActive(e) && seasonOf(e.date).id === s[0]) || s[0] === sid).map(s => '<option value="' + s[0] + '"' + (s[0] === sid ? ' selected' : '') + '>' + escapeHtml(s[1]) + '</option>').join('');
     const html = '<div class="sb-edit-form"><label class="sb-edit-label" for="pb-season">Season</label><select id="pb-season" class="sb-field">' + opts + '</select>' +
-      '<div class="sb-table-wrap" style="margin-top:8px"><table class="sb-table"><thead><tr><th>Date</th><th>Shoot</th><th>Type</th><th class="num">Rate</th></tr></thead><tbody>' +
-      (b.rows.length ? b.rows.map(x => '<tr><td>' + escapeHtml(formatDate(x.ev.date)) + '</td><td>' + escapeHtml(x.ev.name) + '<div class="sb-manage-sub">' + escapeHtml(x.role) + '</div></td><td>' + (x.full ? 'Full' : 'Short') + '</td><td class="num">' + (x.rate == null ? '—' : money(x.rate)) + '</td></tr>').join('') : '<tr><td colspan="4" class="sb-modal-empty">No shoots in this season.</td></tr>') +
-      '<tr class="sum"><td colspan="3">Total</td><td class="num">' + money(b.total) + '</td></tr></tbody></table></div>' + (b.missing ? '<p class="sb-modal-sub" style="color:var(--warn-ink)">Some shoots have no rate yet: set them in Billing.</p>' : '') + '</div>';
+      '<div class="sb-table-wrap" style="margin-top:8px"><table class="sb-table"><thead><tr><th>Date</th><th>Shoot</th><th>Type</th><th class="num">Amount</th><th class="num"><span style="position:absolute;left:-9999px">Correct</span></th></tr></thead><tbody>' +
+      (b.rows.length ? b.rows.map(x => '<tr><td>' + escapeHtml(formatDate(x.ev.date)) + '</td><td>' + escapeHtml(x.ev.name) + '<div class="sb-manage-sub">' + escapeHtml(x.role) + '</div></td><td>' + typeWord(x) + '</td><td class="num">' + (x.rate == null ? '—' : money(x.amt)) + '</td><td class="num">' + reviewMenu(x, key) + '</td></tr>').join('') : '<tr><td colspan="5" class="sb-modal-empty">No shoots in this season.</td></tr>') +
+      '<tr class="sum"><td colspan="3">Total</td><td class="num">' + money(b.total) + '</td><td></td></tr></tbody></table></div>' + (b.missing ? '<p class="sb-modal-sub" style="color:var(--warn-ink)">Some shoots have no rate yet: set them in Billing.</p>' : '') + '</div>';
     const modal = makeModal(modalHead('Bill · ' + name, b.rows.length + ' shoots · ' + money(b.total)) + html + '<div class="sb-modal-foot"><button type="button" class="secondary" id="pb-back">' + (back ? '← Back' : 'Close') + '</button><button type="button" class="secondary" id="pb-copy">Copy text</button><button type="button" id="pb-print">Print / PDF</button></div>', true);
     modal.querySelector('#pb-season').addEventListener('change', e => openShooterBill(key, e.target.value, back));
+    // Bill review: the admin corrects straight away (verbal switches, extended shoots), no request needed
+    modal.querySelectorAll('select.pb-act').forEach(sel => sel.addEventListener('change', () => {
+      const v = sel.value; if (!v) return;
+      const [kind, other] = v.split(':');
+      const res = billApply({ kind, person_key: key, name, event_id: sel.dataset.ev, other_key: other || '', other_name: other ? displayName(other) : '' }, false);
+      if (res.err) { toast(res.err); sel.value = ''; return; }
+      saveData({ quiet: true }); toast(res.text + '.'); openShooterBill(key, sid, back);
+    }));
     modal.querySelector('#pb-back').addEventListener('click', () => { closeModal(); if (back) back(); });
     modal.querySelector('#pb-copy').addEventListener('click', async () => { await copyText(b.text); toast('Bill copied. Paste it in WhatsApp.'); });
     modal.querySelector('#pb-print').addEventListener('click', () => {
@@ -3615,6 +3634,180 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       if (w && w.document) { w.document.write(b.html); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 300); return; }
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b.html], { type: 'text/html' })); a.download = 'bill-' + name.replace(/[^\w]+/g, '-') + '-' + sid + '.html'; a.click();
     });
+  }
+  // ---------- bill corrections (23 Dec 2026, Ravi: "all shooters billing needs to be done … in app only"; 069) ----------
+  function adjOf(ev, recId) { return (ev && ev.billAdj && ev.billAdj[recId]) || {}; }
+  function setAdj(ev, recId, patch) {
+    const o = Object.assign({}, adjOf(ev, recId), patch); if (!o.full) delete o.full; if (!(o.extra > 0)) delete o.extra;
+    ev.billAdj = Object.assign({}, ev.billAdj || {}); if (Object.keys(o).length) ev.billAdj[recId] = o; else delete ev.billAdj[recId];
+    if (!Object.keys(ev.billAdj).length) delete ev.billAdj;
+  }
+  function typeWord(x, long) { return (x.full ? (long ? 'Full event' : 'Full') + (x.madeFull ? ' (was short)' : '') : (long ? 'Short event' : 'Short')) + (x.extra ? ' + ' + x.extra + ' short' : ''); }
+  function reviewMenu(x, key) {
+    const ev = x.ev, full = x.full, others = allPeopleKeys().filter(k => k !== key).sort((a, b) => displayName(a).localeCompare(displayName(b)));
+    return '<select class="sb-field pb-act" data-ev="' + escapeHtml(ev.id) + '" aria-label="Correct ' + escapeHtml(ev.name) + '" style="width:auto;padding:4px 6px;font-size:13px"><option value="">⋯</option>' +
+      (ev.eventType !== 'full' ? (x.madeFull ? '<option value="unfull">Back to short</option>' : '<option value="full">Make it full</option>') : '') +
+      (full ? '<option value="extra">+1 short (ran over)</option>' + (x.extra ? '<option value="unextra">−1 short</option>' : '') : '') +
+      '<option value="not_done">Didn\'t do it (remove)</option>' +
+      '<optgroup label="Switch with">' + others.map(k => '<option value="switch:' + escapeHtml(k) + '">' + escapeHtml(displayName(k)) + '</option>').join('') + '</optgroup></select>';
+  }
+  // a crew page key → every board name of that person (crew-sync joins names that share a Login Gmail)
+  function pageKeys(k) { try { const f = window.MUTOS_APP && window.MUTOS_APP.keysFor, ks = f ? f(k) : null; if (ks && ks.length) return ks; } catch (e) {} return [k]; }
+  function recsOnEvent(ev, keys) {
+    const ks = new Set(keys), out = [];
+    ev.assignments.forEach(a => { const p = findShooter(a.memberId); if (p && ks.has(normalizeName(p.name))) out.push({ p, list: 'shooters', a }); });
+    ev.assistantIds.forEach(id => { const p = findAssistantPerson(id); if (p && ks.has(normalizeName(p.name))) out.push({ p, list: 'assistants' }); });
+    return out;
+  }
+  const listOf = p => state.assistants.includes(p) ? 'assistants' : 'shooters';
+  function pickRec(keys, list) {
+    const rs = keys.flatMap(k => recordsForKey(k)).filter(p => !isTeam(p)), same = rs.filter(p => listOf(p) === list);
+    return same.find(p => !p.left) || same[0] || rs.find(p => !p.left) || rs[0] || null;
+  }
+  function takeOff(ev, recs) { recs.forEach(r => { if (r.list === 'shooters') ev.assignments = ev.assignments.filter(a => a !== r.a); else ev.assistantIds = ev.assistantIds.filter(id => id !== r.p.id); if (ev.billAdj) setAdj(ev, r.p.id, { full: 0, extra: 0 }); }); }
+  function putOn(ev, p, gearIds, adj) { if (listOf(p) === 'shooters') ev.assignments.push({ memberId: p.id, gearIds: (gearIds || []).slice() }); else if (!ev.assistantIds.includes(p.id)) ev.assistantIds.push(p.id); if (adj) setAdj(ev, p.id, adj); }
+  function rateOf(p, full) { return full ? (p.rateFull ?? (p.rateShort != null ? p.rateShort * 2 : null)) : p.rateShort; }
+  function amtOn(ev, p) { const adj = adjOf(ev, p.id), full = ev.eventType === 'full' || !!adj.full; return (rateOf(p, full) || 0) + (adj.extra || 0) * (p.rateShort || 0); }
+  function busyElse(ev, keys) { return state.events.filter(e => e !== ev && e.id !== ev.id && isActive(e) && e.date === ev.date && slotsOverlap(e.slot, ev.slot) && recsOnEvent(e, keys).length).map(e => e.name); }
+  // apply one bill request (or a Bill review correction) to the board; dry = only work out what it would do
+  // r: { kind, person_key, name, event_id, other_key, other_name, rec_id, ev_type, ev_name, ev_date, ev_slot, note, id }
+  function billApply(r, dry) {
+    const keys = pageKeys(r.person_key), who = r.name || displayName(keys[0]);
+    const real = r.event_id ? state.events.find(e => e.id === r.event_id) : null;
+    if (r.event_id && !real) return { err: 'This shoot is no longer on the board.' };
+    const ev = real ? (dry ? JSON.parse(JSON.stringify(real)) : real) : null;
+    const mine = ev ? recsOnEvent(ev, keys) : [], warn = [];
+    const ok = (text, delta, extra) => Object.assign({ text, delta, warn }, extra || {});
+    const notOn = () => ({ err: who + ' is not on ' + ev.name + ' any more.' });
+    if (r.kind === 'not_done') {
+      if (!mine.length) return notOn();
+      const d = -mine.reduce((n, m) => n + amtOn(ev, m.p), 0); takeOff(ev, mine);
+      if (!ev.assignments.length && !ev.assistantIds.length) warn.push('Nobody left on it');
+      return ok('Removed ' + who + ' from ' + ev.name, d);
+    }
+    if (r.kind === 'switch') {
+      if (!mine.length) return notOn();
+      const ok2 = pageKeys(r.other_key), o = pickRec(ok2, mine[0].list), oname = (o && o.name) || r.other_name || r.other_key;
+      if (!o) return { err: oname + ' is not on the crew list.' };
+      if (recsOnEvent(ev, ok2).length) return { err: oname + ' is already on ' + ev.name + '.' };
+      const busy = busyElse(ev, ok2); if (busy.length) warn.push(oname + ' was on ' + busy.join(', ') + ' then');
+      const d = -mine.reduce((n, m) => n + amtOn(ev, m.p), 0), adjFull = mine.some(m => adjOf(ev, m.p.id).full);
+      mine.forEach((m, i) => { if (i === 0 && m.list === 'shooters' && listOf(o) === 'shooters') { setAdj(ev, m.p.id, { full: 0, extra: 0 }); m.a.memberId = o.id; } else if (i === 0) { takeOff(ev, [m]); putOn(ev, o, m.a ? m.a.gearIds : []); } else takeOff(ev, [m]); });
+      if (adjFull) setAdj(ev, o.id, { full: 1 });
+      return ok(oname + ' instead of ' + who + ' on ' + ev.name, d, { other: oname, otherDelta: amtOn(ev, o) });
+    }
+    if (r.kind === 'full' || r.kind === 'unfull') {
+      if (!mine.length) return notOn();
+      if (ev.eventType === 'full') return { err: ev.name + ' is already a full event.' };
+      const before = mine.reduce((n, m) => n + amtOn(ev, m.p), 0);
+      mine.forEach(m => setAdj(ev, m.p.id, r.kind === 'full' ? { full: 1 } : { full: 0, extra: 0 }));
+      const others = recsOnEvent(ev, allPeopleKeys()).filter(m => !mine.some(x => x.p.id === m.p.id));
+      if (r.kind === 'full' && others.length) warn.push('Others on it stay short');
+      return ok(r.kind === 'full' ? ev.name + ' billed as full for ' + who : ev.name + ' back to short for ' + who, mine.reduce((n, m) => n + amtOn(ev, m.p), 0) - before);
+    }
+    if (r.kind === 'extra' || r.kind === 'unextra') {
+      if (!mine.length) return notOn();
+      const m = mine[0], a = adjOf(ev, m.p.id);
+      if (ev.eventType !== 'full' && !a.full) return { err: 'An extra short is only for a full event. Ask to make it full first.' };
+      const n = (a.extra || 0) + (r.kind === 'extra' ? 1 : -1); if (n < 0) return { err: 'No extra short to take back.' };
+      setAdj(ev, m.p.id, { extra: n });
+      if (ev.callTime) warn.push('Report ' + formatTime12(ev.callTime));
+      return ok((r.kind === 'extra' ? '+1 short for ' : '−1 short for ') + who + ' on ' + ev.name, (r.kind === 'extra' ? 1 : -1) * (m.p.rateShort || 0));
+    }
+    if (r.kind === 'add') {
+      const p = (r.rec_id && (findShooter(r.rec_id) || findAssistantPerson(r.rec_id))) || pickRec(keys, 'shooters');
+      if (!p || !keys.includes(normalizeName(p.name))) return { err: 'That role is not on the crew list any more.' };
+      const full = r.ev_type === 'full';
+      if (ev) {
+        if (mine.length) return { err: who + ' is already on ' + ev.name + '.' };
+        let gear = [], d = 0, extra = {};
+        if (r.other_key) { const om = recsOnEvent(ev, pageKeys(r.other_key)); if (om.length) { gear = (om[0].a && om[0].a.gearIds) || []; extra = { other: om[0].p.name, otherDelta: -om.reduce((n, m) => n + amtOn(ev, m.p), 0) }; takeOff(ev, om); } else warn.push((r.other_name || 'That person') + ' is not on it now'); }
+        else { const need = crewNeeded(ev.coverage); if (need !== null && crewCount(ev) >= need && listOf(p) === 'shooters') warn.push('Team already full'); }
+        const busy = busyElse(ev, keys); if (busy.length) warn.push('On ' + busy.join(', ') + ' then');
+        if (full && ev.eventType !== 'full') warn.push('Short event, billed as full for him');
+        putOn(ev, p, gear, full && ev.eventType !== 'full' ? { full: 1 } : null); d = amtOn(ev, p);
+        return ok(who + (extra.other ? ' instead of ' + extra.other : '') + ' on ' + ev.name, d, extra);
+      }
+      const ne = cleanEvent({ name: r.ev_name || 'Shoot', date: r.ev_date, slot: r.ev_slot || 'Evening', eventType: full ? 'full' : 'short', fromBill: r.id || 'review',
+        notes: 'Added from ' + who + '\'s bill' + (r.note ? ': ' + r.note : '') });
+      putOn(ne, p, []);
+      const busy = busyElse(ne, keys); if (busy.length) warn.push('On ' + busy.join(', ') + ' then');
+      warn.push('Not on the board: added as a new shoot');
+      if (!dry) state.events.push(ne);
+      return ok('New shoot ' + ne.name + ' (' + formatDate(ne.date) + ') with ' + who, amtOn(ne, p));
+    }
+    return { err: 'Unknown request.' };
+  }
+  // the bill each crew member sees on his page (crew-sync puts it in crew_feed): his last 3 seasons, his roles, the crew names
+  function billFeedFor(keys) {
+    const seen = new Set(), rows = [];
+    keys.forEach(k => personShoots(k).forEach(x => { const id = x.ev.id + '|' + x.p.id; if (!seen.has(id)) { seen.add(id); rows.push(x); } }));
+    const by = new Map(), sk = id => { const [t, y] = id.split('-'); return Number(y) * 10 + (t === 'S1' ? 1 : t === 'S2' ? 2 : 0); };
+    rows.forEach(x => { const s = seasonOf(x.ev.date); if (s.id === 'none') return; if (!by.has(s.id)) by.set(s.id, { id: s.id, label: s.label, rows: [] });
+      by.get(s.id).rows.push({ id: x.ev.id, rec: x.p.id, date: x.ev.date, shoot: x.ev.name, slot: x.ev.slot, role: x.role, type: x.ev.eventType, full: x.full ? 1 : 0, made: x.madeFull ? 1 : 0, extra: x.extra || 0, rate: x.rate, short: x.p.rateShort ?? null, amt: x.amt }); });
+    const seasons = [...by.keys()].sort((a, b) => sk(a) - sk(b)).slice(-3).map(id => { const s = by.get(id); s.total = s.rows.reduce((n, r) => n + r.amt, 0); s.missing = s.rows.some(r => r.rate == null) ? 1 : 0; return s; });
+    const roles = keys.flatMap(k => recordsForKey(k)).filter(p => !isTeam(p) && !p.left).map(p => ({ rec: p.id, label: listOf(p) === 'assistants' ? 'Assistant' + (p.role ? ' (' + p.role + ')' : '') : (p.role || 'Shooter'), short: p.rateShort ?? null, full: rateOf(p, true) }));
+    const crew = allPeopleKeys().filter(k => !keys.includes(k) && recordsForKey(k).some(p => !isTeam(p) && !p.left)).map(k => [k, displayName(k)]).sort((a, b) => a[1].localeCompare(b[1]));
+    return { seasons, roles, crew };
+  }
+  // the admin's list of bill requests (only the admin approves; approving corrects the board first)
+  let billReqView = 'pending';
+  async function openBillRequests(view) {
+    billReqView = view || billReqView;
+    const app = window.mutosApp; if (!app) return;
+    const c = await app.client(), me = await app.me(), owner = me && me.role === 'owner';
+    const { data, error } = await c.from('bill_requests').select('*').order('created_at', { ascending: false }).limit(500);
+    if (error) { toast(/does not exist|bill_requests/.test(error.message || '') ? 'Run supabase/069_bill_requests.sql first.' : 'Could not load bill requests: ' + error.message); return; }
+    const all = data || [], pend = all.filter(r => r.status === 'pending' && r.kind !== 'accept');
+    const list = billReqView === 'pending' ? pend.slice().reverse() : billReqView === 'accepted' ? all.filter(r => r.kind === 'accept') : all.filter(r => r.kind !== 'accept' && r.status === billReqView);
+    const KW = { not_done: 'Didn\'t do it', switch: 'Switched', full: 'Make it full', extra: 'Add a short (ran over)', add: 'Added a shoot' };
+    const evName = r => { const e = r.event_id && state.events.find(x => x.id === r.event_id); return e ? e.name + ' · ' + formatDate(e.date) + ' · ' + e.slot + ' (' + e.eventType + ')' : (r.ev_name || 'Shoot') + (r.ev_date ? ' · ' + formatDate(r.ev_date) : '') + (r.ev_slot ? ' · ' + r.ev_slot : '') + ' · not on the board'; };
+    const sign = n => (n > 0 ? '+' : n < 0 ? '−' : '') + money(Math.abs(n));
+    const row = r => {
+      const pv = r.status === 'pending' ? billApply(r, true) : null;
+      const what = (KW[r.kind] || r.kind) + (r.kind === 'switch' ? ' · ' + escapeHtml(r.other_name || displayName(r.other_key)) + ' did it' : '') + (r.kind === 'add' && r.other_key ? ' · instead of ' + escapeHtml(r.other_name || displayName(r.other_key)) : '') + (r.kind === 'add' ? ' · ' + (r.ev_type === 'full' ? 'Full' : 'Short') : '');
+      const warns = pv ? (pv.err ? '<span class="br-w bad">' + escapeHtml(pv.err) + '</span>' : pv.warn.map(w => '<span class="br-w">' + escapeHtml(w) + '</span>').join('')) : '';
+      const amt = pv && !pv.err ? '<b>' + sign(pv.delta) + '</b>' + (pv.other ? '<span>' + escapeHtml(pv.other) + ' ' + sign(pv.otherDelta) + '</span>' : '') : (r.amount != null ? '<b>' + sign(Number(r.amount)) + '</b>' : '');
+      const state2 = r.status === 'pending' ? '' : '<span class="br-st ' + r.status + '">' + escapeHtml(r.status === 'approved' ? 'Approved' : r.status === 'declined' ? 'Declined' : 'Withdrawn') + (r.decided_at ? ' · ' + escapeHtml(formatDate(String(r.decided_at).slice(0, 10))) : '') + '</span>' + (r.why ? '<span class="br-why-t">' + escapeHtml(r.why) + '</span>' : '');
+      const acts = r.status === 'pending' && owner ? '<div class="br-act"><button type="button" class="sb-btn-sm secondary" data-brd="' + r.id + '">Decline</button><button type="button" class="sb-btn-sm" data-bra="' + r.id + '"' + (pv && pv.err ? ' disabled' : '') + '>Approve</button></div><div class="br-no" data-brno="' + r.id + '" hidden><input class="sb-field br-why" maxlength="300" placeholder="Why (the team member sees it)"><button type="button" class="sb-btn-sm" data-brsend="' + r.id + '">Decline</button></div>' : '';
+      return '<div class="br-row" data-br="' + r.id + '"><div class="br-who"><b>' + escapeHtml(r.name || displayName(r.person_key)) + '</b><span>' + escapeHtml(formatDate(String(r.created_at).slice(0, 10))) + '</span></div>' +
+        '<div class="br-what"><b>' + what + '</b><span>' + escapeHtml(evName(r)) + '</span>' + (r.note ? '<span class="br-note">“' + escapeHtml(r.note) + '”</span>' : '') + '<div class="br-ws">' + warns + state2 + '</div></div>' +
+        '<div class="br-amt">' + amt + '</div>' + acts + '</div>';
+    };
+    const accRow = r => { const keys = pageKeys(r.person_key), sid = r.season, [f, t] = sid ? seasonRange(sid) : ['', ''], now = keys.reduce((n, k) => n + personShoots(k, f, t).reduce((m, x) => m + x.amt, 0), 0);
+      return '<div class="br-row"><div class="br-who"><b>' + escapeHtml(r.name || displayName(r.person_key)) + '</b><span>' + escapeHtml(formatDate(String(r.created_at).slice(0, 10))) + '</span></div><div class="br-what"><b>Bill accepted</b><span>' + escapeHtml(sid ? seasonOf(f).label : '') + '</span></div><div class="br-amt"><b>' + money(Number(r.amount || 0)) + '</b>' + (Math.round(now) !== Math.round(Number(r.amount || 0)) ? '<span class="bad">now ' + money(now) + '</span>' : '<span>✓ same now</span>') + '</div></div>'; };
+    const chip = (k, l, n) => '<button type="button" class="sb-btn-sm ' + (billReqView === k ? '' : 'secondary') + '" data-brv="' + k + '">' + l + (n != null ? ' ' + n : '') + '</button>';
+    const css = '<style id="br-css">.br-row{display:grid;grid-template-columns:150px 1fr 120px auto;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line,#e8dccf)}.br-who b,.br-what b{display:block}.br-who span,.br-what span{display:block;font-size:12.5px;color:var(--on-board-muted,#6f5f63)}.br-note{font-style:italic}.br-ws{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.br-w{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:7px;background:var(--warn-soft,#f2dfa7);color:var(--warn-ink,#5c4410)}.br-w.bad,.br-amt .bad{color:var(--danger,#b23a26)}.br-st{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:7px;background:var(--sand,#efe4d6)}.br-st.approved{background:#dcebe6;color:#1f4d43}.br-st.declined{background:#fbe2dc;color:#7a2d1e}.br-why-t{font-size:12px}.br-amt{text-align:right}.br-amt span{display:block;font-size:12px;color:var(--on-board-muted,#6f5f63)}.br-act{display:flex;gap:6px;justify-content:flex-end}.br-no{grid-column:1/-1;display:flex;gap:6px}@media(max-width:700px){.br-row{grid-template-columns:1fr auto}.br-act{grid-column:1/-1}}</style>';
+    const body = list.length ? list.map(billReqView === 'accepted' ? accRow : row).join('') : '<p class="sb-modal-empty">' + (billReqView === 'pending' ? 'No requests waiting.' : 'Nothing here.') + '</p>';
+    const total = pend.reduce((n, r) => { const pv = billApply(r, true); return n + (pv && !pv.err ? pv.delta + (pv.otherDelta || 0) : 0); }, 0);
+    const modal = makeModal(css + modalHead('Bill requests', pend.length ? pend.length + ' waiting · ' + sign(total) : 'Nothing waiting') +
+      '<div class="sb-btn-row" style="padding:0 16px">' + chip('pending', 'Waiting', pend.length) + chip('approved', 'Approved') + chip('declined', 'Declined') + chip('accepted', 'Accepted bills') + '</div>' +
+      '<div class="sb-modal-list" id="br-list" style="padding:4px 16px">' + body + '</div>' +
+      '<div class="sb-modal-foot"><button type="button" class="secondary" id="br-close">Close</button><button type="button" id="br-review">Bill review</button></div>', 'wide');
+    modal.querySelector('#br-close').addEventListener('click', () => closeModal());
+    modal.querySelector('#br-review').addEventListener('click', () => openBilling());
+    modal.querySelectorAll('[data-brv]').forEach(b => b.addEventListener('click', () => openBillRequests(b.dataset.brv)));
+    modal.querySelectorAll('[data-brd]').forEach(b => b.addEventListener('click', () => { const f = modal.querySelector('[data-brno="' + b.dataset.brd + '"]'); f.hidden = false; f.querySelector('input').focus(); }));
+    const find = id => all.find(r => r.id === id);
+    modal.querySelectorAll('[data-brsend]').forEach(b => b.addEventListener('click', async () => {
+      const why = modal.querySelector('[data-brno="' + b.dataset.brsend + '"] input').value.trim();
+      if (!why) { toast('Write why it is declined. The team member sees it.'); return; }
+      const { data: res, error: e2 } = await c.rpc('bill_request_decide', { p_id: b.dataset.brsend, p_approve: false, p_why: why, p_applied: null });
+      if (e2 || (res && res.error)) { toast((res && res.error) || e2.message); return; }
+      toast('Declined.'); document.dispatchEvent(new Event('mutos:billreq')); openBillRequests();
+    }));
+    modal.querySelectorAll('[data-bra]').forEach(b => b.addEventListener('click', async () => {
+      const r = find(b.dataset.bra); if (!r) return;
+      const snap = JSON.stringify(state.events), res = billApply(r, false);
+      if (res.err) { toast(res.err); return; }
+      b.disabled = true;
+      const { data: out, error: e2 } = await c.rpc('bill_request_decide', { p_id: r.id, p_approve: true, p_why: null, p_applied: res.text });
+      if (e2 || (out && out.error)) { state.events = JSON.parse(snap).map(cleanEvent); toast((out && out.error) || e2.message); renderBoard(); openBillRequests(); return; }
+      saveData({ quiet: true }); toast('Approved: ' + res.text + '.'); document.dispatchEvent(new Event('mutos:billreq')); openBillRequests();
+    }));
+  }
+  async function billReqCount() {
+    try { const app = window.mutosApp; if (!app) return 0; const c = await app.client(), { count, error } = await c.from('bill_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending').neq('kind', 'accept'); return error ? 0 : count || 0; } catch (e) { return 0; }
   }
   // ---------- vendor rentals overview ----------
   // ---- what each vendor should charge: booked days × units × rent per day ----
@@ -3840,7 +4033,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       state.events.forEach(ev => {
         if (!isActive(ev) || seasonOf(ev.date).id !== seasonId) return;
         const on = list === 'shooters' ? ev.assignments.some(a => a.memberId === p.id) : ev.assistantIds.includes(p.id);
-        if (on) { if (ev.eventType === 'full') full++; else short++; }
+        if (on) { const adj = adjOf(ev, p.id); if (ev.eventType === 'full' || adj.full) full++; else short++; short += adj.extra || 0; }
       });
       if (!short && !full) return;
       const rs = p.rateShort, rf = p.rateFull ?? (p.rateShort != null ? p.rateShort * 2 : null);
@@ -3889,8 +4082,10 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       html += '<tr class="sum"><td colspan="2">Still to pay</td><td colspan="3">' + money(due) + '</td></tr></tbody></table></div>';
     }
     html += '</div>';
+    if (window.mutosApp) html = '<div class="sb-btn-row" style="margin:0 0 6px"><button type="button" class="sb-btn-sm secondary" id="bl-req">Bill requests</button></div>' + html;
     const modal = makeModal(modalHead('Billing & payouts', 'Counts come from confirmed shoots in the season; cancelled shoots are left out. People listed under two roles keep separate rates. Teams are left out; you bill them by hand.') + html + '<div class="sb-modal-foot"><button type="button" id="bl-done">Done</button></div>', true);
     modal.querySelector('#bl-season').addEventListener('change', e => openBilling(e.target.value));
+    { const br = modal.querySelector('#bl-req'); if (br) { br.addEventListener('click', () => openBillRequests('pending')); billReqCount().then(n => { if (n) br.textContent = 'Bill requests · ' + n + ' waiting'; }); } }
     modal.querySelectorAll('.bl-prof').forEach(b => b.addEventListener('click', () => openShooterBill(b.dataset.key, seasonId, () => openBilling(seasonId))));
     modal.querySelector('#bl-done').addEventListener('click', () => { closeModal(); renderBoard(); });
     modal.querySelectorAll('input.rate').forEach(inp => inp.addEventListener('change', () => {
@@ -5219,7 +5414,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
         applySnapshot(key, snap);
         if (!snap.metadata.fromCache && ++firstDone === KEYS.length) {
           setSync('cloud', 'Saved to cloud · ' + state.events.length + ' shoots');
-          if (window.MUTOS_APP && window.MUTOS_APP.attach) window.MUTOS_APP.attach({ state: () => state, save: () => saveData({ quiet: true }), saveSystem: () => saveData({ quiet: true, system: true }), crewFeedFor, teamOf, broughtAlong, allPeopleKeys, recordsForKey, displayName, phoneForKey, normalizeName, todayStr, makeModal, modalHead, closeModal, renderBoard, toast, escapeHtml, isActive, isShort, isGearShort, hasConflict, crewCount, crewNeeded, rentalsToBook, inboxCount, openInbox, openRentals, goToDate, seasonOf, canSyncTeam, syncTeamSheet: () => syncTeamSheet(true), formatDay, cleanEvent });
+          if (window.MUTOS_APP && window.MUTOS_APP.attach) window.MUTOS_APP.attach({ state: () => state, save: () => saveData({ quiet: true }), saveSystem: () => saveData({ quiet: true, system: true }), crewFeedFor, teamOf, broughtAlong, allPeopleKeys, recordsForKey, displayName, phoneForKey, normalizeName, todayStr, makeModal, modalHead, closeModal, renderBoard, toast, escapeHtml, isActive, isShort, isGearShort, hasConflict, crewCount, crewNeeded, rentalsToBook, inboxCount, openInbox, openRentals, goToDate, seasonOf, canSyncTeam, syncTeamSheet: () => syncTeamSheet(true), formatDay, cleanEvent, billFeedFor, openBillRequests, billReqCount, billApply, openShooterBill });
           setTimeout(() => { if (canPushCrew()) { const cur = crewSetting(); if (!cur.fileId || hash(JSON.stringify(crewRows())) !== cur.sig) scheduleCrewPush(); } }, 3000);
           setTimeout(() => { if (canSyncTeam()) syncTeamSheet(false); else renderTeamStatus(); }, 2500);
         }
