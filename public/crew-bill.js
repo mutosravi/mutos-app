@@ -18,13 +18,26 @@ window.MutosBill = function (o) {
     bg.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => bg.remove()));
     return bg;
   }
+  // an error is also written inside the open window (on a phone the window fills the screen)
+  function fail(bg, msg) {
+    toast(msg, true);
+    if (!bg) return;
+    let e = bg.querySelector('.berr');
+    if (!e) { e = document.createElement('p'); e.className = 'err berr'; const go = bg.querySelector('#bm-go, #as-go'); (go ? go.parentNode : bg.querySelector('.sheet')).insertBefore(e, go || null); }
+    e.textContent = msg;
+  }
   async function send(p, bg) {
     if (o.viewOnly()) { toast('Preview only.'); return false; }
-    const row = o.getRow();
-    const { data, error } = await c.rpc('bill_request_add', { p: Object.assign({ name: (row && row.name) || me.name, season }, p) });
-    if (error || (data && data.error)) { toast((data && data.error) || (/bill_request/.test(error.message || '') ? 'Bill requests are not ready yet. Ask Muto\'s.' : error.message), true); return false; }
+    const row = o.getRow(), go = bg && bg.querySelector('#bm-go, #as-go');
+    if (go) { if (go.disabled) return false; go.disabled = true; go.dataset.t = go.textContent; go.textContent = 'Sending…'; }
+    let data = null, error = null;
+    try { ({ data, error } = await c.rpc('bill_request_add', { p: Object.assign({ name: (row && row.name) || me.name, season }, p) })); }
+    catch (e) { error = { message: 'No connection. Try again.' }; }
+    if (go) { go.disabled = false; go.textContent = go.dataset.t; }
+    if (error || (data && data.error)) { fail(bg, (data && data.error) || (/bill_request/.test(error.message || '') ? 'Bill requests are not ready yet. Ask Muto\'s.' : error.message || 'Could not send. Try again.')); return false; }
     if (bg) bg.remove();
-    await o.refresh(); return true;
+    try { await o.refresh(); } catch (e) {}
+    return true;
   }
   function render() {
     const ss = billOf().seasons || [], reqsAll = o.getReqs();
@@ -85,7 +98,7 @@ window.MutosBill = function (o) {
         '<label class="bfield"><span>Note <span class="hint">(optional)</span></span><input class="in" id="bm-note" maxlength="300"></label><button type="button" class="pillbtn" id="bm-go" style="margin-top:12px;width:100%">Send for approval</button>';
       more.querySelector('#bm-go').addEventListener('click', async () => {
         const p = { kind: k, event_id: r.id, ev_date: r.date, rec_id: r.rec, note: more.querySelector('#bm-note').value.trim() };
-        if (k === 'switch') { const sel = more.querySelector('#bm-who'); if (!sel.value) { toast('Pick who did it.', true); return; } p.other_key = sel.value; p.other_name = sel.options[sel.selectedIndex].text; }
+        if (k === 'switch') { const sel = more.querySelector('#bm-who'); if (!sel.value) { fail(bg, 'Pick who did it.'); return; } p.other_key = sel.value; p.other_name = sel.options[sel.selectedIndex].text; }
         p.amount = k === 'not_done' || k === 'switch' ? -(r.amt || 0) : k === 'full' ? (fullRate != null && r.short != null ? fullRate - r.short : null) : k === 'kit' ? (r.kitShort != null ? (r.full ? r.kitFull : r.kitShort) + (r.extra || 0) * r.kitShort - (r.amt || 0) : null) : (r.short != null ? r.short : null);
         if (await send(p, bg)) toast('Sent to Muto\'s.');
       });
@@ -139,11 +152,11 @@ window.MutosBill = function (o) {
     });
     q('#as-go').addEventListener('click', async () => {
       const d = q('#as-d').value;
-      if (!d) { toast('Pick the date.', true); return; }
-      if (!picked && !typed) { toast('Pick the shoot, or "Not in this list".', true); return; }
+      if (!d) { fail(bg, 'Pick the date.'); return; }
+      if (!picked && !typed) { fail(bg, 'Pick the shoot, or "Not in this list".'); return; }
       const p = { kind: 'add', ev_date: d, ev_type: type, rec_id: role().rec, kit: kit && !!role().shooter, note: q('#as-note').value.trim(), amount: amt() };
       if (picked) { p.event_id = picked.id; p.ev_name = picked.name; p.ev_slot = picked.slot; const i = q('#as-i'); if (i && i.value) { p.other_key = i.value; p.other_name = i.options[i.selectedIndex].text; } }
-      else { p.ev_name = q('#as-n').value.trim(); p.ev_slot = slot; if (!p.ev_name) { toast('Type the shoot\'s name.', true); return; } }
+      else { p.ev_name = q('#as-n').value.trim(); p.ev_slot = slot; if (!p.ev_name) { fail(bg, 'Type the shoot\'s name.'); return; } }
       if (await send(p, bg)) toast('Sent to Muto\'s.');
     });
   }

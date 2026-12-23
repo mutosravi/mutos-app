@@ -237,6 +237,8 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(acts.includes('I didn\'t do this') && acts.includes('Switched with…'), 'the shoot menu: ' + acts.join(' · '));
   await q.click('.sheet [data-k="switch"]'); await q.click('#bm-go');
   ok(!(await q.locator('.sheet').count()) === false, 'a switch needs who did it');
+  ok(/Pick who did it/.test(await q.locator('.sheet .berr').innerText()), 'the reason shows inside the window (it fills a phone screen)');
+  ok(await q.evaluate(() => { const t = [...document.querySelectorAll('.toast')].pop(); return !!t && Number(getComputedStyle(t).zIndex) > Number(getComputedStyle(document.querySelector('.sheet-bg')).zIndex); }), 'and the message pops up above the window');
   await q.selectOption('#bm-who', ids.kb); await q.fill('#bm-note', 'he came instead'); await q.click('#bm-go');
   await q.waitForFunction(() => !document.querySelector('.sheet'));
   const sent = [...billReqs.values()].find(x => x.kind === 'switch');
