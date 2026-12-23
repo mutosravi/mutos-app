@@ -9,6 +9,7 @@ const src = JSON.parse(fs.readFileSync(process.argv[2]));
 const docs = [];
 const put = (c, list) => list.forEach(x => { const d = Object.assign({}, x); const id = d.id; delete d.id; docs.push({ collection: c, id, data: d }); });
 put('events', src.events); put('shooters', src.shooters); put('gear', src.equipment); put('away', src.unavailability || []);
+if (src.shooters[0]) docs.push({ collection: 'rates', id: src.shooters[0].id, data: { rateShort: 1234, rateShortKit: 2345 } }); // 070: rates kept apart
 for (let i = 0; i < 1200; i++) docs.push({ collection: 'history', id: 'h' + i, data: { t: new Date(1.7e12 + i * 1e6).toISOString(), lines: ['x'] } }); // forces a second page
 const members = [{ email: 'o@x.com', role: 'owner' }, { email: 'm@x.com', role: 'manager' }];
 let pages = 0, broken = true;
@@ -33,6 +34,7 @@ const b = await makeBackup(env, fetchFn);
 ok(pages >= 2, 'read the database in pages of 1000 (' + pages + ' pages)');
 ok(b.events.length === src.events.length && b.shooters.length === src.shooters.length && b.equipment.length === src.equipment.length, 'every shoot, shooter and gear item included');
 ok(b.events.every(e => e.id) && b.history.length === 500, 'ids kept; history trimmed to the latest 500');
+ok(!src.shooters[0] || (b.shooters.find(x => x.id === src.shooters[0].id).rateShort === 1234 && b.shooters.find(x => x.id === src.shooters[0].id).rateShortKit === 2345), 'rates (kept apart since 070) are put back on each person in the backup');
 ok(STUDIO_TABLES.every(([t]) => t === 'cards' ? !b.studio[t] : Array.isArray(b.studio[t])) && b.studio.att_punch.length === 1500 && b.studio.people[0].name === 'Kuldeep' && b.studio.booking_payments[0].amount === 100000,
   'every studio table is in the backup: people, attendance (all 1500 taps, read in pages), drives, clients, payments… (' + Object.keys(b.studio).length + ' tables)');
 ok(/does not exist/.test(b.studio_errors.cards || ''), 'a table that cannot be read is named in the file, never silently empty');

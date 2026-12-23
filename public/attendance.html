@@ -274,7 +274,7 @@
       if (person && !person.email) await c.from('people').update({ email }).eq('id', person.id);
       // an office-only employee needs a login; crew already have one from the board
       const { data: m } = await c.from('members').select('email, role').eq('email', email).maybeSingle();
-      if (!m && !row.person_key) { const r2 = await c.from('members').insert({ email, role: 'staff', display_name: row.name }); if (r2.error) toast('Saved, but the login was not made: ' + r2.error.message, true); }
+      if (!m && !row.person_key && !me.coadmin) { const r2 = await c.from('members').insert({ email, role: 'staff', display_name: row.name }); if (r2.error) toast('Saved, but the login was not made: ' + r2.error.message, true); }
       bg.remove(); await loadBase(); renderPeople(); toast('Saved.' + (row.person_key && !m ? ' Give them a Login Gmail on the board (Manage shooters) so they can sign in.' : ''));
     });
   }
@@ -352,7 +352,7 @@
       (owner ? '<div class="acts"><button type="button" class="chip yes" id="s-here">I am at the office: use this spot</button></div><div class="form-grid" style="margin-top:10px"><label>Distance allowed (m)<input class="in" id="s-rad" type="number" min="30" max="2000" value="' + (s.radius_m || 150) + '"></label><label>Late start after an evening shoot (Type A, minutes)<input class="in" id="s-ln" type="number" min="0" max="600" value="' + (s.late_night_min ?? 120) + '"></label></div><button type="button" class="btn small" id="s-save">Save</button>' : '') + '</div>' +
       '<div class="card row2"><div><b>Office code check</b><div class="meta">' + (s.code_on !== false ? 'ON: people type the code from the office screen when they check in.' : 'OFF: location only (easier to fake).') + '</div></div>' + (owner ? '<button type="button" class="chip" id="s-code">' + (s.code_on !== false ? 'Turn off' : 'Turn on') + '</button>' : '') + '</div>' +
       '<div class="card row2"><div><b>Office screen</b><div class="meta">Open this on the office phone or tablet, signed in with the office screen login. It shows the code.</div></div><a class="chip" href="/office.html">Open</a></div>' +
-      (owner ? '<div class="card"><b>Logins for attendance</b>' + (mem || []).map(m => '<div class="row2" style="margin-top:6px"><span>' + esc(m.email) + ' · ' + (m.role === 'kiosk' ? 'office screen' : 'accountant') + '</span><button type="button" class="linkbtn" data-rm="' + esc(m.email) + '">remove</button></div>').join('') +
+      (owner && !me.coadmin ? '<div class="card"><b>Logins for attendance</b>' + (mem || []).map(m => '<div class="row2" style="margin-top:6px"><span>' + esc(m.email) + ' · ' + (m.role === 'kiosk' ? 'office screen' : 'accountant') + '</span><button type="button" class="linkbtn" data-rm="' + esc(m.email) + '">remove</button></div>').join('') +
         '<div class="form-grid" style="margin-top:10px"><label>Gmail<input class="in" id="l-email" type="email"></label><label>As<select class="in" id="l-role"><option value="accountant">Accountant (prepares salaries)</option><option value="kiosk">Office screen (shows the code)</option></select></label></div><button type="button" class="btn small" id="l-add">Add login</button></div>' : '') +
       '<div class="card"><b>Changes</b>' + ((log || []).length ? log.map(l => '<div class="meta">' + esc(new Date(l.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' · ' + (l.by_email || 'system') + ' · ' + l.what) + '</div>').join('') : '<div class="meta">No changes yet.</div>') + '</div>';
     if (!owner) return;
@@ -360,7 +360,7 @@
     $('s-here').addEventListener('click', async () => { toast('Getting this phone\'s location…'); try { const p = await A.locate(); if (p.acc > 100) toast('Location is rough (' + Math.round(p.acc) + ' m). Try again near a window for a better fix.', true); await upd({ office_lat: p.lat, office_lng: p.lng }, 'Office location saved.'); } catch (e) { toast(e.message, true); } });
     $('s-save').addEventListener('click', () => upd({ radius_m: Number($('s-rad').value) || 150, late_night_min: Number($('s-ln').value) || 0 }, 'Saved.'));
     $('s-code').addEventListener('click', () => { const on = s.code_on === false; if (!on && !confirm('Turn the office code off? Check-in will use location only, which is easier to fake.')) return; upd({ code_on: on }, 'Office code check turned ' + (on ? 'on.' : 'off.')); });
-    $('l-add').addEventListener('click', async () => {
+    if ($('l-add')) $('l-add').addEventListener('click', async () => {
       const email = $('l-email').value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Enter a Gmail.', true); return; }
       const { error } = await c.from('members').upsert({ email, role: $('l-role').value, display_name: $('l-role').value === 'kiosk' ? 'Office screen' : 'Accountant' });
       if (error) toast(error.message, true); else { renderSet(); toast('Login added.'); }

@@ -406,14 +406,14 @@
       }
       // a Gmail with no login yet: let them sign in (as office staff; crew logins come from the board's crew list)
       let note = '';
-      if (email && owner) {
+      if (email && owner && !me.coadmin) {
         if (!members.length) { const { data } = await c.from('members').select('email, role, person_key'); members = data || []; }
         if (!members.some(m => m.email === email)) {
           const { error } = await c.from('members').insert({ email, role: 'staff', display_name: row.name });
           note = error ? ' (could not make the login: ' + error.message + ')' : ' They can now sign in and see My work.';
           if (!error) members.push({ email, role: 'staff' });
         }
-      } else if (email && !owner) note = ' Ask Ravi to give this Gmail a login if they are not on the crew list.';
+      } else if (email && (!owner || me.coadmin)) note = ' Ask Ravi to give this Gmail a login if they are not on the crew list.';
       bg.remove(); await load(); renderPeople(); toast((p ? 'Saved.' : 'Added as ' + ((people.find(o => o.id === id) || {}).code || 'new') + '.') + note);
     });
   }

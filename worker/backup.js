@@ -42,6 +42,9 @@ export const STUDIO_TABLES = [
 export async function makeBackup(env, fetchFn = fetch) {
   const docs = await allRows(env, fetchFn, 'docs', 'collection,id,data', 'collection,id');
   const of = c => docs.filter(d => d.collection === c).map(d => Object.assign({}, d.data, { id: d.id }));
+  // shooters' rates live in docs 'rates' since 070 (admin + co-admin only); the backup puts them back on each person, as the board keeps them
+  const rates = new Map(docs.filter(d => d.collection === 'rates').map(d => [d.id, d.data || {}]));
+  const withRates = list => list.map(p => rates.has(p.id) ? Object.assign({}, p, rates.get(p.id)) : p);
   const history = docs.filter(d => d.collection === 'history').map(d => Object.assign({}, d.data, { id: d.id })).sort((a, b) => String(b.t).localeCompare(String(a.t))).slice(0, 500);
   const extra = async t => { try { return await allRows(env, fetchFn, t, '*', t === 'crew_status' ? 'person_key,event_id' : t === 'members' ? 'email' : t === 'gear_log' ? 'at' : 'id'); } catch (e) { return []; } };
   const [members, crewAway, crewStatus, gearLog] = await Promise.all([extra('members'), extra('crew_away'), extra('crew_status'), extra('gear_log')]);
@@ -52,7 +55,7 @@ export async function makeBackup(env, fetchFn = fetch) {
   }));
   const b = {
     version: 4, studio, studio_errors: studioErrors, savedAt: new Date().toISOString(), source: 'Mutos team app · automatic backup',
-    shooters: of('shooters'), assistants: of('assistants'), equipment: of('gear'), events: of('events'), unavailability: of('away'), seasons: of('seasons'), settings: of('settings'),
+    shooters: withRates(of('shooters')), assistants: withRates(of('assistants')), equipment: of('gear'), events: of('events'), unavailability: of('away'), seasons: of('seasons'), settings: of('settings'),
     history, app: { members, crew_away: crewAway, crew_status: crewStatus, gear_log: gearLog }
   };
   return b;

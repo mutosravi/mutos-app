@@ -94,7 +94,7 @@ export async function deliverApi(request, env, fetchFn = fetch) {
     const row = await rowGet(env, fetchFn, body.id);
     if (!row || row.kind !== 'job' || !row.drive_id) return json({ error: 'The file is not on Google Drive yet.' }, 404);
     try { await driveToken(env, fetchFn); } catch (e) { return json({ error: e.message }, 503); }
-    const office = (await sbGet(env, fetchFn, 'members?select=email&role=in.(owner,manager)')).map(m => String(m.email || '').toLowerCase()).filter(Boolean);
+    const office = (await sbGet(env, fetchFn, 'members?select=email&role=in.(owner,coadmin,manager)')).map(m => String(m.email || '').toLowerCase()).filter(Boolean);
     const lr = await gdrive(env, fetchFn, fileUrl(row.drive_id) + '/permissions?fields=permissions(emailAddress,type)');
     const have = new Set(((await lr.json().catch(() => ({}))).permissions || []).map(x => String(x.emailAddress || '').toLowerCase()));
     await Promise.all(office.filter(m => !have.has(m)).map(m => gdrive(env, fetchFn, fileUrl(row.drive_id) + '/permissions?sendNotificationEmail=false',
@@ -196,7 +196,7 @@ async function childFolder(env, fetchFn, parent, name, onNew) {
 }
 // the admin's and the managers' own Gmails can open and arrange the uploads in their Drive (editor, no e-mail sent)
 async function shareOffice(env, fetchFn, id) {
-  const office = (await sbGet(env, fetchFn, 'members?select=email&role=in.(owner,manager)')).map(m => String(m.email || '').toLowerCase()).filter(Boolean);
+  const office = (await sbGet(env, fetchFn, 'members?select=email&role=in.(owner,coadmin,manager)')).map(m => String(m.email || '').toLowerCase()).filter(Boolean);
   const lr = await gdrive(env, fetchFn, fileUrl(id) + '/permissions?fields=permissions(emailAddress)');
   const have = new Set(((await lr.json().catch(() => ({}))).permissions || []).map(x => String(x.emailAddress || '').toLowerCase()));
   await Promise.all(office.filter(m => !have.has(m)).map(m => gdrive(env, fetchFn, fileUrl(id) + '/permissions?sendNotificationEmail=false',

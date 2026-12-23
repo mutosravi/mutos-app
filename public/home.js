@@ -62,7 +62,7 @@
       '</nav>' +
       '<div class="mh-who mh-desk-l"><span id="mutos-who"></span> <span id="mutos-feed"></span></div>' +
       '<span id="mutos-saving" hidden></span>';
-    bar.querySelector('#mutos-who').textContent = who.email + ' · ' + who.role;
+    bar.querySelector('#mutos-who').textContent = who.email + ' · ' + (who.coadmin ? 'co-admin' : who.role === 'owner' ? 'admin' : who.role);
     bar.querySelector('#mutos-out').addEventListener('click', () => app.signOut());
     bar.querySelector('#mutos-updates').addEventListener('click', openUpdates);
     bar.querySelector('#mutos-settings').addEventListener('click', openMore);
@@ -112,7 +112,7 @@
       ['#desk-sales', 'rupee', 'Sales desk', 'Quotations, bills, payments, banks, GST']]) : [];
     const rows = deskRows.concat(sup() ? [['#out', 'logout', 'Sign out', who.email]] : [
       ['/downloader.html', 'download', 'Downloader', 'Download from a Google Drive link'],
-      owner && ['#logins', 'key', 'Team logins', 'Managers, gear desk, who can sign in'],
+      owner && !who.coadmin && ['#logins', 'key', 'Team logins', 'Managers, co-admin, gear desk, who can sign in'],
       owner && ['#backups', 'cloud', 'Backups', 'Nightly copies, download or back up now'],
       owner && ['#gdrive', 'cloud', 'Photos on Google Drive', 'Where card and client photos are kept'],
       ['#logs', 'table', 'Logs (Excel)', 'Cards, drives and gear: every handover, note and copy'],
@@ -146,7 +146,7 @@
     { k: 'shoots', ic: 'board', title: 'Shoots desk', cls: 'main', tools: [
       ['board', 'board', 'Shoot board', 'main'], ['mine', 'person', 'My shoots'], ['sb-new-wedding', 'plus', 'New client'], ['sb-manage-shooters', 'crew', 'Crew'], ['sb-manage-assistants', 'person', 'Assistants'],
       ['sb-rentals', 'truck', 'Rentals'], ['sb-callsheet', 'sheet', 'Call sheet'], ['sb-prewed', 'ring', 'Pre-wedding'], ['sb-planner', 'drone', 'Drones & freelancers'],
-      ['sb-workload', 'bars', 'Workload'], ['sb-billing', 'rupee', 'Billing'], ['sync', 'sync', 'Sync Team Alignment'], ['/crew.html?preview=1', 'eye', 'Crew view'], ['sb-history', 'list', 'History']] },
+      ['sb-workload', 'bars', 'Workload'], ['sb-billing', 'rupee', 'Billing', '', 'owner'], ['sync', 'sync', 'Sync Team Alignment'], ['/crew.html?preview=1', 'eye', 'Crew view'], ['sb-history', 'list', 'History']] },
     { k: 'work', ic: 'film', title: 'Work desk', tools: [
       ['/desk.html', 'film', 'Jobs', 'main'], ['/desk.html?tab=today', 'log', 'Daily reports'], ['/desk.html?tab=month', 'bars', 'Month'], ['/desk.html?tab=drives', 'drive', 'Drives'], ['/cards.html', 'card', 'Cards']] },
     { k: 'gear', ic: 'box', title: 'Gear desk', tools: [

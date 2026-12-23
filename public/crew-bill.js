@@ -8,7 +8,7 @@ window.MutosBill = function (o) {
   const KIND = { not_done: 'Didn\'t do it', switch: 'Switched', full: 'Make it full', extra: '+1 short', add: 'Added shoot', kit: 'Own kit', accept: 'Bill accepted' };
   const STP = { pending: ['Waiting', 'wait'], approved: ['Approved', 'ok'], declined: ['Declined', 'no'], withdrawn: ['Withdrawn', 'mute'] };
   let season = null;
-  const billOf = () => { const r = o.getRow(); return (r && r.data && r.data.bill) || { seasons: [], roles: [], crew: [] }; };
+  const billOf = () => (o.getBill && o.getBill()) || { seasons: [], roles: [], crew: [] };
   const roleOf = rec => (billOf().roles || []).find(r => r.rec === rec);
   function sheet(html) {
     const bg = document.createElement('div'); bg.className = 'sheet-bg';

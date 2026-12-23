@@ -93,7 +93,7 @@ async function ownerOnly(request, env, fetchFn = fetch) {
   if (!u.ok) return null;
   const email = String((await u.json()).email || '').toLowerCase();
   const [m] = await db(env, fetchFn).get('members?select=role&email=eq.' + encodeURIComponent(email));
-  return m && m.role === 'owner' ? email : null;
+  return m && (m.role === 'owner' || m.role === 'coadmin') ? email : null;
 }
 
 // owner or manager: the Team Alignment sheet, read with the service account
@@ -106,7 +106,7 @@ export async function teamSheetApi(request, env, fetchFn = fetch) {
   if (!u.ok) return Response.json({ error: 'Sign in again.' }, { status: 401 });
   const email = String((await u.json()).email || '').toLowerCase();
   const [m] = await db(env, fetchFn).get('members?select=role&email=eq.' + encodeURIComponent(email));
-  if (!m || !['owner', 'manager'].includes(m.role)) return Response.json({ error: 'Only the owner and managers can sync the sheet.' }, { status: 403 });
+  if (!m || !['owner', 'coadmin', 'manager'].includes(m.role)) return Response.json({ error: 'Only the owner and managers can sync the sheet.' }, { status: 403 });
   const body = await request.json().catch(() => ({}));
   try { return Response.json({ content: await exportSheetXlsx(parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT), body.fileId, fetchFn) }); }
   catch (e) { return Response.json({ error: String(e.message || e) }, { status: e.status === 404 ? 404 : 502 }); }
@@ -121,7 +121,7 @@ export async function notifyDecisionApi(request, env, fetchFn = fetch) {
   if (!u.ok) return Response.json({ error: 'Sign in again.' }, { status: 401 });
   const email = String((await u.json()).email || '').toLowerCase(), store = db(env, fetchFn);
   const [m] = await store.get('members?select=role&email=eq.' + encodeURIComponent(email));
-  if (!m || !['owner', 'manager'].includes(m.role)) return Response.json({ error: 'Only the owner and managers decide requests.' }, { status: 403 });
+  if (!m || !['owner', 'coadmin', 'manager'].includes(m.role)) return Response.json({ error: 'Only the owner and managers decide requests.' }, { status: 403 });
   const { id, auto } = await request.json().catch(() => ({}));
   if (!/^[0-9a-f-]{36}$/i.test(String(id))) return Response.json({ error: 'Unknown request.' }, { status: 400 });
   const [r] = await store.get('crew_away?select=id,person_key,date,slot,status&id=eq.' + id);
@@ -151,7 +151,7 @@ export async function notifyDriveApi(request, env, fetchFn = fetch) {
   const [d] = await store.get('drives?select=name&id=eq.' + m.drive);
   // the receiver; for a return to the office: the drive keepers, the owner and the managers (any phone they signed up, 015)
   const who = m.to_person ? [{ id: m.to_person }] : await store.get('people?select=id&skills=cs.%7Bdata%7D&active=eq.true');
-  const office = m.to_person ? [] : (await store.get('members?select=email&role=' + inListQ(['owner', 'manager']))).map(x => x.email);
+  const office = m.to_person ? [] : (await store.get('members?select=email&role=' + inListQ(['owner', 'coadmin', 'manager']))).map(x => x.email);
   const [from] = m.from_person ? await store.get('people?select=name&id=eq.' + m.from_person) : [{ name: 'the office' }];
   const keys = await phoneKeys(store, office, who.map(p => p.id));
   if (!keys.length) return Response.json({ sent: 0, note: 'They have not turned on phone notices.' });
@@ -186,7 +186,7 @@ export async function notifyPayApi(request, env, fetchFn = fetch) {
   if (!x || x.status !== 'pending') return Response.json({ sent: 0 });
   if (x.by_email !== email) return Response.json({ error: 'Only the client who reported it can send this notice.' }, { status: 403 });
   const [l] = await store.get('client_links?select=title&wedding_key=eq.' + encodeURIComponent(x.wedding_key));
-  const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'manager']))).map(m => m.email);
+  const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'coadmin', 'manager']))).map(m => m.email);
   const keys = await phoneKeys(store, office, []);
   const amt = '₹' + Math.round(Number(x.amount)).toLocaleString('en-IN');
   const msg = { title: 'Payment to check: ' + amt, body: ((l && l.title) || 'A client') + ' says they paid ' + amt + ' by ' + x.mode + (x.upi_ref ? ' (ref ' + x.upi_ref + ')' : '') + '. Check your account, then Approve or Not received.', tag: 'pay-' + x.id, url: '/board.html' };
@@ -201,7 +201,7 @@ export async function runLeadReminders(env, fetchFn = fetch, now = new Date()) {
   try { rows = await store.get('leads?select=id,name,status,next_follow,next_note,assigned_to&status=' + inListQ(['new', 'contacted', 'quoted']) + '&next_follow=lte.' + tomorrow); }
   catch (e) { return { people: 0, note: 'no leads table' }; }
   if (!rows.length) return { people: 0, leads: 0 };
-  const office = (await store.get('members?select=email,role&role=' + inListQ(['owner', 'manager'])));
+  const office = (await store.get('members?select=email,role&role=' + inListQ(['owner', 'coadmin', 'manager'])));
   const ownerMail = (office.find(m => m.role === 'owner') || office[0] || {}).email;
   const by = {};
   rows.forEach(l => { const who = String(l.assigned_to || ownerMail || '').toLowerCase(); if (who) (by[who] = by[who] || []).push(l); });
@@ -233,7 +233,7 @@ export async function notifyItineraryApi(request, env, fetchFn = fetch) {
   if (!l || !(l.emails || []).map(x => String(x).toLowerCase()).includes(email)) return Response.json({ error: 'Only the client can send this notice.' }, { status: 403 });
   const [it] = await store.get('client_itinerary?select=submitted_at&wedding_key=eq.' + encodeURIComponent(l.wedding_key));
   if (!it || !it.submitted_at || Date.now() - Date.parse(it.submitted_at) > 10 * 60e3) return Response.json({ sent: 0 });   // only right after a real Send
-  const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'manager']))).map(m => m.email);
+  const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'coadmin', 'manager']))).map(m => m.email);
   const keys = await phoneKeys(store, office, []);
   const msg = { title: 'Details from ' + (l.title || 'a client'), body: (l.title || 'A client') + ' sent their function details. Venues and report times are on the board.', tag: 'itin-' + l.wedding_key, url: '/board.html?clients=new' };
   const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
@@ -252,7 +252,7 @@ export async function notifyRequestApi(request, env, fetchFn = fetch) {
   if (!x || x.status !== 'new') return Response.json({ sent: 0 });
   if (x.by_email !== email) return Response.json({ error: 'Only the client who asked can send this notice.' }, { status: 403 });
   const [l] = await store.get('client_links?select=title&wedding_key=eq.' + encodeURIComponent(x.wedding_key));
-  const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'manager']))).map(m => m.email);
+  const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'coadmin', 'manager']))).map(m => m.email);
   const keys = await phoneKeys(store, office, []);
   const msg = { title: 'Request: ' + x.what, body: ((l && l.title) || 'A client') + ' asks for: ' + x.what + (x.note ? ' · ' + String(x.note).slice(0, 120) : ''), url: '/board.html' };
   const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
@@ -276,7 +276,7 @@ export async function notifyCardApi(request, env, fetchFn = fetch) {
     if (!moves.length) return Response.json({ sent: 0 });
     if (moves.some(m => m.given_by !== email)) return Response.json({ error: 'Only the giver can send this notice.' }, { status: 403 });
     const m = moves[0], codes = await codesOf(moves.map(x => x.card)), from = await nameOf(m.from_person);
-    const office = m.to_person ? [] : (await store.get('members?select=email&role=' + inListQ(['owner', 'manager']))).map(x => x.email);
+    const office = m.to_person ? [] : (await store.get('members?select=email&role=' + inListQ(['owner', 'coadmin', 'manager']))).map(x => x.email);
     const keys = await phoneKeys(store, office, m.to_person ? [m.to_person] : []);
     const n = codes.length, msg = { title: (m.to_person ? n + ' card' + (n > 1 ? 's' : '') + ' for you' : n + ' card' + (n > 1 ? 's' : '') + ' back to the office') + ': ' + list(codes),
       body: 'From ' + from + (m.note ? ' · ' + m.note : '') + '. Open the app and tap "I have ' + (n > 1 ? 'them' : 'it') + '" once they are in your hand.', tag: 'cards-' + body.batch, url: '/cards.html' };
@@ -360,7 +360,7 @@ export async function notifyShootsApi(request, env, fetchFn = fetch) {
   if (!u.ok) return Response.json({ error: 'Sign in again.' }, { status: 401 });
   const email = String((await u.json()).email || '').toLowerCase();
   const [m] = await db(env, fetchFn).get('members?select=role&email=eq.' + encodeURIComponent(email));
-  if (!m || !['owner', 'manager', 'supervisor'].includes(m.role)) return Response.json({ error: 'Only the studio sends shoot notices.' }, { status: 403 });
+  if (!m || !['owner', 'coadmin', 'manager', 'supervisor'].includes(m.role)) return Response.json({ error: 'Only the studio sends shoot notices.' }, { status: 403 });
   return Response.json(await flushShootNotices(env, fetchFn));
 }
 

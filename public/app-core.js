@@ -49,7 +49,8 @@
     const email = String(s.user.email || '').toLowerCase();
     const { data, error } = await c.from('members').select('email, role, person_key, display_name').eq('email', email).maybeSingle();
     if (error) throw error;
-    return { user: s.user, email, name: (s.user.user_metadata && (s.user.user_metadata.full_name || s.user.user_metadata.name)) || email, role: data ? data.role : null, personKey: data ? data.person_key : null };
+    return { user: s.user, email, name: (s.user.user_metadata && (s.user.user_metadata.full_name || s.user.user_metadata.name)) || email, role: data ? (data.role === 'coadmin' ? 'owner' : data.role) : null, coadmin: !!(data && data.role === 'coadmin'), personKey: data ? data.person_key : null };
+    // co-admin (070): everything the admin can, so pages treat him as 'owner'; only logins check me.coadmin
   }
   // prompt=select_account: Google always shows the account list, so after signing out you can pick a different Gmail
   async function signIn() { const c = await client(); await c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/', queryParams: { prompt: 'select_account' } } }); }

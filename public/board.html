@@ -788,6 +788,9 @@ body.mh-view-board #mutos-home { display: none; }
     };
   }
   function num(v) { const n = Number(v); return isFinite(n) && v !== '' && v !== null && v !== undefined ? n : null; }
+  // shooters' money (rates, bills, payouts) only for the admin and the co-admin in the app (070, 23 Dec 2026, Ravi: "I don't want
+  // managers to see shooters price and bill"); the Claude-hosted board has no logins, so it shows everything
+  function canMoney() { return !window.MUTOS_APP || window.__mutosRole === 'owner'; }
   // ev.billAdj = { <person record id>: { full: 1 (a short event billed as full for him) | short: 1 (a full event billed as short for him), extra: n (extra short events: it ran over) } }
   function cleanAdj(o) {
     if (!o || typeof o !== 'object') return null;
@@ -2141,7 +2144,7 @@ body.mh-view-board #mutos-home { display: none; }
             f.innerHTML = '<input class="sb-field ed-name" id="ed-name-' + p.id + '" placeholder="Name"><input class="sb-field ed-role" id="ed-role-' + p.id + '" placeholder="Role"><input class="sb-field ed-phone" id="ed-phone-' + p.id + '" type="tel" placeholder="WhatsApp number">' +
               (window.MUTOS_APP ? '<input class="sb-field ed-email" id="ed-email-' + p.id + '" type="email" autocomplete="off" placeholder="Login Gmail (team app)" title="The Google account this person signs in to the team app with">' : '') +
               (team ? '<input class="sb-field ed-lp" id="ed-lp-' + p.id + '" type="number" min="0" inputmode="numeric" placeholder="Usual photo" title="Usual photo people"><input class="sb-field ed-lv" id="ed-lv-' + p.id + '" type="number" min="0" inputmode="numeric" placeholder="Usual video" title="Usual video people">'
-                : '<input class="sb-field ed-rs" id="ed-rs-' + p.id + '" type="number" min="0" inputmode="numeric" placeholder="Short event ₹"><input class="sb-field ed-rf" id="ed-rf-' + p.id + '" type="number" min="0" inputmode="numeric" placeholder="Full event ₹">' +
+                : !canMoney() ? '' : '<input class="sb-field ed-rs" id="ed-rs-' + p.id + '" type="number" min="0" inputmode="numeric" placeholder="Short event ₹"><input class="sb-field ed-rf" id="ed-rf-' + p.id + '" type="number" min="0" inputmode="numeric" placeholder="Full event ₹">' +
                   (personType === 'shooter' ? '<input class="sb-field ed-rsk" id="ed-rsk-' + p.id + '" type="number" min="0" inputmode="numeric" placeholder="Own kit · short ₹" title="Rate when he brings his own kit (empty = same as above)"><input class="sb-field ed-rfk" id="ed-rfk-' + p.id + '" type="number" min="0" inputmode="numeric" placeholder="Own kit · full ₹" title="Rate when he brings his own kit">' : '')) +
               (!team && personType === 'shooter' ? '<label class="sb-manage-sub" style="display:flex;gap:6px;align-items:center;flex-basis:100%"><input type="checkbox" class="ed-free"> Freelancer (not our in-house team): ask before booking</label><label class="sb-manage-sub" style="display:flex;gap:6px;align-items:center;flex-basis:100%"><input type="checkbox" class="ed-ownkit"> Usually brings own kit. New shoots mark it automatically.</label>' : '') +
               '<button class="sb-zone-add" type="button">Save</button>' + (team ? '<span class="sb-manage-sub" style="flex-basis:100%">Usual lineup when this team is added to a shoot. Teams are left out of billing.</span>' : '');
@@ -2149,7 +2152,7 @@ body.mh-view-board #mutos-home { display: none; }
             const okEl = f.querySelector('.ed-ownkit'); if (okEl) okEl.checked = !!p.ownKit;
             const frEl = f.querySelector('.ed-free'); if (frEl) frEl.checked = isFreelancer(p);
             if (team) { f.querySelector('.ed-lp').value = (p.lineup || {}).photo ?? 2; f.querySelector('.ed-lv').value = (p.lineup || {}).video ?? 2; }
-            else {
+            else if (f.querySelector('.ed-rs')) {
               f.querySelector('.ed-rs').value = p.rateShort ?? ''; f.querySelector('.ed-rf').value = p.rateFull ?? '';
               f.querySelector('.ed-rf').placeholder = p.rateShort ? 'Full ₹ (default ' + (p.rateShort * 2) + ')' : 'Full event ₹';
               if (f.querySelector('.ed-rsk')) { f.querySelector('.ed-rsk').value = p.rateShortKit ?? ''; f.querySelector('.ed-rfk').value = p.rateFullKit ?? ''; if (p.rateShortKit) f.querySelector('.ed-rfk').placeholder = 'Own kit · full ₹ (default ' + (p.rateShortKit * 2) + ')'; }
@@ -2169,7 +2172,7 @@ body.mh-view-board #mutos-home { display: none; }
               p.role = f.querySelector('.ed-role').value.trim(); p.phone = f.querySelector('.ed-phone').value.trim();
               const emEl = f.querySelector('.ed-email'); if (emEl) { const em = emEl.value.trim().toLowerCase(); if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { toast('That login email does not look right.'); return; } if (em) p.email = em; else delete p.email; }
               if (f.querySelector('.ed-lp')) p.lineup = { photo: Math.max(0, Number(f.querySelector('.ed-lp').value) || 0), video: Math.max(0, Number(f.querySelector('.ed-lv').value) || 0) };
-              else { p.rateShort = num(f.querySelector('.ed-rs').value); p.rateFull = num(f.querySelector('.ed-rf').value);
+              else if (f.querySelector('.ed-rs')) { p.rateShort = num(f.querySelector('.ed-rs').value); p.rateFull = num(f.querySelector('.ed-rf').value);
                 if (f.querySelector('.ed-rsk')) { const k1 = num(f.querySelector('.ed-rsk').value), k2 = num(f.querySelector('.ed-rfk').value); if (k1 != null) p.rateShortKit = k1; else delete p.rateShortKit; if (k2 != null) p.rateFullKit = k2; else delete p.rateFullKit; } }
               const frEl = f.querySelector('.ed-free'); if (frEl) p.freelance = frEl.checked;
               const okEl = f.querySelector('.ed-ownkit');
@@ -3774,17 +3777,17 @@ body.mh-view-board #mutos-home { display: none; }
     const html = '<div class="sb-modal-list" style="padding:8px 16px">' +
       '<div class="sb-manage-sub">' + escapeHtml(roles.join(' · ')) + (phone ? ' · ' + escapeHtml(phone) : '') + (email ? ' · login ' + escapeHtml(email) : '') + '</div>' +
       (phone ? '<div class="sb-btn-row" style="margin:8px 0"><a class="sb-btn-sm secondary" href="tel:' + escapeHtml(phone.replace(/[^\d+]/g, '')) + '">Call</a><a class="sb-btn-sm wa" ' + waAttrs(phone, '') + '>WhatsApp</a></div>' : '') +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">' + chip(upcoming.length, 'upcoming') + chip(past.length, 'done this season') + chip(season.filter(x => x.full).length + ' / ' + season.filter(x => !x.full).length, 'full / short') + chip(noRate ? '—' : money(earned), 'season earnings') + '</div>' +
-      (noRate ? '<p class="sb-modal-sub" style="color:var(--warn-ink)">Some roles have no rate yet: set them in Billing.</p>' : '') +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">' + chip(upcoming.length, 'upcoming') + chip(past.length, 'done this season') + chip(season.filter(x => x.full).length + ' / ' + season.filter(x => !x.full).length, 'full / short') + (canMoney() ? chip(noRate ? '—' : money(earned), 'season earnings') : '') + '</div>' +
+      (noRate && canMoney() ? '<p class="sb-modal-sub" style="color:var(--warn-ink)">Some roles have no rate yet: set them in Billing.</p>' : '') +
       '<span class="sb-edit-label" style="margin-top:10px">Coming up</span>' + (upcoming.length ? upcoming.map(line).join('') : '<p class="sb-modal-empty">No upcoming shoots.</p>') +
       '<span class="sb-edit-label" style="margin-top:10px">Days off</span>' + (away.length ? away.map(u => '<div class="sb-manage-sub" style="padding:3px 0">' + escapeHtml(formatDate(u.date)) + ' · ' + escapeHtml(u.slot) + (u.reason ? ' · ' + escapeHtml(u.reason) : '') + '</div>').join('') : '<p class="sb-modal-empty">None coming up.</p>') +
       '<span class="sb-edit-label" style="margin-top:10px">Done this season</span>' + (past.length ? past.slice(-10).reverse().map(line).join('') + (past.length > 10 ? '<p class="sb-modal-sub">… and ' + (past.length - 10) + ' more (see the bill)</p>' : '') : '<p class="sb-modal-empty">None yet.</p>') +
       '</div>';
-    const modal = makeModal(modalHead(name, seasonOf(t).label) + html + '<div class="sb-modal-foot"><button type="button" class="secondary" id="pf-back">' + (back ? '← Back' : 'Close') + '</button><button type="button" class="secondary" id="pf-sched">Schedule message</button><button type="button" id="pf-bill">Bill</button></div>', true);
+    const modal = makeModal(modalHead(name, seasonOf(t).label) + html + '<div class="sb-modal-foot"><button type="button" class="secondary" id="pf-back">' + (back ? '← Back' : 'Close') + '</button><button type="button" class="secondary" id="pf-sched">Schedule message</button>' + (canMoney() ? '<button type="button" id="pf-bill">Bill</button>' : '') + '</div>', true);
     const again = () => openShooterProfile(key, back);
     modal.querySelector('#pf-back').addEventListener('click', () => { closeModal(); if (back) back(); });
     modal.querySelector('#pf-sched').addEventListener('click', () => openPersonSchedule(key, again));
-    modal.querySelector('#pf-bill').addEventListener('click', () => openShooterBill(key, sid, again));
+    if (modal.querySelector('#pf-bill')) modal.querySelector('#pf-bill').addEventListener('click', () => openShooterBill(key, sid, again));
   }
   function billHtml(key, sid) {
     const [from, to] = seasonRange(sid), rows = personShoots(key, from, to), name = displayName(key), season = state.seasons.find(s => s.id === sid);
@@ -3802,6 +3805,7 @@ body.mh-view-board #mutos-home { display: none; }
         (missing ? '<p class="note">Some shoots have no rate yet, so the total is not final.</p>' : '') + '<p class="note">Made on ' + escapeHtml(formatDay(todayStr())) + ' from the Muto\'s shoot board. Cancelled shoots are not counted.</p></body></' + 'html>' };
   }
   function openShooterBill(key, sid, back) {
+    if (!canMoney()) { toast('Only the admin sees bills.'); return; }
     const b = billHtml(key, sid), name = displayName(key);
     const opts = seasonList().filter(s => state.events.some(e => isActive(e) && seasonOf(e.date).id === s[0]) || s[0] === sid).map(s => '<option value="' + s[0] + '"' + (s[0] === sid ? ' selected' : '') + '>' + escapeHtml(s[1]) + '</option>').join('');
     const html = '<div class="sb-edit-form"><label class="sb-edit-label" for="pb-season">Season</label><select id="pb-season" class="sb-field">' + opts + '</select>' +
@@ -3964,6 +3968,7 @@ body.mh-view-board #mutos-home { display: none; }
   }
   // the bill each crew member sees on his page (crew-sync puts it in crew_feed): his last 3 seasons, his roles, the crew names
   function billFeedFor(keys) {
+    if (!canMoney()) throw new Error('no rates on this board');
     const seen = new Set(), rows = [];
     keys.forEach(k => personShoots(k).forEach(x => { const id = x.ev.id + '|' + x.p.id; if (!seen.has(id)) { seen.add(id); rows.push(x); } }));
     const by = new Map(), sk = id => { const [t, y] = id.split('-'); return Number(y) * 10 + (t === 'S1' ? 1 : t === 'S2' ? 2 : 0); };
@@ -3982,6 +3987,7 @@ body.mh-view-board #mutos-home { display: none; }
   // the admin's list of bill requests (only the admin approves; approving corrects the board first)
   let billReqView = 'pending';
   async function openBillRequests(view) {
+    if (!canMoney()) { toast('Only the admin sees bill requests.'); return; }
     billReqView = view || billReqView;
     const app = window.mutosApp; if (!app) return;
     const c = await app.client(), me = await app.me(), owner = me && me.role === 'owner';
@@ -4296,6 +4302,7 @@ body.mh-view-board #mutos-home { display: none; }
     put(); setTimeout(() => { const f = document.querySelector('#sb-active-modal .sb-modal-find input'); if (f && findVal && !f.value) { f.value = findVal; f.dispatchEvent(new Event('input')); } put(); }, 90);
   }
   function openBilling(seasonId) {
+    if (!canMoney()) { toast('Only the admin sees billing.'); return; }
     seasonId = seasonId || defaultBillingSeason();
     const season = state.seasons.find(s => s.id === seasonId);
     const rows = billingRows(seasonId);
@@ -4369,6 +4376,7 @@ body.mh-view-board #mutos-home { display: none; }
     }));
   }
   document.getElementById('sb-billing').addEventListener('click', () => openBilling());
+
 
   // ---------- crew workload: everyone with their number of shoots ----------
   function openWorkload(period, who, sortBy) {
@@ -4922,6 +4930,7 @@ body.mh-view-board #mutos-home { display: none; }
   }
   // Redrawing empties the board for a moment, which made the page jump to the top. Keep the scroll position.
   function renderBoard() {
+    { const bl = document.getElementById('sb-billing'); if (bl) bl.hidden = !canMoney(); } // the role is known once the app has signed in
     try { updatePreBadge(); } catch (e) {}
     const sy = window.scrollY;
     // one redraw works out each shoot's double-bookings once (it was 3–4 times per shoot, against every other shoot: ~1.3 s per tap on a phone)
@@ -5585,7 +5594,7 @@ body.mh-view-board #mutos-home { display: none; }
         'Has conflict': (c.conflictShooterIds.size + c.conflictAssistantIds.size + c.conflictEquip.size) ? 'Yes' : ''
       };
     });
-    const personRows = (list, isShooter) => list.map(p => ({ Name: p.name, Role: p.role || '', Phone: p.phone, 'Short event ₹': p.rateShort ?? '', 'Full event ₹': p.rateFull ?? (p.rateShort != null ? p.rateShort * 2 : ''), ...(isShooter ? { 'Own kit short ₹': p.rateShortKit ?? '', 'Own kit full ₹': p.rateFullKit ?? (p.rateShortKit != null ? p.rateShortKit * 2 : '') } : {}), 'Assigned shoots': events.filter(ev => isActive(ev) && (isShooter ? ev.assignments.some(a => a.memberId === p.id) : ev.assistantIds.includes(p.id))).map(ev => ev.name + ' (' + formatDate(ev.date) + ' ' + ev.slot + ')').join(', ') }));
+    const personRows = (list, isShooter) => list.map(p => canMoney() ? ({ Name: p.name, Role: p.role || '', Phone: p.phone, 'Short event ₹': p.rateShort ?? '', 'Full event ₹': p.rateFull ?? (p.rateShort != null ? p.rateShort * 2 : ''), ...(isShooter ? { 'Own kit short ₹': p.rateShortKit ?? '', 'Own kit full ₹': p.rateFullKit ?? (p.rateShortKit != null ? p.rateShortKit * 2 : '') } : {}), 'Assigned shoots': events.filter(ev => isActive(ev) && (isShooter ? ev.assignments.some(a => a.memberId === p.id) : ev.assistantIds.includes(p.id))).map(ev => ev.name + ' (' + formatDate(ev.date) + ' ' + ev.slot + ')').join(', ') }) : ({ Name: p.name, Role: p.role || '', Phone: p.phone, 'Assigned shoots': events.filter(ev => isActive(ev) && (isShooter ? ev.assignments.some(a => a.memberId === p.id) : ev.assistantIds.includes(p.id))).map(ev => ev.name + ' (' + formatDate(ev.date) + ' ' + ev.slot + ')').join(', ') }));
     const gearRows = state.equipment.map(eq => {
       const used = [];
       events.filter(isActive).forEach(ev => { if (ev.equipmentIds.includes(eq.id)) used.push(ev.name + ' (shared)'); ev.assignments.forEach(a => { if (a.gearIds.includes(eq.id)) { const m = findShooter(a.memberId); used.push(ev.name + ' (' + (m ? m.name : '?') + ')'); } }); });
@@ -5630,7 +5639,7 @@ body.mh-view-board #mutos-home { display: none; }
   })();
   // phone: a floating "Plan" button opens the same actions as the side panel
   document.getElementById('sb-fab').addEventListener('click', () => {
-    const acts = [['sb-new-wedding', '＋ New client'], ['sb-callsheet', 'Tomorrow\'s call sheet'], ['sb-workload', 'Crew workload'], ['sb-billing', 'Billing & payouts'], ['sb-history', 'Change history'], ['sb-manage-shooters', 'Manage shooters'], ['sb-manage-assistants', 'Manage assistants'], ['sb-manage-gear', 'Manage gear'], ['sb-rentals', 'Vendor rentals']];
+    const acts = [['sb-new-wedding', '＋ New client'], ['sb-callsheet', 'Tomorrow\'s call sheet'], ['sb-workload', 'Crew workload'], ['sb-billing', 'Billing & payouts'], ['sb-history', 'Change history'], ['sb-manage-shooters', 'Manage shooters'], ['sb-manage-assistants', 'Manage assistants'], ['sb-manage-gear', 'Manage gear'], ['sb-rentals', 'Vendor rentals']].filter(([id]) => { const el = document.getElementById(id); return !el || !el.hidden; });
     const waiting = inboxCount();
     const modal = makeModal(modalHead('Plan', '') + '<div class="sb-menu-grid">' +
       (waiting ? '<button type="button" class="full" data-go="__inbox" style="border-color:var(--gold)">' + waiting + ' from Team Alignment to confirm</button>' : '') +

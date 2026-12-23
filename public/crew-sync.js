@@ -3,7 +3,7 @@
 (function () {
   const app = window.mutosApp;
   let api = null, timer = null, busy = false, again = false, known = null, last = { at: '', feeds: 0, error: '' };
-  const sigOf = d => JSON.stringify([d.name, d.shoots, d.bill || null]);
+  const sigOf = d => JSON.stringify([d.name, d.shoots]);
 
   // people with a Login Gmail, grouped by name (a shooter and an assistant with one name are one person: "Ravi · Cine" and
   // "Ravi · Drone" share one page). Entries with different names but the same Gmail are one person too: their page shows
@@ -35,6 +35,17 @@
     return all.sort((a, b) => a.date.localeCompare(b.date) || String(a.slot).localeCompare(String(b.slot)));
   }
 
+  let billKnown = null, billOff = false;
+  async function pushBills(c, want) {
+    if (billOff) return;
+    if (!billKnown) { const { data, error } = await c.from('crew_bills').select('person_key, data'); if (error) { if (/crew_bills|does not exist|schema cache/i.test(error.message || '')) { billOff = true; return; } throw error; } billKnown = new Map(data.map(r => [r.person_key, JSON.stringify(r.data)])); }
+    for (const p of want.values()) {
+      let bill; try { bill = api.billFeedFor(p.keys); } catch (e) { continue; }
+      const sig = JSON.stringify(bill); if (billKnown.get(p.key) === sig) continue;
+      const { error } = await c.from('crew_bills').upsert({ person_key: p.key, data: bill }); if (error) throw error;
+      billKnown.set(p.key, sig);
+    }
+  }
   async function notifyShoots(c) {
     try { const s = await c.auth.getSession(); const tok = s && s.data && s.data.session && s.data.session.access_token; if (tok) fetch('/api/notify-shoots', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }).catch(() => {}); } catch (e) {}
   }
@@ -51,7 +62,6 @@
       const d30 = new Date(Date.now() - 45 * 864e5), pad = n => String(n).padStart(2, '0'), since = d30.getFullYear() + '-' + pad(d30.getMonth() + 1) + '-' + pad(d30.getDate());
       for (const p of want.values()) {
         const data = { name: p.name, shoots: feedFor(p, since), updated: new Date().toISOString() };
-        if (api.billFeedFor) { try { data.bill = api.billFeedFor(p.keys); } catch (e) {} } // his bill (069: My bill tab)
         const sig = sigOf(data);
         if (known.get(p.key) === sig) continue;
         const { error } = await c.from('crew_feed').upsert({ person_key: p.key, name: p.name, data });
@@ -60,8 +70,10 @@
       }
       const stale = [...known.keys()].filter(k => !want.has(k));
       if (stale.length && window.__mutosRole !== 'supervisor') { const { error } = await c.from('crew_feed').delete().in('person_key', stale); if (error) throw error; stale.forEach(k => known.delete(k)); }
-      // 2. who may sign in as crew (only the owner can change logins)
-      if (who && who.role === 'owner') {
+      // 1b. each person's bill (069 / 070): only the admin and the co-admin see rates, so only their board writes crew_bills
+      if (who && who.role === 'owner' && api.billFeedFor) { try { await pushBills(c, want); } catch (e) { console.warn('bills', e && e.message || e); } }
+      // 2. who may sign in as crew (only the real admin changes logins; never the co-admin)
+      if (who && who.role === 'owner' && !who.coadmin) {
         const { data: rows, error } = await c.from('members').select('email, role, person_key, display_name');
         if (error) throw error;
         const cur = new Map(rows.map(r => [r.email, r])), desired = new Map();
@@ -128,18 +140,22 @@
   // owner: see every login, add or remove managers
   async function openLogins() {
     if (!api) { alert('The board is still loading.'); return; }
+    const me = await app.me();
+    if (me && me.coadmin) { api.toast('Only the admin manages logins.'); return; }
     const c = await app.client();
     const { data: rows, error } = await c.from('members').select('email, role, person_key, display_name').order('role').order('display_name');
     if (error) { api.toast('Could not load logins: ' + error.message); return; }
     const st = api.state(), esc = api.escapeHtml;
     const noLogin = st.shooters.concat(st.assistants).filter(p => !p.left && !p.email).map(p => p.name);
-    const sect = (title, list, removable) => '<p class="sb-modal-group">' + esc(title) + ' (' + list.length + ')</p>' + (list.length ? list.map(r =>
-      '<div class="sb-manage-row" style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span><b>' + esc(r.display_name || '') + '</b> <span class="sb-manage-sub">' + esc(r.email) + '</span></span>' +
-      (removable ? '<button type="button" class="sb-btn-sm secondary lg-rm" data-e="' + esc(r.email) + '">Remove</button>' : '') + '</div>').join('') : '<p class="sb-modal-empty">None yet.</p>');
+    const sect = (title, list, removable, promo) => '<p class="sb-modal-group">' + esc(title) + ' (' + list.length + ')</p>' + (list.length ? list.map(r =>
+      '<div class="sb-manage-row" style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span><b>' + esc(r.display_name || '') + '</b> <span class="sb-manage-sub">' + esc(r.email) + '</span></span><span style="display:flex;gap:6px">' +
+      (promo ? '<button type="button" class="sb-btn-sm secondary lg-co" data-e="' + esc(r.email) + '" data-to="' + (r.role === 'coadmin' ? 'manager' : 'coadmin') + '">' + (r.role === 'coadmin' ? 'Back to manager' : 'Make co-admin') + '</button>' : '') +
+      (removable ? '<button type="button" class="sb-btn-sm secondary lg-rm" data-e="' + esc(r.email) + '">Remove</button>' : '') + '</span></div>').join('') : '<p class="sb-modal-empty">None yet.</p>');
     const html = api.modalHead('Team logins', 'Who can sign in to the team app with Google. Crew logins come from the "Login Gmail" on each shooter or assistant (Manage shooters → edit); managers can edit the board but not logins or seasons.') +
       '<div class="sb-modal-list">' +
       sect('Admin', rows.filter(r => r.role === 'owner'), false) +
-      sect('Managers · full board', rows.filter(r => r.role === 'manager'), true) +
+      sect('Co-admin · everything the admin can, except logins', rows.filter(r => r.role === 'coadmin'), true, true) +
+      sect('Managers · full board, no shooter rates or bills', rows.filter(r => r.role === 'manager'), true, true) +
       '<div class="sb-inline-form" style="padding:0 8px"><input class="sb-field" id="lg-name" placeholder="Manager name" style="flex:1 1 120px"><input class="sb-field" id="lg-email" type="email" placeholder="their Gmail" style="flex:1 1 180px"><button type="button" class="sb-zone-add" id="lg-add">Add manager</button></div>' +
       sect('Supervisors · add shoots, change itinerary & client contact, no crew/gear/money/deleting', rows.filter(r => r.role === 'supervisor'), true) +
       '<div class="sb-inline-form" style="padding:0 8px"><input class="sb-field" id="lg-sname" placeholder="Supervisor name" style="flex:1 1 120px"><input class="sb-field" id="lg-semail" type="email" placeholder="their Gmail" style="flex:1 1 180px"><button type="button" class="sb-btn-sm" id="lg-sadd">Add supervisor</button></div>' +
@@ -157,6 +173,7 @@
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { api.toast('Type their Gmail address.'); return; }
       const ex = rows.find(r => r.email === email);
       if (ex && ex.role === 'owner') { api.toast('That is the admin login.'); return; }
+      if (ex && ex.role === 'coadmin') { api.toast('That is the co-admin. Use "Back to manager".'); return; }
       const { error: e } = await c.from('members').upsert({ email, role: 'manager', display_name: name || (ex && ex.display_name) || email, person_key: null });
       if (e) { api.toast('Could not add: ' + e.message); return; }
       api.toast((name || email) + ' can now sign in and edit the board.'); openLogins();
@@ -179,6 +196,13 @@
       if (e) { api.toast('Could not add: ' + (/check constraint/.test(e.message) ? 'run supabase/012_supervisor.sql in Supabase first.' : e.message)); return; }
       api.toast((name || email) + ' can now sign in as supervisor.'); openLogins();
     });
+    modal.querySelectorAll('.lg-co').forEach(b => b.addEventListener('click', async () => {
+      const to = b.dataset.to, r = rows.find(x => x.email === b.dataset.e) || {};
+      if (to === 'coadmin' && !confirm('Make ' + (r.display_name || r.email) + ' co-admin? He will see shooter rates, bills, payouts and salaries and can do everything you can, except logins.')) return;
+      const { error: e } = await c.from('members').update({ role: to }).eq('email', b.dataset.e);
+      if (e) { api.toast('Could not change: ' + (/check constraint/.test(e.message) ? 'run supabase/070_coadmin_private_rates.sql in Supabase first.' : e.message)); return; }
+      api.toast((r.display_name || r.email) + (to === 'coadmin' ? ' is now co-admin. He sees it after reloading the app.' : ' is a manager again.')); openLogins();
+    }));
     modal.querySelectorAll('.lg-rm').forEach(b => b.addEventListener('click', async () => {
       const { error: e } = await c.from('members').delete().eq('email', b.dataset.e);
       if (e) { api.toast('Could not remove: ' + e.message); return; }

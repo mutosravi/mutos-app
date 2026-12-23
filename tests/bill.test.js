@@ -11,7 +11,9 @@ bk.events.forEach(e => docs.set('events/' + e.id, { collection: 'events', id: e.
 bk.shooters.forEach(e => docs.set('shooters/' + e.id, { collection: 'shooters', id: e.id, data: e }));
 (bk.assistants || []).forEach(e => docs.set('assistants/' + e.id, { collection: 'assistants', id: e.id, data: e }));
 (bk.equipment || []).forEach(e => docs.set('gear/' + e.id, { collection: 'gear', id: e.id, data: e }));
-const members = new Map([[OWNER, { email: OWNER, role: 'owner' }]]), crewFeed = new Map(), billReqs = new Map(), rpcs = [];
+const members = new Map([[OWNER, { email: OWNER, role: 'owner' }]]), crewFeed = new Map(), billReqs = new Map(), crewBills = new Map(), rpcs = [];
+const RATE_KEYS = ['rateShort', 'rateFull', 'rateShortKit', 'rateFullKit'];
+const money = who => { const m = members.get(who); return !!m && (m.role === 'owner' || m.role === 'coadmin'); };
 async function handle(d, who = OWNER) {
   if (d.op === 'session') return { id: who === OWNER ? 'u1' : 'u2', email: who, user_metadata: {} };
   await sleep(20);
@@ -28,11 +30,19 @@ async function handle(d, who = OWNER) {
       Object.assign(r, { status: d.args.p_approve ? 'approved' : 'declined', why: d.args.p_why, applied: d.args.p_applied, decided_at: new Date().toISOString() }); return { data: { ok: true }, error: null }; }
     return { data: null, error: null };
   }
-  const t = d.table === 'docs' ? docs : d.table === 'members' ? members : d.table === 'crew_feed' ? crewFeed : d.table === 'bill_requests' ? billReqs : new Map();
-  const match = r => d.filters.every(([op, c, v]) => op === 'eq' ? r[c] === v : op === 'neq' ? r[c] !== v : op === 'gte' ? String(r[c]) >= v : Array.isArray(v) ? v.includes(r[c]) : true);
+  const t = d.table === 'docs' ? docs : d.table === 'members' ? members : d.table === 'crew_feed' ? crewFeed : d.table === 'bill_requests' ? billReqs : d.table === 'crew_bills' ? crewBills : new Map();
+  // the 070 rules: rates + payouts only for admin / co-admin; rates never stay on a person record; bills only admin / co-admin / himself
+  if (d.table === 'docs' && !money(who)) {
+    if (d.op === 'select') d.filters.push(['nin', 'collection', ['rates', 'seasons']]);
+    if ((d.op === 'upsert' || d.op === 'insert') && d.rows.some(r => r.collection === 'rates' || r.collection === 'seasons')) return { data: null, error: { message: 'new row violates row-level security policy', code: '42501' } };
+  }
+  if (d.table === 'docs' && (d.op === 'upsert' || d.op === 'insert')) d.rows = d.rows.map(r => (r.collection === 'shooters' || r.collection === 'assistants') ? Object.assign({}, r, { data: Object.fromEntries(Object.entries(r.data).filter(([k]) => !RATE_KEYS.includes(k))) }) : r);
+  if (d.table === 'crew_bills') { const m = members.get(who) || {}; if (d.op === 'select' && !money(who)) d.filters.push(['eq', 'person_key', m.role === 'crew' ? m.person_key : '__none']); if (d.op !== 'select' && !money(who)) return { data: null, error: { message: 'row-level security', code: '42501' } }; }
+  const match = r => d.filters.every(([op, c, v]) => op === 'eq' ? r[c] === v : op === 'neq' ? r[c] !== v : op === 'nin' ? !v.includes(r[c]) : op === 'gte' ? String(r[c]) >= v : Array.isArray(v) ? v.includes(r[c]) : true);
   if (d.op === 'select') { let rows = [...t.values()].filter(match); if (d.range) rows = rows.slice(d.range[0], d.range[1] + 1); return { data: d.single ? rows[0] || null : rows, error: null, count: rows.length }; }
   if (d.op === 'upsert') { d.rows.forEach(r => { const k = d.table === 'docs' ? r.collection + '/' + r.id : (r.email || r.person_key || r.id); t.set(k, r); }); return { data: null, error: null }; }
   if (d.op === 'delete') { [...t.entries()].forEach(([k, r]) => { if (match(r)) t.delete(k); }); return { data: null, error: null }; }
+  if (d.op === 'update') { [...t.values()].forEach(r => { if (match(r)) Object.assign(r, d.rows[0]); }); return { data: null, error: null }; }
   return { data: null, error: null };
 }
 const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p === '/') p = '/index.html'; const f = path.join(ROOT, p); if (!fs.existsSync(f)) { s.writeHead(404); s.end(); return; }
@@ -151,9 +161,9 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(!JSON.stringify(parts.parts).includes('2026-'), 'no due dates on his page');
   // the crew page carries the bill
   await p.evaluate(() => { window.__boardApi.save({ quiet: true }); window.MUTOS_APP.changed && window.MUTOS_APP.changed(); });
-  for (let i = 0; i < 40 && !(crewFeed.get(ids.ka) && crewFeed.get(ids.ka).data.bill && crewFeed.get(ids.ka).data.bill.seasons.some(x => x.parts && x.parts[0].paid)); i++) await sleep(250);
-  const cf = crewFeed.get(ids.ka);
-  ok(!!(cf && cf.data && cf.data.bill && cf.data.bill.seasons.length), 'his crew page holds his bill (' + (cf && cf.data.bill ? cf.data.bill.seasons.map(s => s.label + ' ₹' + s.total).join(', ') : 'none') + ')');
+  for (let i = 0; i < 40 && !(crewBills.get(ids.ka) && crewBills.get(ids.ka).data.seasons.some(x => x.parts && x.parts[0].paid)); i++) await sleep(250);
+  const cb = crewBills.get(ids.ka);
+  ok(!!(cb && cb.data.seasons.length), 'his bill is ready for his page (' + (cb ? cb.data.seasons.map(s => s.label + ' ₹' + s.total).join(', ') : 'none') + ')');
 
   // the admin's window: approve one, decline one
   const now = new Date().toISOString();
@@ -252,6 +262,50 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   const add = [...billReqs.values()].find(x => x.kind === 'add');
   ok(!!add && add.ev_name === 'Kapoor Cocktail' && add.ev_type === 'full' && add.ev_date === '2026-11-22' && add.amount === 3500, 'Add a shoot sent: Kapoor Cocktail, full, ₹3,500');
   await q.screenshot({ path: path.join(process.env.SHOTS || '/var/tmp/shots', 'bill-crew.png'), fullPage: true });
+  // 070: rates live apart from the people records; bills apart from the crew pages
+  const sd = docs.get('shooters/' + ids.a), rd = docs.get('rates/' + ids.a);
+  ok(sd && !('rateShort' in sd.data) && rd && rd.data.rateShort === 2000 && rd.data.rateShortKit === 3000, 'the admin\'s board keeps his rates in "rates", not on the crew record');
+  ok(![...crewFeed.values()].some(r => r.data && r.data.bill) && crewBills.get(ids.ka) && crewBills.get(ids.ka).data.seasons.length, 'bills go to crew_bills, never on the crew page');
+  // a manager: no rates, no billing, no bills
+  const MGR = 'm@x.com'; members.set(MGR, { email: MGR, role: 'manager' });
+  const mctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
+  await mctx.exposeBinding('__mockCall', (src, d) => handle(d, MGR));
+  await mctx.addInitScript(fs.readFileSync('tests/mock-supabase.js', 'utf8'));
+  await mctx.addInitScript(() => { try { sessionStorage.setItem('mutos-stay-old', '1'); } catch (e) {} });
+  const mp = await mctx.newPage(); mp.on('pageerror', e => errs.push('manager: ' + e));
+  await mp.goto('http://localhost:8797/board.html#board');
+  await mp.waitForFunction(() => window.__boardApi && window.__boardApi.state().shooters.length, null, { timeout: 20000 });
+  ok(await mp.evaluate(id => { const x = window.__boardApi.state().shooters.find(s => s.id === id); return x && x.rateShort == null && x.rateShortKit == null; }, ids.a), 'a manager\'s board has no rates');
+  ok(await mp.evaluate(() => document.getElementById('sb-billing').hidden), 'Billing & payouts is hidden from a manager');
+  await mp.evaluate(k => window.__boardApi.openShooterBill(k, 'S1-2026'), ids.ka); await sleep(300);
+  ok(!(await mp.locator('.pb-type').count()), 'a manager cannot open a bill');
+  await mp.evaluate(id => { const x = window.__boardApi.state().shooters.find(s => s.id === id); x.phone = '9999999999'; window.__boardApi.save({ quiet: true }); }, ids.a);
+  await sleep(1500);
+  ok(docs.get('rates/' + ids.a).data.rateShort === 2000, 'a manager editing a shooter leaves his rates as they were');
+  await mp.goto('http://localhost:8797/crew.html?p=' + encodeURIComponent(ids.ka)); await sleep(2500);
+  ok(await mp.evaluate(() => document.getElementById('nav-bill').hidden), 'the crew preview shows a manager no Bill tab');
+  await mctx.close();
+  // the co-admin: billing and rates, but no logins
+  const CO = 'c@x.com'; members.set(CO, { email: CO, role: 'coadmin' });
+  const cctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
+  await cctx.exposeBinding('__mockCall', (src, d) => handle(d, CO));
+  await cctx.addInitScript(fs.readFileSync('tests/mock-supabase.js', 'utf8'));
+  await cctx.addInitScript(() => { try { sessionStorage.setItem('mutos-stay-old', '1'); } catch (e) {} });
+  const cp = await cctx.newPage(); cp.on('pageerror', e => errs.push('co-admin: ' + e));
+  await cp.goto('http://localhost:8797/board.html#board');
+  await cp.waitForFunction(() => window.__boardApi && window.__boardApi.state().shooters.length, null, { timeout: 20000 });
+  const coR = await cp.evaluate(id => [window.__boardApi.state().shooters.find(s => s.id === id).rateShort, document.getElementById('sb-billing').hidden, window.__mutosRole], ids.a);
+  ok(coR[0] === 2000 && !coR[1], 'the co-admin sees rates and Billing & payouts (' + JSON.stringify(coR) + ')');
+  ok(/co-admin/.test(await cp.locator('#mutos-who').innerText()), 'his header says co-admin');
+  await cp.evaluate(() => window.MUTOS_APP.openLogins()); await sleep(400);
+  ok(!(await cp.locator('#lg-add').count()), 'Team logins does not open for the co-admin');
+  await cctx.close();
+  // the admin makes a manager co-admin from Team logins
+  members.set('m2@x.com', { email: 'm2@x.com', role: 'manager', display_name: 'Mohit' });
+  p.on('dialog', d => d.accept());
+  await p.evaluate(() => window.MUTOS_APP.openLogins()); await p.waitForSelector('.lg-co[data-e="m2@x.com"]');
+  await p.click('.lg-co[data-e="m2@x.com"]'); await sleep(600);
+  ok(members.get('m2@x.com').role === 'coadmin', 'Team logins: "Make co-admin" turns a manager into co-admin');
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   await b.close(); server.close();
   console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

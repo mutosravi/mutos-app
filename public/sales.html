@@ -1646,7 +1646,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
   $('mb-create').addEventListener('click', () => editDoc('invoice'));
   $('mb-set2').addEventListener('click', settingsSheet); $('mb-log').addEventListener('click', logSheet);
   try { await load(); } catch (e) { $('tab-home').innerHTML = '<div class="empty">Could not load the Sales desk (' + esc(errMsg(e)) + '). Run supabase/041_sales.sql first.</div>'; return; }
-  try { const { data } = await c.from('members').select('email, role, display_name').in('role', ['owner', 'manager']); staffList = (data || []).sort((a, b) => a.role.localeCompare(b.role) || a.email.localeCompare(b.email)); } catch (e) {}
+  try { const { data } = await c.from('members').select('email, role, display_name').in('role', ['owner', 'coadmin', 'manager']); staffList = (data || []).sort((a, b) => a.role.localeCompare(b.role) || a.email.localeCompare(b.email)); } catch (e) {}
   if (!staffList.some(m => m.email === me.email)) staffList.unshift({ email: me.email, role: me.role });
   { const t0 = new URLSearchParams(location.search).get('tab') || 'home'; if (TABS[t0]) showTab(t0); else go(t0); }
   loadBoard().then(() => { if (new URLSearchParams(location.search).get('link')) linkClients(); else if (!document.querySelector('.sheet-bg')) render(); });

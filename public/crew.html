@@ -160,7 +160,7 @@ a.ww-loc small { color: #f3d58e; }
   if (!staff) c.from('employees').select('email').eq('email', me.email).maybeSingle().then(r => { if (r && r.data) $('nav-work').hidden = false; }).catch(() => {});
 
   // ---------- what is on screen ----------
-  let feeds = null, current = null, row = null, statusBy = new Map(), aways = [], desk = [], billReqs = [], bill = null;
+  let feeds = null, current = null, row = null, statusBy = new Map(), aways = [], desk = [], billReqs = [], bill = null, billData = null;
   const viewOnly = () => staff; // staff preview what crew see; answers come only from the crew member
   const myKey = () => staff ? current : me.personKey;
   const today = () => dstr(new Date());
@@ -183,7 +183,7 @@ a.ww-loc small { color: #f3d58e; }
       row = data;
     }
     const key = myKey();
-    statusBy = new Map(); aways = [];
+    statusBy = new Map(); aways = []; billData = null; billReqs = [];
     if (key) {
       const [st, aw] = await Promise.all([
         c.from('crew_status').select('*').eq('person_key', key),
@@ -195,6 +195,7 @@ a.ww-loc small { color: #f3d58e; }
       desk = gl.error ? [] : gl.data; // entries the Gear desk made about this person
       st.data.forEach(r => statusBy.set(r.event_id, r));
       { const br = await c.from('bill_requests').select('*').eq('person_key', key).order('created_at', { ascending: false }).limit(300); billReqs = br.error ? [] : br.data; }
+      { const bb = await c.from('crew_bills').select('data').eq('person_key', key).maybeSingle(); billData = !bb.error && bb.data ? bb.data.data : null; } // his bill (070): never on the crew page itself, so managers cannot read it
       aways = aw.data;
     }
   }
@@ -383,7 +384,7 @@ a.ww-loc small { color: #f3d58e; }
 
   // ---------- page ----------
   function render() {
-    { const b = row && row.data && row.data.bill; $('nav-bill').hidden = !(b && b.seasons && b.seasons.length); $('nav-bill-n').hidden = !billReqs.some(r => r.status === 'pending' && r.kind !== 'accept'); if (!$('tab-bill').hidden && bill) bill.render(); }
+    { const b = billData; $('nav-bill').hidden = !(b && b.seasons && b.seasons.length); $('nav-bill-n').hidden = !billReqs.some(r => r.status === 'pending' && r.kind !== 'accept'); if (!$('tab-bill').hidden && bill) bill.render(); }
     const t = today(), tmr = addDays(t, 1);
     const all = (row && row.data && row.data.shoots) || [];
     const shoots = all.filter(s => s.date >= t), past = all.filter(s => s.date < t);
@@ -528,7 +529,7 @@ a.ww-loc small { color: #f3d58e; }
       else if (k === 'call') location.href = tel(sp);
     }));
   }
-  if (window.MutosBill) bill = window.MutosBill({ c, me, $, esc, toast, today, dayName, stamp, viewOnly, getRow: () => row, getReqs: () => billReqs, refresh: () => refresh() });
+  if (window.MutosBill) bill = window.MutosBill({ c, me, $, esc, toast, today, dayName, stamp, viewOnly, getRow: () => row, getBill: () => billData, getReqs: () => billReqs, refresh: () => refresh() });
   function showTab(t) {
     document.querySelectorAll('.bnav .tab').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     $('tab-home').hidden = t !== 'home'; $('tab-shoots').hidden = t !== 'shoots'; $('tab-away').hidden = t !== 'away'; $('tab-bill').hidden = t !== 'bill';

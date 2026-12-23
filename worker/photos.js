@@ -43,7 +43,7 @@ export async function whoIs(request, env, fetchFn) {
   const email = String((await u.json()).email || '').toLowerCase();
   const r = await fetchFn(sbBase(env) + '/rest/v1/members?select=role&email=eq.' + encodeURIComponent(email), { headers: serverHeaders(env) });
   const m = r.ok ? (await r.json())[0] : null;
-  return { email, token, role: m ? m.role : null };
+  return { email, token, role: m ? (m.role === 'coadmin' ? 'owner' : m.role) : null, coadmin: !!(m && m.role === 'coadmin') };
 }
 export function serverHeaders(env) {
   const key = env.SUPABASE_SECRET_KEY;
