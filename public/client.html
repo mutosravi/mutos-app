@@ -428,7 +428,9 @@
     const showHelp = over || !!(after && after.deliveries.length) || !!(extras && (extras.requests || []).length);
     if (showHelp) afH += helpCard();
     // over: what comes after the shoot first, the functions (read-only) below; nothing for the day any more
-    h += over ? afH + fnH : fnH + dayH + afH;
+    // a link the client can open (e.g. raw photos of a function already done) puts "After the shoot" on top even while other functions are coming (23 Dec 2026, Ravi)
+    const linkReady = !!(after && after.deliveries.some(d => d.link && !d.expired));
+    h += over ? afH + fnH : linkReady ? afH + fnH + dayH : fnH + dayH + afH;
     $('list').after($('more')); // keep the add button out of the list while it is rebuilt
     $('list').innerHTML = h;
     const slot = $('more-slot'); if (slot) slot.appendChild($('more'));
