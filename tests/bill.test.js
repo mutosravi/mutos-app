@@ -123,10 +123,25 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(r.delta === -1500, 'Bill review "Without own kit": back to his operator full rate (₹3,500)');
   r = await apply({ kind: 'kit', person_key: ids.kb, event_id: ids.e1 }, true);
   ok(!!r.err, 'someone not on the shoot cannot mark own kit');
+  await p.setViewportSize({ width: 1280, height: 420 });
+  await p.addStyleTag({ content: '#sb-active-modal .sb-modal { max-height: 300px !important; }' });
   await p.evaluate(() => document.getElementById('sb-billing').click()); await p.waitForSelector('#bl-season');
   await p.selectOption('#bl-season', 'S1-2026'); await p.waitForTimeout(300);
   const bl = await p.locator('.sb-modal table').first().innerText();
   ok(/own kit/.test(bl) && await p.locator('input.rate[data-f="rateShortKit"][data-id="' + ids.a + '"]').count() === 1, 'Billing & payouts: his own-kit shoots on their own row with own-kit rates');
+  // editing a rate keeps the window where it was (Ravi: "always take page to the top")
+  const scroller = await p.evaluate(() => { const ov = document.getElementById('sb-active-modal'); const els = [ov, ...ov.querySelectorAll('*')]; const i = els.findIndex(el => el.matches('.sb-edit-form') && el.scrollHeight > el.clientHeight + 20); if (i < 0) return -1; els[i].scrollTop = 120; return i; });
+  if (scroller >= 0) {
+    const before = await p.evaluate(i => { const ov = document.getElementById('sb-active-modal'); return [ov, ...ov.querySelectorAll('*')][i].scrollTop; }, scroller);
+    const box = p.locator('input.rate[data-f="rateShortKit"][data-id="' + ids.a + '"]');
+    await box.fill('3100'); await box.press('Tab');
+    await p.waitForTimeout(300);
+    const after = await p.evaluate(i => { const ov = document.getElementById('sb-active-modal'); return [ov, ...ov.querySelectorAll('*')][i].scrollTop; }, scroller);
+    ok(before > 0 && Math.abs(after - before) < 2, 'Billing & payouts: changing a rate keeps the scroll (' + before + ' → ' + after + ')');
+    ok(await p.evaluate(() => document.activeElement && document.activeElement.matches('input.rate')), 'and the cursor stays in the next rate box');
+    await p.evaluate(id => { const x = window.__boardApi.state().shooters.find(s => s.id === id); x.rateShortKit = 3000; }, ids.a);
+  } else ok(true, 'Billing window fits without scrolling here');
+  await p.setViewportSize({ width: 1280, height: 900 });
   await p.evaluate(() => { const x = document.querySelector('.sb-modal-overlay'); if (x) x.remove(); });
 
   // the 3 instalments (no dates): close the season and pay the 1st part

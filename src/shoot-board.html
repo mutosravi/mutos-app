@@ -3627,7 +3627,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       const [kind, other] = v.split(':');
       const res = billApply({ kind, person_key: key, name, event_id: sel.dataset.ev, other_key: other || '', other_name: other ? displayName(other) : '' }, false);
       if (res.err) { toast(res.err); sel.value = ''; return; }
-      saveData({ quiet: true }); toast(res.text + '.'); openShooterBill(key, sid, back);
+      saveData({ quiet: true }); toast(res.text + '.'); redrawKeep(() => openShooterBill(key, sid, back));
     }));
     modal.querySelector('#pb-back').addEventListener('click', () => { closeModal(); if (back) back(); });
     modal.querySelector('#pb-copy').addEventListener('click', async () => { await copyText(b.text); toast('Bill copied. Paste it in WhatsApp.'); });
@@ -4068,6 +4068,29 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     });
     return rows.sort((a, b) => a.p.name.localeCompare(b.p.name) || a.list.localeCompare(b.list));
   }
+  // redraw a window in place: keep where it was scrolled and which box had the cursor (23 Dec 2026, Ravi: "editing in billing & payout always take page to the top")
+  // a Tab out of a box fires "change" before the cursor reaches the next box, so remember it: after the redraw the cursor goes to the next box
+  let tabFrom = null;
+  document.addEventListener('keydown', e => { if (e.key === 'Tab' && e.target && e.target.closest && e.target.closest('#sb-active-modal')) tabFrom = { el: e.target, back: e.shiftKey, at: Date.now() }; }, true);
+  function redrawKeep(draw) {
+    const els = ov => ov ? [ov, ...ov.querySelectorAll('*')].filter(el => !el.closest('.sb-modal-find')) : []; // the window's own search box comes and goes
+    const ov = document.getElementById('sb-active-modal'), all = els(ov);
+    const tops = all.map((el, i) => [i, el.scrollTop, el.scrollLeft]).filter(x => x[1] || x[2]), win = window.scrollY;
+    let act = document.activeElement;
+    if ((!act || act === document.body) && tabFrom && Date.now() - tabFrom.at < 1000 && ov && ov.contains(tabFrom.el)) { const ins = [...ov.querySelectorAll('input.rate')], i = ins.indexOf(tabFrom.el); if (i >= 0) act = ins[i + (tabFrom.back ? -1 : 1)] || null; }
+    tabFrom = null;
+    const key = act && ov && ov.contains(act) && act.dataset && act.dataset.id ? [act.dataset.id, act.dataset.f || '', act.dataset.key || '', act.dataset.inst || ''] : null;
+    const find = ov && ov.querySelector('.sb-modal-find input'), findVal = find ? find.value : '';
+    draw();
+    const put = () => {
+      const ov2 = document.getElementById('sb-active-modal'); if (!ov2) return;
+      const all2 = els(ov2);
+      if (key) { const el = [...ov2.querySelectorAll('input')].find(x => x.dataset.id === key[0] && (x.dataset.f || '') === key[1] && (x.dataset.key || '') === key[2] && (x.dataset.inst || '') === key[3]); if (el && document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch (e) {} } }
+      tops.forEach(([i, t, l]) => { if (all2[i]) { all2[i].scrollTop = t; all2[i].scrollLeft = l; } });
+      window.scrollTo(window.scrollX, win);
+    };
+    put(); setTimeout(() => { const f = document.querySelector('#sb-active-modal .sb-modal-find input'); if (f && findVal && !f.value) { f.value = findVal; f.dispatchEvent(new Event('input')); } put(); }, 90);
+  }
   function openBilling(seasonId) {
     seasonId = seasonId || defaultBillingSeason();
     const season = state.seasons.find(s => s.id === seasonId);
@@ -4121,24 +4144,24 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     modal.querySelectorAll('input.rate').forEach(inp => inp.addEventListener('change', () => {
       const p = state[inp.dataset.list].find(x => x.id === inp.dataset.id); if (!p) return;
       const v = num(inp.value); if (v == null && /Kit$/.test(inp.dataset.f)) delete p[inp.dataset.f]; else p[inp.dataset.f] = v;
-      saveData({ quiet: true }); openBilling(seasonId);
+      saveData({ quiet: true }); redrawKeep(() => openBilling(seasonId));
     }));
     const closeBtn = modal.querySelector('#bl-close');
     if (closeBtn) closeBtn.addEventListener('click', () => {
       const d = modal.querySelector('#bl-close-date').value; if (!d) { toast('Pick the closing date.'); return; }
       let s = state.seasons.find(x => x.id === seasonId);
       if (!s) { s = { id: seasonId, closedOn: '', paid: {} }; state.seasons.push(s); }
-      s.closedOn = d; saveData(); openBilling(seasonId);
+      s.closedOn = d; saveData(); redrawKeep(() => openBilling(seasonId));
     });
     const reopen = modal.querySelector('#bl-reopen');
-    if (reopen) reopen.addEventListener('click', () => { const s = state.seasons.find(x => x.id === seasonId); if (s) { s.closedOn = ''; saveData(); openBilling(seasonId); } });
+    if (reopen) reopen.addEventListener('click', () => { const s = state.seasons.find(x => x.id === seasonId); if (s) { s.closedOn = ''; saveData(); redrawKeep(() => openBilling(seasonId)); } });
     modal.querySelectorAll('.sb-paid input').forEach(cb => cb.addEventListener('change', () => {
       const s = state.seasons.find(x => x.id === seasonId); if (!s) return;
       const k = cb.dataset.key;
       const paid = Object.assign({}, s.paid[k] || {});
       paid[cb.dataset.inst] = cb.checked ? todayStr() : '';
       s.paid = Object.assign({}, s.paid, { [k]: paid });
-      saveData({ quiet: true }); openBilling(seasonId);
+      saveData({ quiet: true }); redrawKeep(() => openBilling(seasonId));
     }));
   }
   document.getElementById('sb-billing').addEventListener('click', () => openBilling());
