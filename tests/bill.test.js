@@ -106,9 +106,14 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(!r.err && r.other === ids.nb, 'Add a shoot instead of ' + ids.nb + ': he replaces him on Bill Haldi');
   fb = await feed(ids.kb); ok(!season(fb, 'S1-2026').rows.some(x => x.id === ids.e1), 'and it leaves ' + ids.nb + '\'s bill');
 
+  // the 3 instalments (no dates): close the season and pay the 1st part
+  const parts = await p.evaluate(k => { const A = window.__boardApi, st = A.state(); let ss = st.seasons.find(x => x.id === 'S1-2026'); if (!ss) { ss = { id: 'S1-2026', closedOn: '', paid: {} }; st.seasons.push(ss); }
+    ss.closedOn = '2026-12-01'; ss.paid = Object.assign({}, ss.paid, { [k]: { i1: '2026-12-01' } }); return A.billFeedFor([k]).seasons.find(x => x.id === 'S1-2026'); }, ids.ka);
+  ok(parts.parts.length === 3 && parts.parts.map(x => x.pct).join() === '50,25,25' && parts.parts[0].amt + parts.parts[1].amt + parts.parts[2].amt - parts.total <= 1 && parts.parts[0].paid === 1 && !parts.parts[1].paid, 'his bill shows the 3 parts 50 / 25 / 25 with the 1st paid');
+  ok(!JSON.stringify(parts.parts).includes('2026-'), 'no due dates on his page');
   // the crew page carries the bill
   await p.evaluate(() => { window.__boardApi.save({ quiet: true }); window.MUTOS_APP.changed && window.MUTOS_APP.changed(); });
-  for (let i = 0; i < 40 && !(crewFeed.get(ids.ka) && crewFeed.get(ids.ka).data.bill && crewFeed.get(ids.ka).data.bill.seasons.length); i++) await sleep(250);
+  for (let i = 0; i < 40 && !(crewFeed.get(ids.ka) && crewFeed.get(ids.ka).data.bill && crewFeed.get(ids.ka).data.bill.seasons.some(x => x.parts && x.parts[0].paid)); i++) await sleep(250);
   const cf = crewFeed.get(ids.ka);
   ok(!!(cf && cf.data && cf.data.bill && cf.data.bill.seasons.length), 'his crew page holds his bill (' + (cf && cf.data.bill ? cf.data.bill.seasons.map(s => s.label + ' ₹' + s.total).join(', ') : 'none') + ')');
 
@@ -163,6 +168,8 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(/₹/.test(tot), 'Bill tab: his season total (' + tot.replace(/\n/g, ' ') + ')');
   ok(await q.locator('#bl-rq .brq').count() === 2, 'his answered requests are listed, with Muto\'s reason');
   ok(/It ended by 3 pm/.test(await q.locator('#bl-rq').innerText()), 'he sees why one was declined');
+  const pt = await q.locator('#bl-parts').innerText();
+  ok(/Paid in 3 parts/.test(pt) && /1st · 50%/.test(pt) && /✓ Paid/.test(pt) && /3rd · 25%/.test(pt), 'Bill tab: "Paid in 3 parts" with the 1st marked paid (' + pt.replace(/\n/g, ' ') + ')');
   // ⋯ on a shoot → Make it full / Add a short
   const first = q.locator('#bl-rows .brow').first();
   await first.locator('.bm').click(); await q.waitForSelector('.sheet .bact');

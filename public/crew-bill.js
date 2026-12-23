@@ -40,6 +40,8 @@ window.MutosBill = function (o) {
     const acc = reqs.find(r => r.kind === 'accept');
     const accepted = acc && Math.round(Number(acc.amount)) === Math.round(S.total);
     $('bl-sum').innerHTML = '<div><b>' + (S.missing ? '—' : inr(S.total)) + '</b><span>' + (S.missing ? 'rate not set' : 'total') + '</span></div><div><b>' + S.rows.length + '</b><span>shoots</span></div><div><b>' + pend.length + '</b><span>waiting</span></div>';
+    const parts = S.parts || [{ pct: 50, amt: Math.round(S.total * 0.5) }, { pct: 25, amt: Math.round(S.total * 0.25) }, { pct: 25, amt: Math.round(S.total * 0.25) }];
+    $('bl-parts').innerHTML = S.missing ? '' : '<div class="bpart-h">Paid in 3 parts</div><div class="bparts">' + parts.map((x, i) => '<div class="' + (x.paid ? 'paid' : '') + '"><span>' + ['1st', '2nd', '3rd'][i] + ' · ' + x.pct + '%</span><b>' + inr(x.amt) + '</b><em>' + (x.paid ? '✓ Paid' : 'Not paid yet') + '</em></div>').join('') + '</div>';
     const ok = $('bl-ok');
     ok.textContent = accepted ? '✓ Accepted ' + inr(acc.amount) : '✓ My bill is correct';
     ok.disabled = !!accepted || !!pend.length || !!S.missing;

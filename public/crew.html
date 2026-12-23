@@ -51,6 +51,11 @@ a.ww-loc small { color: #f3d58e; }
 .bact em { font-style: normal; font-weight: 700; opacity: .7; } .bact.on { border-color: var(--ink); }
 .bpick { display: block; width: 100%; text-align: left; border: 2px solid var(--sand); background: var(--surface); border-radius: 12px; padding: 10px 12px; margin-top: 6px; font: inherit; color: var(--ink); cursor: pointer; }
 .bpick.on { border-color: var(--ink); } .bpick small { display: block; opacity: .75; }
+.bpart-h { font-size: 13px; font-weight: 700; margin: 4px 0 6px; }
+.bparts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.bparts div { background: var(--surface); border-radius: 14px; padding: 10px; box-shadow: var(--shadow); }
+.bparts span, .bparts em { display: block; font-size: 12px; font-style: normal; opacity: .7; } .bparts b { display: block; font-size: 16px; font-weight: 800; }
+.bparts .paid { background: var(--ok-bg); } .bparts .paid em { color: var(--ok-ink); opacity: 1; font-weight: 700; }
 .bline { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-weight: 700; }
 .bfield { display: block; margin-top: 12px; } .bfield > span { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 </style>
@@ -113,6 +118,7 @@ a.ww-loc small { color: #f3d58e; }
   <section id="tab-bill" hidden>
     <h2 class="h2" style="margin-top:22px">My bill</h2><div class="bseg" id="bl-seasons"></div>
     <div class="bsum" id="bl-sum"></div>
+    <div id="bl-parts"></div>
     <div class="bacts" id="bl-acts"><button type="button" class="chip" id="bl-add">＋ Add a shoot</button><button type="button" class="chip yes" id="bl-ok">✓ My bill is correct</button></div>
     <div id="bl-rows"></div>
     <h2 class="h2" id="bl-rq-h" hidden>Requests</h2>
