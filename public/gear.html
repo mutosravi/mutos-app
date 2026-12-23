@@ -79,6 +79,7 @@
     <div id="gear-inbox"></div>
     <div id="gear-myday"></div>
     <div id="gear-cards"></div>
+    <div id="gear-bill"></div>
     <div class="hello" style="display:block"><h1>Gear today</h1><p class="sub" id="status">Loading…</p></div>
     <div id="sum"></div>
     <div style="margin-top:16px"><button type="button" class="pillbtn rose" id="free-out" style="width:100%"><span data-ic="add"></span>Hand out any gear</button>
@@ -157,6 +158,8 @@
   // cards and drives given to him (12 Nov 2026, Ravi: "Gear manager is unable to see cards given to him"): the same banner as the
   // team home until he accepts or says "not received", and a "My cards" door to the Cards page (he must be on People with his Gmail)
   let myPerson = null;
+  // 071: a gear manager who also shoots sees his own bill
+  try { if (me && me.personKey) $('gear-bill').innerHTML = '<a id="my-bill" href="/crew.html?me=1&tab=bill" style="display:flex;align-items:center;gap:12px;text-decoration:none;margin:10px 0 4px;background:var(--surface);border-radius:20px;padding:14px 16px;box-shadow:var(--shadow);color:var(--ink)"><b style="flex:1">My bill</b><span>›</span></a>'; } catch (e) {}
   async function loadCardsDoor() {
     if (!myPerson) return;
     try {

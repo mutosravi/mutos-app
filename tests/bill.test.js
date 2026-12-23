@@ -20,7 +20,7 @@ async function handle(d, who = OWNER) {
   if (d.op === 'rpc') {
     rpcs.push(d);
     if (d.fn === 'bill_request_add') { const m = members.get(who), id = 'n' + (billReqs.size + 1);
-      if (!m || m.role !== 'crew') return { data: { error: 'Only a team member signed in with his own Gmail can send bill requests.' }, error: null };
+      if (!m || !m.person_key || money(who)) return { data: { error: 'Only a team member signed in with his own Gmail can send bill requests.' }, error: null };
       const a = d.args.p; billReqs.set(id, Object.assign({ id, created_at: new Date().toISOString(), person_key: m.person_key, status: a.kind === 'accept' ? 'approved' : 'pending' }, a)); return { data: { ok: true, id }, error: null }; }
     if (d.fn === 'bill_request_withdraw') { const r = billReqs.get(d.args.p_id); r.status = 'withdrawn'; return { data: { ok: true }, error: null }; }
     if (d.fn === 'bill_day_shoots') { const day = [...docs.values()].filter(x => x.collection === 'events' && x.data.date === d.args.p_date && x.data.status !== 'cancelled');
@@ -37,7 +37,7 @@ async function handle(d, who = OWNER) {
     if ((d.op === 'upsert' || d.op === 'insert') && d.rows.some(r => r.collection === 'rates' || r.collection === 'seasons')) return { data: null, error: { message: 'new row violates row-level security policy', code: '42501' } };
   }
   if (d.table === 'docs' && (d.op === 'upsert' || d.op === 'insert')) d.rows = d.rows.map(r => (r.collection === 'shooters' || r.collection === 'assistants') ? Object.assign({}, r, { data: Object.fromEntries(Object.entries(r.data).filter(([k]) => !RATE_KEYS.includes(k))) }) : r);
-  if (d.table === 'crew_bills') { const m = members.get(who) || {}; if (d.op === 'select' && !money(who)) d.filters.push(['eq', 'person_key', m.role === 'crew' ? m.person_key : '__none']); if (d.op !== 'select' && !money(who)) return { data: null, error: { message: 'row-level security', code: '42501' } }; }
+  if (d.table === 'crew_bills') { const m = members.get(who) || {}; if (d.op === 'select' && !money(who)) d.filters.push(['eq', 'person_key', m.person_key || '__none']); if (d.op !== 'select' && !money(who)) return { data: null, error: { message: 'row-level security', code: '42501' } }; }
   const match = r => d.filters.every(([op, c, v]) => op === 'eq' ? r[c] === v : op === 'neq' ? r[c] !== v : op === 'nin' ? !v.includes(r[c]) : op === 'gte' ? String(r[c]) >= v : Array.isArray(v) ? v.includes(r[c]) : true);
   if (d.op === 'select') { let rows = [...t.values()].filter(match); if (d.range) rows = rows.slice(d.range[0], d.range[1] + 1); return { data: d.single ? rows[0] || null : rows, error: null, count: rows.length }; }
   if (d.op === 'upsert') { d.rows.forEach(r => { const k = d.table === 'docs' ? r.collection + '/' + r.id : (r.email || r.person_key || r.id); t.set(k, r); }); return { data: null, error: null }; }
@@ -300,6 +300,22 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await cp.evaluate(() => window.MUTOS_APP.openLogins()); await sleep(400);
   ok(!(await cp.locator('#lg-add').count()), 'Team logins does not open for the co-admin');
   await cctx.close();
+  // 071: a manager who also shoots sees his own bill, and cannot change his own past shoots on the board
+  const MS = 'ms@x.com'; members.set(MS, { email: MS, role: 'manager', person_key: ids.ka });
+  const sctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  await sctx.exposeBinding('__mockCall', (src, d) => handle(d, MS));
+  await sctx.addInitScript(fs.readFileSync('tests/mock-supabase.js', 'utf8'));
+  await sctx.addInitScript(() => { try { sessionStorage.setItem('mutos-stay-old', '1'); } catch (e) {} });
+  const sp = await sctx.newPage(); sp.on('pageerror', e => errs.push('manager-shooter: ' + e));
+  await sp.goto('http://localhost:8797/crew.html?me=1&tab=bill');
+  await sp.waitForSelector('#bl-rows .brow', { timeout: 15000 });
+  ok(!(await sp.locator('#pick').isVisible()) && /₹/.test(await sp.locator('#bl-sum').innerText()), 'a manager who shoots opens his own bill (My bill), not the preview');
+  await sp.goto('http://localhost:8797/board.html#board');
+  await sp.waitForFunction(() => window.__boardApi && window.__boardApi.state().events.length, null, { timeout: 20000 });
+  const own = await sp.evaluate(id => { const A = window.__boardApi, ev = A.state().events.find(e => e.id === id); ev.eventType = ev.eventType === 'full' ? 'short' : 'full'; A.save({ quiet: true }); return ev.eventType; }, ids.e1);
+  await sleep(1500);
+  ok(docs.get('events/' + ids.e1).data.eventType !== own && await sp.evaluate(id => window.__boardApi.state().events.find(e => e.id === id).eventType, ids.e1) !== own, 'changing his own past shoot is put back on his board (My bill instead)');
+  await sctx.close();
   // the admin makes a manager co-admin from Team logins
   members.set('m2@x.com', { email: 'm2@x.com', role: 'manager', display_name: 'Mohit' });
   p.on('dialog', d => d.accept());

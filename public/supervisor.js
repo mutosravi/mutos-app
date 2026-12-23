@@ -32,7 +32,23 @@
   const WHAT = { shooters: 'the crew list', assistants: 'the assistants', equipment: 'the gear list', unavailability: 'days off', seasons: 'seasons', settings: 'board settings' };
 
   // true = allowed; a sentence = refused (the board puts the change back and shows the sentence)
+  // 071: a manager or supervisor who also shoots cannot change his own past shoots (the database refuses it too): My bill instead
+  function ownPast(key, before, after) {
+    if (key !== 'events' || !['manager', 'supervisor'].includes(window.__mutosRole)) return true;
+    const A2 = window.__boardApi, me = window.__mutosMe; if (!A2 || !me) return true;
+    const d = new Date(), today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    if (!((before && before.date && before.date < today) || (after && after.date && after.date < today))) return true;
+    const st = A2.state(), norm = s => String(s || '').trim().toLowerCase();
+    const mine = new Set(st.shooters.concat(st.assistants).filter(p => (me.personKey && norm(p.name) === me.personKey) || (p.email && norm(p.email) === me.email)).map(p => p.id));
+    if (!mine.size) return true;
+    const who = ev => !ev ? [] : (ev.assignments || []).map(a => a.memberId).concat(ev.assistantIds || []).filter(x => mine.has(x)).sort().join(',');
+    if (!who(before) && !who(after)) return true;
+    const same = (k) => JSON.stringify((before || {})[k] ?? null) === JSON.stringify((after || {})[k] ?? null);
+    if (before && after && who(before) === who(after) && same('eventType') && same('billAdj') && same('date') && same('status')) return true;
+    return 'Changes to your own past shoot go to Ravi: use My bill. Put back.';
+  }
   function allowWrite(key, id, before, after) {
+    const own = ownPast(key, before, after); if (own !== true) return own;
     if (!isSup()) return true;
     if (key !== 'events') return 'Only Ravi or the manager can change ' + (WHAT[key] || 'that') + ', so it was put back.';
     if (!after) return canDelete(id) ? true : 'Only Ravi or the manager can delete a shoot (you can delete one you added in the last hour), so it was put back.';

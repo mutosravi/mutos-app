@@ -150,9 +150,11 @@ a.ww-loc small { color: #f3d58e; }
   let me, c;
   try { me = await app.me(); } catch (e) { $('count').innerHTML = '<span class="err">Could not reach the app. Check your internet and reload.</span>'; return; }
   if (!me || !me.role) { location.replace('/'); return; }
-  if (!['crew', 'owner', 'manager'].includes(me.role)) { location.replace(app.homeFor(me.role)); return; }
+  // a manager / supervisor / gear manager who also shoots opens his own page with ?me=1 (071: his own bill)
+  const selfView = new URLSearchParams(location.search).get('me') === '1' && !!me.personKey && me.role !== 'crew';
+  if (!['crew', 'owner', 'manager'].includes(me.role) && !selfView) { location.replace(app.homeFor(me.role)); return; }
   c = await app.client();
-  const staff = me.role === 'owner' || me.role === 'manager';
+  const staff = (me.role === 'owner' || me.role === 'manager') && !selfView;
   $('who').textContent = me.email;
   if (staff) $('to-board').hidden = false;
   if (!staff) $('nav-home').hidden = false; // the team home (me.html): attendance, work, requests, profile

@@ -146,7 +146,7 @@
     { k: 'shoots', ic: 'board', title: 'Shoots desk', cls: 'main', tools: [
       ['board', 'board', 'Shoot board', 'main'], ['mine', 'person', 'My shoots'], ['sb-new-wedding', 'plus', 'New client'], ['sb-manage-shooters', 'crew', 'Crew'], ['sb-manage-assistants', 'person', 'Assistants'],
       ['sb-rentals', 'truck', 'Rentals'], ['sb-callsheet', 'sheet', 'Call sheet'], ['sb-prewed', 'ring', 'Pre-wedding'], ['sb-planner', 'drone', 'Drones & freelancers'],
-      ['sb-workload', 'bars', 'Workload'], ['sb-billing', 'rupee', 'Billing', '', 'owner'], ['sync', 'sync', 'Sync Team Alignment'], ['/crew.html?preview=1', 'eye', 'Crew view'], ['sb-history', 'list', 'History']] },
+      ['sb-workload', 'bars', 'Workload'], ['sb-billing', 'rupee', 'Billing', '', 'owner'], ['/crew.html?me=1&tab=bill', 'rupee', 'My bill', '', 'mybill'], ['sync', 'sync', 'Sync Team Alignment'], ['/crew.html?preview=1', 'eye', 'Crew view'], ['sb-history', 'list', 'History']] },
     { k: 'work', ic: 'film', title: 'Work desk', tools: [
       ['/desk.html', 'film', 'Jobs', 'main'], ['/desk.html?tab=today', 'log', 'Daily reports'], ['/desk.html?tab=month', 'bars', 'Month'], ['/desk.html?tab=drives', 'drive', 'Drives'], ['/cards.html', 'card', 'Cards']] },
     { k: 'gear', ic: 'box', title: 'Gear desk', tools: [
@@ -162,11 +162,11 @@
     { k: 'settings', ic: 'settings', title: 'Options' }
   ];
   // what a supervisor gets from each desk (the rest he cannot change, see supervisor.js and 012_supervisor.sql)
-  const SUP = { shoots: ['board', 'sb-new-wedding', 'sb-callsheet', 'sb-history'], work: ['/desk.html', '/desk.html?tab=today', '/desk.html?tab=month', '/desk.html?tab=drives', '/cards.html'], clients: ['clients', 'clientdata'] };
+  const SUP = { shoots: ['board', 'sb-new-wedding', 'sb-callsheet', 'sb-history', '/crew.html?me=1&tab=bill'], work: ['/desk.html', '/desk.html?tab=today', '/desk.html?tab=month', '/desk.html?tab=drives', '/cards.html'], clients: ['clients', 'clientdata'] };
   const desks = () => sup() ? DESKS.filter(d => SUP[d.k]) : DESKS;
   function deskTools(d) {
     const a = api();
-    return (d.tools || []).filter(([k, , , , only]) => (k !== 'sync' || (a && a.canSyncTeam())) && (only !== 'owner' || who.role === 'owner') && (only !== 'att' || who.role === 'owner' || who.role === 'manager') && (!sup() || (SUP[d.k] || []).includes(k)));
+    return (d.tools || []).filter(([k, , , , only]) => (k !== 'sync' || (a && a.canSyncTeam())) && (only !== 'owner' || who.role === 'owner') && (only !== 'mybill' || (!!who.personKey && who.role !== 'owner')) && (only !== 'att' || who.role === 'owner' || who.role === 'manager') && (!sup() || (SUP[d.k] || []).includes(k)));
   }
   // one line under each desk card: what needs attention there
   function deskLine(d, ctx) {

@@ -83,6 +83,9 @@
         // same team home and attendance, plus his shoots (21 Nov 2026, Ravi: "Rishu Shukla is unable to see his shoots")
         desired.forEach((p, e) => { const r = cur.get(e); if (r && !['crew', 'staff'].includes(r.role)) return; if (!r || r.role !== 'crew' || r.person_key !== p.key || r.display_name !== p.name) ups.push({ email: e, role: 'crew', person_key: p.key, display_name: p.name }); });
         if (ups.length) { const { error: e2 } = await c.from('members').upsert(ups); if (e2) throw e2; }
+        // a manager / supervisor / co-admin / gear manager who also shoots: linked to his name so he sees his own bill (071); role unchanged
+        for (const r of rows) { if (!['manager', 'coadmin', 'supervisor', 'gear'].includes(r.role)) continue; const p = desired.get(r.email), want = p ? p.key : null;
+          if ((r.person_key || null) !== want) { const { error: e5 } = await c.from('members').update({ person_key: want }).eq('email', r.email); if (e5) throw e5; } }
         const gone = rows.filter(r => r.role === 'crew' && !desired.has(r.email)).map(r => r.email);
         if (gone.length) {
           // off the board's crew list: someone still on People keeps an office login ('staff'); the rest lose the crew login
