@@ -31,7 +31,7 @@ async function handle(d, who = OWNER) {
     // 073: bills till date (same rules as the SQL)
     if (d.fn === 'pay_bill_make') { const m = members.get(who) || {}, k = money(who) ? d.args.p_key : m.person_key;
       if (!k) return { data: { error: 'Only a team member signed in with his own Gmail can make a bill.' }, error: null };
-      if (d.args.p_upto > new Date().toISOString().slice(0, 10)) return { data: { error: 'A bill can only go up to today.' }, error: null };
+      if (d.args.p_upto > new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)) return { data: { error: 'A bill can only go up to today.' }, error: null };
       if ([...payBills.values()].some(b => b.person_key === k && b.status === 'pending')) return { data: { error: 'A bill is already waiting for Muto\'s. Wait for it, or withdraw it first.' }, error: null };
       const w = [...billReqs.values()].filter(r => r.person_key === k && r.status === 'pending' && r.kind !== 'accept').length;
       if (!money(who) && w) return { data: { error: w + ' correction request' + (w === 1 ? ' is' : 's are') + ' still waiting. Make the bill after Muto\'s answers, or withdraw them.' }, error: null };
@@ -254,7 +254,7 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(!!sent && sent.other_key === ids.kb && sent.note === 'he came instead' , 'sent for approval: switch with ' + ids.nb);
   await q.waitForFunction(() => /Waiting/.test(document.getElementById('bl-rq').textContent));
   await q.click('#bl-make'); await q.waitForSelector('#mb-go'); await q.click('#mb-go');
-  ok(/correction request is still waiting/.test(await q.locator('.sheet .berr').innerText()), 'no bill while a correction request waits');
+  { const bt = await q.locator('.sheet .berr').innerText(); ok(/correction request is still waiting/.test(bt), 'no bill while a correction request waits (' + bt + ')'); }
   await q.click('.sheet [data-x]');
   // withdraw it
   await q.click('#bl-rq [data-bw]'); await q.waitForFunction(() => !document.querySelector('#bl-rq [data-bw]'));
