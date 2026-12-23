@@ -142,7 +142,7 @@ window.MutosBill = function (o) {
       if (!d) { toast('Pick the date.', true); return; }
       if (!picked && !typed) { toast('Pick the shoot, or "Not in this list".', true); return; }
       const p = { kind: 'add', ev_date: d, ev_type: type, rec_id: role().rec, kit: kit && !!role().shooter, note: q('#as-note').value.trim(), amount: amt() };
-      if (picked) { p.event_id = picked.id; const i = q('#as-i'); if (i && i.value) { p.other_key = i.value; p.other_name = i.options[i.selectedIndex].text; } }
+      if (picked) { p.event_id = picked.id; p.ev_name = picked.name; p.ev_slot = picked.slot; const i = q('#as-i'); if (i && i.value) { p.other_key = i.value; p.other_name = i.options[i.selectedIndex].text; } }
       else { p.ev_name = q('#as-n').value.trim(); p.ev_slot = slot; if (!p.ev_name) { toast('Type the shoot\'s name.', true); return; } }
       if (await send(p, bg)) toast('Sent to Muto\'s.');
     });
