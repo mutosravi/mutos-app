@@ -1855,16 +1855,12 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   const rowId = await owner.$$eval('#sb-manage-list .sb-manage-row[data-id]', (rs, n) => (rs.find(r => (r.querySelector('.sb-manage-name') || {}).textContent.trim().startsWith(n)) || {}).dataset.id, who[0]);
   await owner.click('#sb-manage-list .sb-manage-row[data-id="' + rowId + '"] .act-prof'); await owner.waitForSelector('#pf-bill');
   const prof = await owner.textContent('.sb-modal');
-  ok(prof.includes(who[0]) && prof.includes('Coming up') && /upcoming/.test(prof) && /season earnings/.test(prof), 'Crew → profile: one screen with roles, upcoming shoots, days off, season earnings (' + who[0] + ')');
+  ok(prof.includes(who[0]) && prof.includes('Coming up') && /upcoming/.test(prof) && /not billed yet/.test(prof), 'Crew → profile: one screen with roles, upcoming shoots, days off, not billed yet (' + who[0] + ')');
   if (process.env.SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'profile.png') });
-  await owner.click('#pf-bill'); await owner.waitForSelector('#pb-print');
+  await owner.click('#pf-bill'); await owner.waitForSelector('#pb-copy');
   if (process.env.SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'bill.png') });
   const billRows = await owner.$$eval('.sb-modal .sb-table tbody tr', r => r.length);
-  ok(billRows >= 2 && /₹/.test(await owner.textContent('.sb-modal .sb-table')), 'Bill lists each shoot with date, type and rate, and the total');
-  const [pop] = await Promise.all([owner.context().waitForEvent('page'), owner.click('#pb-print')]);
-  await pop.waitForLoadState(); const pt = await pop.textContent('body');
-  ok(pt.includes('Shoot bill') && pt.includes(who[0]) && /Total|shoots ·/.test(pt), 'Print / PDF opens a clean bill page');
-  await pop.close();
+  ok(billRows >= 2 && /₹/.test(await owner.textContent('.sb-modal .sb-table')), 'Bill lists what is not billed yet with date, type and rate, and the total');
   await owner.click('#pb-back'); await owner.waitForSelector('#pf-sched'); await owner.click('#pf-back'); await owner.waitForSelector('#sb-manage-list');
   ok(true, 'Back returns to the crew list');
 

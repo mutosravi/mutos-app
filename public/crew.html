@@ -53,6 +53,13 @@ a.ww-loc small { color: #f3d58e; }
 .bpick { display: block; width: 100%; text-align: left; border: 2px solid var(--sand); background: var(--surface); border-radius: 12px; padding: 10px 12px; margin-top: 6px; font: inherit; color: var(--ink); cursor: pointer; }
 .bpick.on { border-color: var(--ink); } .bpick small { display: block; opacity: .75; }
 .bpart-h { font-size: 13px; font-weight: 700; margin: 4px 0 6px; }
+.bwait { display: flex; align-items: center; gap: 10px; background: var(--honey-soft, #f6ecd2); border-radius: 14px; padding: 10px 12px; margin: 8px 0; }
+.bwait.no { background: var(--no-bg, #fbe2dc); } .bwait > div { flex: 1; } .bwait small { display: block; font-size: 12.5px; opacity: .8; }
+.badj .bn b { font-weight: 700; } .badj { border-left: 3px solid var(--honey, #c9a227); }
+.bbill { background: var(--surface); border-radius: 14px; padding: 10px 12px; margin-top: 6px; box-shadow: var(--shadow); }
+.bbill summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; } .bbill summary::-webkit-details-marker { display: none; }
+.bbill summary > div { flex: 1; } .bbill summary small { display: block; font-size: 12.5px; opacity: .75; } .bbill .bparts { margin: 10px 0 6px; }
+.bbill .bline { margin-top: 6px; font-weight: 400; font-size: 13.5px; gap: 8px; } .bbill .bline small { opacity: .7; } .bmsum { margin: 8px 0; }
 .bparts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .bparts div { background: var(--surface); border-radius: 14px; padding: 10px; box-shadow: var(--shadow); }
 .bparts span, .bparts em { display: block; font-size: 12px; font-style: normal; opacity: .7; } .bparts b { display: block; font-size: 16px; font-weight: 800; }
@@ -117,11 +124,14 @@ a.ww-loc small { color: #f3d58e; }
     <div id="aw-list"></div>
   </section>
   <section id="tab-bill" hidden>
-    <h2 class="h2" style="margin-top:22px">My bill</h2><div class="bseg" id="bl-seasons"></div>
+    <h2 class="h2" style="margin-top:22px">My bill</h2>
     <div class="bsum" id="bl-sum"></div>
-    <div id="bl-parts"></div>
-    <div class="bacts" id="bl-acts"><button type="button" class="chip" id="bl-add">＋ Add a shoot</button><button type="button" class="chip" id="bl-exp">＋ Add expense</button><button type="button" class="chip yes" id="bl-ok">✓ My bill is correct</button></div>
+    <div class="bacts" id="bl-acts"><button type="button" class="chip yes" id="bl-make">Make my bill</button><button type="button" class="chip" id="bl-add">＋ Add a shoot</button><button type="button" class="chip" id="bl-exp">＋ Add expense</button></div>
+    <div id="bl-wait"></div>
+    <h2 class="h2">Not billed yet</h2>
     <div id="bl-rows"></div>
+    <h2 class="h2" id="bl-bills-h" hidden>My bills</h2>
+    <div id="bl-bills"></div>
     <h2 class="h2" id="bl-rq-h" hidden>Requests</h2>
     <div id="bl-rq"></div>
   </section>
@@ -162,7 +172,7 @@ a.ww-loc small { color: #f3d58e; }
   if (!staff) c.from('employees').select('email').eq('email', me.email).maybeSingle().then(r => { if (r && r.data) $('nav-work').hidden = false; }).catch(() => {});
 
   // ---------- what is on screen ----------
-  let feeds = null, current = null, row = null, statusBy = new Map(), aways = [], desk = [], billReqs = [], bill = null, billData = null;
+  let feeds = null, current = null, row = null, statusBy = new Map(), aways = [], desk = [], billReqs = [], bill = null, billData = null, billsMine = [];
   const viewOnly = () => staff; // staff preview what crew see; answers come only from the crew member
   const myKey = () => staff ? current : me.personKey;
   const today = () => dstr(new Date());
@@ -185,7 +195,7 @@ a.ww-loc small { color: #f3d58e; }
       row = data;
     }
     const key = myKey();
-    statusBy = new Map(); aways = []; billData = null; billReqs = [];
+    statusBy = new Map(); aways = []; billData = null; billReqs = []; billsMine = [];
     if (key) {
       const [st, aw] = await Promise.all([
         c.from('crew_status').select('*').eq('person_key', key),
@@ -197,7 +207,8 @@ a.ww-loc small { color: #f3d58e; }
       desk = gl.error ? [] : gl.data; // entries the Gear desk made about this person
       st.data.forEach(r => statusBy.set(r.event_id, r));
       { const br = await c.from('bill_requests').select('*').eq('person_key', key).order('created_at', { ascending: false }).limit(300); billReqs = br.error ? [] : br.data; }
-      { const bb = await c.from('crew_bills').select('data').eq('person_key', key).maybeSingle(); billData = !bb.error && bb.data ? bb.data.data : null; } // his bill (070): never on the crew page itself, so managers cannot read it
+      { const bb = await c.from('crew_bills').select('data').eq('person_key', key).maybeSingle(); billData = !bb.error && bb.data ? bb.data.data : null; }
+      { const pb = await c.from('pay_bills').select('*').eq('person_key', key).order('made_at', { ascending: false }).limit(200); billsMine = pb.error ? [] : pb.data; } // his bills (073) // his bill (070): never on the crew page itself, so managers cannot read it
       aways = aw.data;
     }
   }
@@ -386,7 +397,7 @@ a.ww-loc small { color: #f3d58e; }
 
   // ---------- page ----------
   function render() {
-    { const b = billData; $('nav-bill').hidden = !(b && b.seasons && b.seasons.length); $('nav-bill-n').hidden = !billReqs.some(r => r.status === 'pending' && r.kind !== 'accept'); if (!$('tab-bill').hidden && bill) bill.render(); }
+    { const b = billData; $('nav-bill').hidden = !((b && ((b.unbilled && b.unbilled.length) || (b.roles && b.roles.length))) || billsMine.length); $('nav-bill-n').hidden = !billReqs.some(r => r.status === 'pending' && r.kind !== 'accept'); if (!$('tab-bill').hidden && bill) bill.render(); }
     const t = today(), tmr = addDays(t, 1);
     const all = (row && row.data && row.data.shoots) || [];
     const shoots = all.filter(s => s.date >= t), past = all.filter(s => s.date < t);
@@ -531,7 +542,7 @@ a.ww-loc small { color: #f3d58e; }
       else if (k === 'call') location.href = tel(sp);
     }));
   }
-  if (window.MutosBill) bill = window.MutosBill({ c, me, $, esc, toast, today, dayName, stamp, viewOnly, getRow: () => row, getBill: () => billData, getReqs: () => billReqs, refresh: () => refresh() });
+  if (window.MutosBill) bill = window.MutosBill({ c, me, $, esc, toast, today, dayName, stamp, viewOnly, getRow: () => row, getBill: () => billData, getBills: () => billsMine, getReqs: () => billReqs, refresh: () => refresh() });
   function showTab(t) {
     document.querySelectorAll('.bnav .tab').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     $('tab-home').hidden = t !== 'home'; $('tab-shoots').hidden = t !== 'shoots'; $('tab-away').hidden = t !== 'away'; $('tab-bill').hidden = t !== 'bill';

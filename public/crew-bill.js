@@ -1,16 +1,20 @@
-// My bill on crew.html (23 Dec 2026, Ravi: "all shooters billing needs to be done … in app only"; 069_bill_requests.sql).
-// The bill comes from the person's crew_feed page (data.bill, built by the board's billFeedFor). He asks for corrections
-// (didn't do it, switched, make it full, +1 short, add a shoot) or accepts the bill; only the admin approves, on the board.
+// My bill on crew.html (23 Dec 2026, Ravi: "all shooters billing needs to be done … in app only"; 069, 072, 073).
+// What is not billed yet comes from crew_bills (built by the admin's board, billFeedFor); his bills from pay_bills. He asks for
+// corrections (didn't do it, switched, make it full, +1 short, own kit, add a shoot, expense) and makes his bill up to any day;
+// only the admin approves. Each approved bill is paid in 3 parts (50 / 25 / 25).
 window.MutosBill = function (o) {
-  // o: { c, me, $, esc, toast, today, dayName, stamp, viewOnly, getRow, getReqs, refresh }
+  // o: { c, me, $, esc, toast, today, dayName, stamp, viewOnly, getRow, getBill, getBills, getReqs, refresh }
   const { c, me, $, esc, toast, today, dayName, stamp } = o;
   const inr = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
   const KIND = { not_done: 'Didn\'t do it', switch: 'Switched', full: 'Make it full', extra: '+1 short', add: 'Added shoot', kit: 'Own kit', expense: 'Expense', accept: 'Bill accepted' };
   const EXP = { travel: 'Travel', fuel: 'Fuel', food: 'Food', stay: 'Stay', parking: 'Parking', gear: 'Gear rent', other: 'Other' };
   const STP = { pending: ['Waiting', 'wait'], approved: ['Approved', 'ok'], declined: ['Declined', 'no'], withdrawn: ['Withdrawn', 'mute'] };
-  let season = null;
-  const billOf = () => (o.getBill && o.getBill()) || { seasons: [], roles: [], crew: [] };
+  const billOf = () => (o.getBill && o.getBill()) || { unbilled: [], roles: [], crew: [] };
   const roleOf = rec => (billOf().roles || []).find(r => r.rec === rec);
+  const billsOf = () => (o.getBills && o.getBills()) || [];
+  const partsOf = b => [0.5, 0.25, 0.25].map((sh, n) => ({ i: 'i' + (n + 1), pct: sh * 100, amt: n < 2 ? Math.round(b.total * sh) : Math.round(b.total) - Math.round(b.total * 0.5) - Math.round(b.total * 0.25), paid: !!(b.paid || {})['i' + (n + 1)] }));
+  const dueOf = b => b.status === 'approved' ? partsOf(b).filter(x => !x.paid).reduce((n, x) => n + x.amt, 0) : 0;
+  const lineType = l => l.kind === 'shoot' ? (/^full/.test(l.type || '') ? 'Full' : 'Short') + (/\+(\d+)/.test(l.type || '') ? ' + ' + l.type.split('+')[1] + ' short' : '') : l.kind === 'exp' ? 'Expense · ' + (l.type || '') : 'Correction';
   function sheet(html) {
     const bg = document.createElement('div'); bg.className = 'sheet-bg';
     bg.innerHTML = '<div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
@@ -24,63 +28,80 @@ window.MutosBill = function (o) {
     toast(msg, true);
     if (!bg) return;
     let e = bg.querySelector('.berr');
-    if (!e) { e = document.createElement('p'); e.className = 'err berr'; const go = bg.querySelector('#bm-go, #as-go, #ex-go'); (go ? go.parentNode : bg.querySelector('.sheet')).insertBefore(e, go || null); }
+    if (!e) { e = document.createElement('p'); e.className = 'err berr'; const go = bg.querySelector('#bm-go, #as-go, #ex-go, #mb-go'); (go ? go.parentNode : bg.querySelector('.sheet')).insertBefore(e, go || null); }
     e.textContent = msg;
   }
-  async function send(p, bg) {
-    if (o.viewOnly()) { toast('Preview only.'); return false; }
-    const row = o.getRow(), go = bg && bg.querySelector('#bm-go, #as-go, #ex-go');
-    if (go) { if (go.disabled) return false; go.disabled = true; go.dataset.t = go.textContent; go.textContent = 'Sending…'; }
+  async function call(fn, args, bg) {
+    if (o.viewOnly()) { toast('Preview only.'); return null; }
+    const go = bg && bg.querySelector('#bm-go, #as-go, #ex-go, #mb-go');
+    if (go) { if (go.disabled) return null; go.disabled = true; go.dataset.t = go.textContent; go.textContent = 'Sending…'; }
     let data = null, error = null;
-    try { ({ data, error } = await c.rpc('bill_request_add', { p: Object.assign({ name: (row && row.name) || me.name, season }, p) })); }
-    catch (e) { error = { message: 'No connection. Try again.' }; }
+    try { ({ data, error } = await c.rpc(fn, args)); } catch (e) { error = { message: 'No connection. Try again.' }; }
     if (go) { go.disabled = false; go.textContent = go.dataset.t; }
-    if (error || (data && data.error)) { fail(bg, (data && data.error) || (/bill_request/.test(error.message || '') ? 'Bill requests are not ready yet. Ask Muto\'s.' : error.message || 'Could not send. Try again.')); return false; }
+    if (error || (data && data.error)) { fail(bg, (data && data.error) || (/bill_request|pay_bill/.test(error.message || '') ? 'Bills are not ready yet. Ask Muto\'s.' : error.message || 'Could not send. Try again.')); return null; }
     if (bg) bg.remove();
     try { await o.refresh(); } catch (e) {}
-    return true;
+    return data || {};
   }
+  const send = async (p, bg) => !!(await call('bill_request_add', { p: Object.assign({ name: (o.getRow() && o.getRow().name) || me.name }, p) }, bg));
   function render() {
-    const ss = billOf().seasons || [], reqsAll = o.getReqs();
-    if (!ss.length) { $('bl-rows').innerHTML = '<div class="empty">No shoots on your bill yet.</div>'; $('bl-sum').innerHTML = ''; $('bl-seasons').innerHTML = ''; $('bl-acts').hidden = true; return; }
+    const B = billOf(), rows = (B.unbilled || []).slice().sort((a, b) => a.date.localeCompare(b.date)), t = today(), reqs = o.getReqs().filter(r => r.kind !== 'accept');
+    const bills = billsOf().slice().sort((a, b) => String(b.made_at).localeCompare(String(a.made_at)));
+    const waiting = bills.find(b => b.status === 'pending'), done = bills.filter(b => b.status === 'approved'), lastNo = bills.find(b => b.status === 'declined' && (!done[0] || b.made_at > done[0].made_at));
+    const pend = reqs.filter(r => r.status === 'pending'), unbilled = rows.reduce((n, r) => n + (r.amt || 0), 0), due = done.reduce((n, b) => n + dueOf(b), 0);
+    $('bl-sum').innerHTML = '<div><b>' + inr(unbilled) + '</b><span>not billed yet</span></div><div><b>' + inr(due) + '</b><span>to be paid</span></div><div><b>' + pend.length + '</b><span>waiting</span></div>';
     $('bl-acts').hidden = false;
-    const t = today();
-    if (!season || !ss.some(x => x.id === season)) season = (ss.slice().reverse().find(x => x.rows.some(r => r.date <= t)) || ss[ss.length - 1]).id;
-    const S = ss.find(x => x.id === season);
-    $('bl-seasons').innerHTML = ss.length > 1 ? ss.map(x => '<button type="button" data-bs="' + esc(x.id) + '" class="' + (x.id === season ? 'on' : '') + '">' + esc(x.label) + '</button>').join('') : '<span class="sub">' + esc(S.label) + '</span>';
-    $('bl-seasons').querySelectorAll('[data-bs]').forEach(x => x.addEventListener('click', () => { season = x.dataset.bs; render(); }));
-    const reqs = reqsAll.filter(r => r.season === season || (!r.season && S.rows.some(x => x.id === r.event_id)));
-    const pend = reqs.filter(r => r.status === 'pending' && r.kind !== 'accept');
-    const acc = reqs.find(r => r.kind === 'accept');
-    const accepted = acc && Math.round(Number(acc.amount)) === Math.round(S.total);
-    $('bl-sum').innerHTML = '<div><b>' + (S.missing ? '—' : inr(S.total)) + '</b><span>' + (S.missing ? 'rate not set' : 'total') + '</span></div><div><b>' + S.rows.length + '</b><span>shoots</span></div><div><b>' + pend.length + '</b><span>waiting</span></div>';
-    const parts = S.parts || [{ pct: 50, amt: Math.round(S.total * 0.5) }, { pct: 25, amt: Math.round(S.total * 0.25) }, { pct: 25, amt: Math.round(S.total * 0.25) }];
-    $('bl-parts').innerHTML = S.missing ? '' : '<div class="bpart-h">Paid in 3 parts</div><div class="bparts">' + parts.map((x, i) => '<div class="' + (x.paid ? 'paid' : '') + '"><span>' + ['1st', '2nd', '3rd'][i] + ' · ' + x.pct + '%</span><b>' + inr(x.amt) + '</b><em>' + (x.paid ? '✓ Paid' : 'Not paid yet') + '</em></div>').join('') + '</div>';
-    const ok = $('bl-ok');
-    ok.textContent = accepted ? '✓ Accepted ' + inr(acc.amount) : '✓ My bill is correct';
-    ok.disabled = !!accepted || !!pend.length || !!S.missing;
-    $('bl-rows').innerHTML = S.rows.slice().sort((a, b) => a.date.localeCompare(b.date)).map(r => {
-      if (r.exp) return '<div class="brow bexp" data-brow="' + esc(r.id) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>Expense</span></div><div class="ba">' + inr(r.amt) + '</div><span class="bm" aria-hidden="true"></span></div>';
-      const rq = reqs.filter(q => q.event_id === r.id && q.kind !== 'accept' && q.status === 'pending');
+    $('bl-make').disabled = !!waiting;
+    $('bl-wait').innerHTML = (waiting ? '<div class="bwait"><div><b>Bill up to ' + esc(dayName(waiting.upto)) + '</b><small>' + (waiting.asked_total != null ? inr(waiting.asked_total) + ' · ' : '') + 'Waiting for Muto\'s · ' + esc(stamp(waiting.made_at)) + '</small></div>' + (o.viewOnly() ? '' : '<button type="button" class="linkbtn" id="bl-wd">Withdraw</button>') + '</div>' : '') +
+      (lastNo ? '<div class="bwait no"><div><b>Bill up to ' + esc(dayName(lastNo.upto)) + ' not approved</b><small>Muto\'s: ' + esc(lastNo.why || '') + '</small></div></div>' : '');
+    $('bl-rows').innerHTML = rows.map(r => {
+      const amt = (r.kind === 'shoot' && r.rate == null) ? '—' : (r.amt < 0 ? '−' + inr(-r.amt) : inr(r.amt));
+      if (r.kind === 'exp') return '<div class="brow bexp" data-brow="' + esc(r.k) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>Expense</span></div><div class="ba">' + amt + '</div><span class="bm" aria-hidden="true"></span></div>';
+      if (r.kind === 'adj') return '<div class="brow badj" data-brow="' + esc(r.k) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>' + (r.gone ? 'Billed before, now taken off' : 'Billed ' + inr(r.was) + ', now ' + inr(r.now)) + '</span></div><div class="ba">' + amt + '</div><span class="bm" aria-hidden="true"></span></div>';
+      const rq = pend.filter(q => q.event_id === r.id);
       const type = (r.full ? 'Full' + (r.made ? ' (made full)' : '') : 'Short' + (r.madeShort ? ' (made short)' : '')) + (r.extra ? ' + ' + r.extra + ' short' : '');
-      return '<div class="brow" data-brow="' + esc(r.id) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>' + esc([r.slot, r.role, type].filter(Boolean).join(' · ')) + '</span>' +
-        rq.map(q => '<span class="pill wait">' + esc(KIND[q.kind]) + '</span>').join('') + '</div><div class="ba">' + (r.rate == null ? '—' : inr(r.amt)) + '</div>' +
-        (r.date <= t ? '<button type="button" class="bm" data-bm="' + esc(r.id) + '" aria-label="Correct ' + esc(r.shoot) + '">⋯</button>' : '<span class="bm" aria-hidden="true"></span>') + '</div>';
-    }).join('') || '<div class="empty">No shoots in this season.</div>';
+      return '<div class="brow" data-brow="' + esc(r.k) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>' + esc([r.slot, r.role, type].filter(Boolean).join(' · ')) + '</span>' +
+        rq.map(q => '<span class="pill wait">' + esc(KIND[q.kind]) + '</span>').join('') + '</div><div class="ba">' + amt + '</div>' +
+        (r.date <= t ? '<button type="button" class="bm" data-bm="' + esc(r.k) + '" aria-label="Correct ' + esc(r.shoot) + '">⋯</button>' : '<span class="bm" aria-hidden="true"></span>') + '</div>';
+    }).join('') || '<div class="empty">Nothing waiting to be billed.</div>';
+    $('bl-bills-h').hidden = !done.length;
+    $('bl-bills').innerHTML = done.map(b => '<details class="bbill"><summary><div><b>Bill ' + b.no + ' · ' + inr(b.total) + '</b><small>Up to ' + esc(dayName(b.upto)) + ' · ' + (b.lines || []).length + ' lines</small></div><span class="pill ' + (dueOf(b) ? 'wait' : 'ok') + '">' + (dueOf(b) ? inr(dueOf(b)) + ' due' : 'Paid') + '</span></summary>' +
+      '<div class="bparts">' + partsOf(b).map((x, i) => '<div class="' + (x.paid ? 'paid' : '') + '"><span>' + ['1st', '2nd', '3rd'][i] + ' · ' + x.pct + '%</span><b>' + inr(x.amt) + '</b><em>' + (x.paid ? '✓ Paid' : 'Not paid yet') + '</em></div>').join('') + '</div>' +
+      (b.lines || []).map(l => '<div class="bline"><span>' + esc(dayName(l.date)) + ' · ' + esc(l.shoot) + ' <small>' + esc(lineType(l)) + '</small></span><span>' + (l.amt < 0 ? '−' + inr(-l.amt) : inr(l.amt)) + '</span></div>').join('') + '</details>').join('');
     $('bl-rq-h').hidden = !reqs.length;
     $('bl-rq').innerHTML = reqs.map(q => {
-      const [l, k] = STP[q.status] || ['', ''], ev = S.rows.find(r => r.id === q.event_id) || {};
-      const what = KIND[q.kind] + (q.kind === 'expense' ? ' · ' + (EXP[q.exp_what] || 'Other') + ' · ' + inr(q.amount) : '') + (q.kind === 'switch' && q.other_name ? ': ' + q.other_name : '') + (q.kind === 'add' ? ': ' + (q.ev_name || ev.shoot || 'shoot') : '') + (q.kind === 'accept' ? ' · ' + inr(q.amount) : '');
-      const sub = q.kind === 'accept' ? '' : q.kind === 'expense' ? (q.ev_date ? dayName(q.ev_date) : '') + (q.ev_name ? ' · ' + q.ev_name : '') : (q.kind === 'add' ? (q.ev_date ? dayName(q.ev_date) : '') + (q.other_name ? ' · instead of ' + q.other_name : '') : (ev.shoot || '') + (ev.date ? ' · ' + dayName(ev.date) : ''));
+      const [l, k] = STP[q.status] || ['', ''], ev = rows.find(r => r.id === q.event_id) || {};
+      const what = KIND[q.kind] + (q.kind === 'expense' ? ' · ' + (EXP[q.exp_what] || 'Other') + ' · ' + inr(q.amount) : '') + (q.kind === 'switch' && q.other_name ? ': ' + q.other_name : '') + (q.kind === 'add' ? ': ' + (q.ev_name || ev.shoot || 'shoot') : '');
+      const sub = q.kind === 'expense' ? (q.ev_date ? dayName(q.ev_date) : '') + (q.ev_name ? ' · ' + q.ev_name : '') : (q.kind === 'add' ? (q.ev_date ? dayName(q.ev_date) : '') + (q.other_name ? ' · instead of ' + q.other_name : '') : [ev.shoot, q.ev_date ? dayName(q.ev_date) : ''].filter(Boolean).join(' · '));
       return '<div class="brq"><div><b>' + esc(what) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + (q.note ? '<small>“' + esc(q.note) + '”</small>' : '') + (q.why ? '<small>Muto\'s: ' + esc(q.why) + '</small>' : '') + '<small>' + esc(stamp(q.created_at)) + '</small></div>' +
-        '<span class="pill ' + k + '">' + esc(l) + '</span>' + (q.status === 'pending' && !o.viewOnly() && q.kind !== 'accept' ? '<button type="button" class="linkbtn" data-bw="' + esc(q.id) + '">Withdraw</button>' : '') + '</div>';
+        '<span class="pill ' + k + '">' + esc(l) + '</span>' + (q.status === 'pending' && !o.viewOnly() ? '<button type="button" class="linkbtn" data-bw="' + esc(q.id) + '">Withdraw</button>' : '') + '</div>';
     }).join('');
-    $('bl-rows').querySelectorAll('[data-bm]').forEach(x => x.addEventListener('click', () => rowMenu(S.rows.find(r => r.id === x.dataset.bm))));
-    $('bl-rq').querySelectorAll('[data-bw]').forEach(x => x.addEventListener('click', async () => {
-      const { data, error } = await c.rpc('bill_request_withdraw', { p_id: x.dataset.bw });
-      if (error || (data && data.error)) { toast((data && data.error) || error.message, true); return; }
-      toast('Withdrawn.'); o.refresh();
-    }));
+    $('bl-rows').querySelectorAll('[data-bm]').forEach(x => x.addEventListener('click', () => rowMenu(rows.find(r => r.k === x.dataset.bm))));
+    $('bl-rq').querySelectorAll('[data-bw]').forEach(x => x.addEventListener('click', async () => { if (await call('bill_request_withdraw', { p_id: x.dataset.bw })) toast('Withdrawn.'); }));
+    const wd = $('bl-wd'); if (wd) wd.addEventListener('click', async () => { if (await call('pay_bill_withdraw', { p_id: waiting.id })) toast('Bill withdrawn.'); });
+  }
+  // "Make my bill": everything not billed yet up to the day he picks (never the future); Muto's approves, the rest goes on the next bill
+  function makeBill() {
+    if (o.viewOnly()) { toast('Preview only.'); return; }
+    const rows = billOf().unbilled || [], t = today();
+    const bg = sheet('<h3>Make my bill</h3>' +
+      '<label class="bfield"><span>Up to</span><input type="date" class="in" id="mb-d" max="' + t + '" value="' + t + '"></label>' +
+      '<div id="mb-sum" class="bmsum"></div>' +
+      '<label class="bfield"><span>Note <span class="hint">(optional)</span></span><input class="in" id="mb-n" maxlength="300"></label>' +
+      '<button type="button" class="pillbtn" id="mb-go" style="margin-top:12px;width:100%">Send bill to Muto\'s</button><button type="button" class="pillbtn light" data-x style="margin-top:8px;width:100%">Cancel</button>');
+    const q = s => bg.querySelector(s);
+    const pick = () => { const d = q('#mb-d').value || t; return rows.filter(r => r.date <= d); };
+    const draw = () => { const l = pick(), tot = l.reduce((n, r) => n + (r.amt || 0), 0), miss = l.some(r => r.kind === 'shoot' && r.rate == null);
+      q('#mb-sum').innerHTML = l.length ? '<div class="bline"><span>' + l.filter(r => r.kind === 'shoot').length + ' shoots' + (l.some(r => r.kind === 'exp') ? ' · ' + l.filter(r => r.kind === 'exp').length + ' expenses' : '') + (l.some(r => r.kind === 'adj') ? ' · ' + l.filter(r => r.kind === 'adj').length + ' corrections' : '') + '</span><b>' + inr(tot) + '</b></div><small class="sub">Paid in 3 parts: 50% · 25% · 25%</small>' + (miss ? '<small class="sub">Some rates are not set yet: Muto\'s fills them before approving.</small>' : '') : '<p class="empty">Nothing to bill up to this date.</p>';
+      return { l, tot }; };
+    q('#mb-d').addEventListener('change', draw); draw();
+    q('#mb-go').addEventListener('click', async () => {
+      const d = q('#mb-d').value, x = draw();
+      if (!d) { fail(bg, 'Pick the last date of the bill.'); return; }
+      if (d > t) { fail(bg, 'A bill can only go up to today.'); return; }
+      if (!x.l.length) { fail(bg, 'Nothing to bill up to this date.'); return; }
+      if (await call('pay_bill_make', { p_key: null, p_name: (o.getRow() && o.getRow().name) || me.name, p_upto: d, p_total: x.tot, p_note: q('#mb-n').value.trim() || null }, bg)) toast('Bill sent to Muto\'s.');
+    });
   }
   function rowMenu(r) {
     if (!r) return;
@@ -165,7 +186,7 @@ window.MutosBill = function (o) {
   function addExpense() {
     if (o.viewOnly()) { toast('Preview only.'); return; }
     let what = '', ev = null;
-    const rows = ((billOf().seasons || []).find(x => x.id === season) || { rows: [] }).rows.filter(r => !r.exp);
+    const rows = (billOf().unbilled || []).filter(r => r.kind === 'shoot');
     const bg = sheet('<h3>Add expense</h3>' +
       '<label class="bfield"><span>Date</span><input type="date" class="in" id="ex-d" max="' + today() + '" value="' + today() + '"></label>' +
       '<div class="bfield"><span>For</span><div class="bseg wrap" id="ex-w">' + Object.keys(EXP).map(k => '<button type="button" data-v="' + k + '">' + EXP[k] + '</button>').join('') + '</div></div>' +
@@ -193,9 +214,6 @@ window.MutosBill = function (o) {
   }
   $('bl-exp').addEventListener('click', addExpense);
   $('bl-add').addEventListener('click', addShoot);
-  $('bl-ok').addEventListener('click', async () => {
-    const S = (billOf().seasons || []).find(x => x.id === season); if (!S) return;
-    if (await send({ kind: 'accept', amount: S.total })) toast('Accepted ' + inr(S.total) + '.');
-  });
+  $('bl-make').addEventListener('click', makeBill);
   return { render };
 };

@@ -39,6 +39,7 @@
   async function pushBills(c, want) {
     if (billOff) return;
     if (!billKnown) { const { data, error } = await c.from('crew_bills').select('person_key, data'); if (error) { if (/crew_bills|does not exist|schema cache/i.test(error.message || '')) { billOff = true; return; } throw error; } billKnown = new Map(data.map(r => [r.person_key, JSON.stringify(r.data)])); }
+    if (api.loadBills) await api.loadBills(); // bills till date (073): what is on an approved bill is not unbilled any more
     for (const p of want.values()) {
       let bill; try { bill = api.billFeedFor(p.keys); } catch (e) { continue; }
       const sig = JSON.stringify(bill); if (billKnown.get(p.key) === sig) continue;

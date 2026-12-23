@@ -264,7 +264,7 @@
     if (csum && csum.toCheck) needs.splice(Math.min(1, needs.length), 0, ['clients', 'lilac', csum.toCheck, 'Client itineraries', 'sent by clients · venues already on the board']);
     if (photoWait.length && !sup()) needs.push(['teamphotos', 'sand', photoWait.length, 'Profile photos to approve', 'clients see them once you approve']);
     if ((leadDue.due || leadDue.fresh) && !sup()) needs.splice(0, 0, ['leads', 'blush', leadDue.due + leadDue.fresh, leadDue.due ? 'Follow-ups due' : 'New enquiries', leadDue.due ? (leadDue.mine ? leadDue.mine + ' yours · ' : '') + 'enquiries to call back' + (leadDue.fresh ? ' · ' + leadDue.fresh + ' new' : '') : 'nobody has called them yet']);
-    if (billReqN && who && who.role === 'owner') needs.push(['billreq', 'sand', billReqN, 'Bill requests', 'from the team, to approve']);
+    if (billReqN && who && who.role === 'owner') needs.push(['billreq', 'sand', billReqN, 'Bills to approve', 'bills and corrections from the team']);
     if (phoneChanges.length && !sup()) needs.push(['phones', 'sand', phoneChanges.length, 'Phone numbers changed', 'by the team themselves']);
     if (csum && csum.payToCheck && !sup()) needs.splice(0, 0, ['paycheck', 'lilac', csum.payToCheck, 'Payments to check', 'clients said "we paid"']);
     if (csum && csum.requests && !sup()) needs.splice(0, 0, ['requests', 'peach', csum.requests, 'Service requests', 'clients asked for something more']);

@@ -11,7 +11,7 @@ bk.events.forEach(e => docs.set('events/' + e.id, { collection: 'events', id: e.
 bk.shooters.forEach(e => docs.set('shooters/' + e.id, { collection: 'shooters', id: e.id, data: e }));
 (bk.assistants || []).forEach(e => docs.set('assistants/' + e.id, { collection: 'assistants', id: e.id, data: e }));
 (bk.equipment || []).forEach(e => docs.set('gear/' + e.id, { collection: 'gear', id: e.id, data: e }));
-const members = new Map([[OWNER, { email: OWNER, role: 'owner' }]]), crewFeed = new Map(), billReqs = new Map(), crewBills = new Map(), rpcs = [];
+const members = new Map([[OWNER, { email: OWNER, role: 'owner' }]]), crewFeed = new Map(), billReqs = new Map(), crewBills = new Map(), payBills = new Map(), rpcs = [];
 const RATE_KEYS = ['rateShort', 'rateFull', 'rateShortKit', 'rateFullKit'];
 const money = who => { const m = members.get(who); return !!m && (m.role === 'owner' || m.role === 'coadmin'); };
 async function handle(d, who = OWNER) {
@@ -28,15 +28,32 @@ async function handle(d, who = OWNER) {
     if (d.fn === 'bill_request_decide') { const r = billReqs.get(d.args.p_id); if (!r || r.status !== 'pending') return { data: { error: 'Already decided.' }, error: null };
       if (!d.args.p_approve && !String(d.args.p_why || '').trim()) return { data: { error: 'Write why it is declined.' }, error: null };
       Object.assign(r, { status: d.args.p_approve ? 'approved' : 'declined', why: d.args.p_why, applied: d.args.p_applied, decided_at: new Date().toISOString() }); return { data: { ok: true }, error: null }; }
+    // 073: bills till date (same rules as the SQL)
+    if (d.fn === 'pay_bill_make') { const m = members.get(who) || {}, k = money(who) ? d.args.p_key : m.person_key;
+      if (!k) return { data: { error: 'Only a team member signed in with his own Gmail can make a bill.' }, error: null };
+      if (d.args.p_upto > new Date().toISOString().slice(0, 10)) return { data: { error: 'A bill can only go up to today.' }, error: null };
+      if ([...payBills.values()].some(b => b.person_key === k && b.status === 'pending')) return { data: { error: 'A bill is already waiting for Muto\'s. Wait for it, or withdraw it first.' }, error: null };
+      const w = [...billReqs.values()].filter(r => r.person_key === k && r.status === 'pending' && r.kind !== 'accept').length;
+      if (!money(who) && w) return { data: { error: w + ' correction request' + (w === 1 ? ' is' : 's are') + ' still waiting. Make the bill after Muto\'s answers, or withdraw them.' }, error: null };
+      const id = 'pb' + (payBills.size + 1); payBills.set(id, { id, person_key: k, name: d.args.p_name, upto: d.args.p_upto, asked_total: d.args.p_total, note: d.args.p_note, status: 'pending', lines: [], paid: {}, made_by: who, made_at: new Date().toISOString() }); return { data: { ok: true, id }, error: null }; }
+    if (d.fn === 'pay_bill_withdraw') { const b = payBills.get(d.args.p_id); if (!b || b.status !== 'pending') return { data: { error: 'Muto\'s already answered this bill.' }, error: null }; b.status = 'withdrawn'; return { data: { ok: true }, error: null }; }
+    if (d.fn === 'pay_bill_decide') { if (!money(who)) return { data: { error: 'Only the admin approves bills.' }, error: null }; const b = payBills.get(d.args.p_id); if (!b || b.status !== 'pending') return { data: { error: 'Already decided.' }, error: null };
+      if (!d.args.p_approve) { if (!String(d.args.p_why || '').trim()) return { data: { error: 'Write why it is declined.' }, error: null }; Object.assign(b, { status: 'declined', why: d.args.p_why, decided_at: new Date().toISOString() }); return { data: { ok: true }, error: null }; }
+      if (!Array.isArray(d.args.p_lines) || !d.args.p_lines.length) return { data: { error: 'Nothing to bill up to this date.' }, error: null };
+      const no = [...payBills.values()].filter(x => x.person_key === b.person_key && x.no).length + 1;
+      Object.assign(b, { status: 'approved', no, lines: d.args.p_lines, total: d.args.p_total, decided_at: new Date().toISOString() }); return { data: { ok: true, no }, error: null }; }
+    if (d.fn === 'pay_bill_paid') { if (!money(who)) return { data: { error: 'Only the admin marks bills paid.' }, error: null }; const b = payBills.get(d.args.p_id);
+      if (d.args.p_paid) b.paid = Object.assign({}, b.paid, { [d.args.p_part]: { on: new Date().toISOString().slice(0, 10) } }); else { b.paid = Object.assign({}, b.paid); delete b.paid[d.args.p_part]; } return { data: { ok: true }, error: null }; }
     return { data: null, error: null };
   }
-  const t = d.table === 'docs' ? docs : d.table === 'members' ? members : d.table === 'crew_feed' ? crewFeed : d.table === 'bill_requests' ? billReqs : d.table === 'crew_bills' ? crewBills : new Map();
+  const t = d.table === 'docs' ? docs : d.table === 'members' ? members : d.table === 'crew_feed' ? crewFeed : d.table === 'bill_requests' ? billReqs : d.table === 'crew_bills' ? crewBills : d.table === 'pay_bills' ? payBills : new Map();
   // the 070 rules: rates + payouts only for admin / co-admin; rates never stay on a person record; bills only admin / co-admin / himself
   if (d.table === 'docs' && !money(who)) {
     if (d.op === 'select') d.filters.push(['nin', 'collection', ['rates', 'seasons']]);
     if ((d.op === 'upsert' || d.op === 'insert') && d.rows.some(r => r.collection === 'rates' || r.collection === 'seasons')) return { data: null, error: { message: 'new row violates row-level security policy', code: '42501' } };
   }
   if (d.table === 'docs' && (d.op === 'upsert' || d.op === 'insert')) d.rows = d.rows.map(r => (r.collection === 'shooters' || r.collection === 'assistants') ? Object.assign({}, r, { data: Object.fromEntries(Object.entries(r.data).filter(([k]) => !RATE_KEYS.includes(k))) }) : r);
+  if (d.table === 'pay_bills') { const m = members.get(who) || {}; if (d.op === 'select' && !money(who)) d.filters.push(['eq', 'person_key', m.person_key || '__none']); if (d.op !== 'select') return { data: null, error: { message: 'permission denied', code: '42501' } }; }
   if (d.table === 'crew_bills') { const m = members.get(who) || {}; if (d.op === 'select' && !money(who)) d.filters.push(['eq', 'person_key', m.person_key || '__none']); if (d.op !== 'select' && !money(who)) return { data: null, error: { message: 'row-level security', code: '42501' } }; }
   const match = r => d.filters.every(([op, c, v]) => op === 'eq' ? r[c] === v : op === 'neq' ? r[c] !== v : op === 'nin' ? !v.includes(r[c]) : op === 'gte' ? String(r[c]) >= v : Array.isArray(v) ? v.includes(r[c]) : true);
   if (d.op === 'select') { let rows = [...t.values()].filter(match); if (d.range) rows = rows.slice(d.range[0], d.range[1] + 1); return { data: d.single ? rows[0] || null : rows, error: null, count: rows.length }; }
@@ -72,7 +89,7 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
     return { a: a.id, b: b.id, ka: A.normalizeName(a.name), kb: A.normalizeName(b.name), na: a.name, nb: b.name, e1, e2, e3 };
   });
   const feed = k => p.evaluate(k => window.__boardApi.billFeedFor([k]), k);
-  const season = (f, id) => (f.seasons.find(s => s.id === id) || { rows: [], total: 0 });
+  const season = (f, id) => { const [a, b] = id === 'S1-2026' ? ['2026-11-01', '2026-12-31'] : ['0000', '9999'], rows = (f.unbilled || []).filter(r => r.date >= a && r.date <= b); return { rows, total: rows.reduce((n, r) => n + r.amt, 0) }; };
   let f = await feed(ids.ka), S = season(f, 'S1-2026');
   ok(S.rows.length === 2 && S.total === 5500, 'the bill lists his November shoots: short ₹2,000 + full ₹3,500 = ₹' + S.total);
   ok(f.roles.length >= 1 && f.roles[0].short === 2000 && f.roles[0].full === 3500, 'his roles carry their rates');
@@ -135,8 +152,7 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(!!r.err, 'someone not on the shoot cannot mark own kit');
   await p.setViewportSize({ width: 1280, height: 420 });
   await p.addStyleTag({ content: '#sb-active-modal .sb-modal { max-height: 300px !important; }' });
-  await p.evaluate(() => document.getElementById('sb-billing').click()); await p.waitForSelector('#bl-season');
-  await p.selectOption('#bl-season', 'S1-2026'); await p.waitForTimeout(300);
+  await p.evaluate(() => document.getElementById('sb-billing').click()); await p.waitForSelector('#bl-req'); await p.waitForTimeout(300);
   const bl = await p.locator('.sb-modal table').first().innerText();
   ok(/own kit/.test(bl) && await p.locator('input.rate[data-f="rateShortKit"][data-id="' + ids.a + '"]').count() === 1, 'Billing & payouts: his own-kit shoots on their own row with own-kit rates');
   // editing a rate keeps the window where it was (Ravi: "always take page to the top")
@@ -152,18 +168,13 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
     await p.evaluate(id => { const x = window.__boardApi.state().shooters.find(s => s.id === id); x.rateShortKit = 3000; }, ids.a);
   } else ok(true, 'Billing window fits without scrolling here');
   await p.setViewportSize({ width: 1280, height: 900 });
-  await p.evaluate(() => { const x = document.querySelector('.sb-modal-overlay'); if (x) x.remove(); });
+  await p.evaluate(() => { const x = document.querySelector('.sb-modal-overlay'); if (x) x.remove(); document.querySelectorAll('style').forEach(st => { if (/max-height: 300px/.test(st.textContent)) st.remove(); }); });
 
-  // the 3 instalments (no dates): close the season and pay the 1st part
-  const parts = await p.evaluate(k => { const A = window.__boardApi, st = A.state(); let ss = st.seasons.find(x => x.id === 'S1-2026'); if (!ss) { ss = { id: 'S1-2026', closedOn: '', paid: {} }; st.seasons.push(ss); }
-    ss.closedOn = '2026-12-01'; ss.paid = Object.assign({}, ss.paid, { [k]: { i1: '2026-12-01' } }); return A.billFeedFor([k]).seasons.find(x => x.id === 'S1-2026'); }, ids.ka);
-  ok(parts.parts.length === 3 && parts.parts.map(x => x.pct).join() === '50,25,25' && parts.parts[0].amt + parts.parts[1].amt + parts.parts[2].amt - parts.total <= 1 && parts.parts[0].paid === 1 && !parts.parts[1].paid, 'his bill shows the 3 parts 50 / 25 / 25 with the 1st paid');
-  ok(!JSON.stringify(parts.parts).includes('2026-'), 'no due dates on his page');
-  // the crew page carries the bill
+  // the crew page carries what is not billed yet
   await p.evaluate(() => { window.__boardApi.save({ quiet: true }); window.MUTOS_APP.changed && window.MUTOS_APP.changed(); });
-  for (let i = 0; i < 40 && !(crewBills.get(ids.ka) && crewBills.get(ids.ka).data.seasons.some(x => x.parts && x.parts[0].paid)); i++) await sleep(250);
+  for (let i = 0; i < 40 && !(crewBills.get(ids.ka) && crewBills.get(ids.ka).data.unbilled); i++) await sleep(250);
   const cb = crewBills.get(ids.ka);
-  ok(!!(cb && cb.data.seasons.length), 'his bill is ready for his page (' + (cb ? cb.data.seasons.map(s => s.label + ' ₹' + s.total).join(', ') : 'none') + ')');
+  ok(!!(cb && cb.data.unbilled && cb.data.unbilled.length), 'his not-billed-yet list is ready for his page (' + (cb ? cb.data.unbilled.length + ' lines ₹' + cb.data.total : 'none') + ')');
 
   // the admin's window: approve one, decline one
   const now = new Date().toISOString();
@@ -191,7 +202,7 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await p.evaluate(() => document.getElementById('sb-billing').click()); await p.waitForSelector('#bl-req');
   ok(true, 'Billing & payouts has a Bill requests button');
   // Bill review: the admin corrects a verbal switch straight from the person's bill
-  await p.evaluate(k => window.__boardApi.openShooterBill(k, 'S1-2026'), ids.ka);
+  await p.evaluate(k => window.__boardApi.openShooterBill(k), ids.ka);
   await p.waitForSelector('.pb-type');
   const before = await feed(ids.ka);
   await p.screenshot({ path: path.join(process.env.SHOTS || '/var/tmp/shots', 'bill-person.png') });
@@ -204,11 +215,11 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await p.waitForSelector('.pb-t.on[data-ev="' + ids.e1 + '"][data-full="0"]');
   ok(season(await feed(ids.ka), 'S1-2026').total === season(before, 'S1-2026').total, 'Short again undoes it');
   // a full shoot made short for him (left early): the shoot stays full for the others
-  const fullEv = await p.evaluate(k => { const A = window.__boardApi; return A.billFeedFor([k]).seasons.find(s => s.id === 'S1-2026').rows.find(r => r.type === 'full'); }, ids.ka);
+  const fullEv = season(await feed(ids.ka), 'S1-2026').rows.find(r => r.kind === 'shoot' && r.type === 'full');
   if (fullEv) {
     await p.click('.pb-t[data-ev="' + fullEv.id + '"][data-full="0"]');
     await p.waitForSelector('.pb-t.on[data-ev="' + fullEv.id + '"][data-full="0"]');
-    const r2 = (await feed(ids.ka)).seasons.find(s => s.id === 'S1-2026').rows.find(r => r.id === fullEv.id);
+    const r2 = season(await feed(ids.ka), 'S1-2026').rows.find(r => r.id === fullEv.id);
     ok(r2.full === 0 && r2.madeShort === 1 && r2.extra === 0, 'a full shoot can be billed short for him ("made short"), extra shorts drop');
     ok(await p.evaluate(id => window.__boardApi.state().events.find(e => e.id === id).eventType, fullEv.id) === 'full', 'the shoot itself stays full');
     await p.click('.pb-t[data-ev="' + fullEv.id + '"][data-full="1"]');
@@ -228,11 +239,9 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(/₹/.test(tot), 'Bill tab: his season total (' + tot.replace(/\n/g, ' ') + ')');
   ok(await q.locator('#bl-rq .brq').count() === 2, 'his answered requests are listed, with Muto\'s reason');
   ok(/It ended by 3 pm/.test(await q.locator('#bl-rq').innerText()), 'he sees why one was declined');
-  const pt = await q.locator('#bl-parts').innerText();
-  ok(/Paid in 3 parts/.test(pt) && /1st · 50%/.test(pt) && /✓ Paid/.test(pt) && /3rd · 25%/.test(pt), 'Bill tab: "Paid in 3 parts" with the 1st marked paid (' + pt.replace(/\n/g, ' ') + ')');
+  ok(await q.locator('#bl-make').isVisible(), 'Bill tab: "Make my bill" is there');
   // ⋯ on a shoot → Make it full / Add a short
-  const first = q.locator('#bl-rows .brow').first();
-  await first.locator('.bm').click(); await q.waitForSelector('.sheet .bact');
+  await q.locator('#bl-rows button.bm[data-bm]').first().click(); await q.waitForSelector('.sheet .bact');
   const acts = await q.locator('.sheet .bact span').allInnerTexts();
   ok(acts.includes('I didn\'t do this') && acts.includes('Switched with…'), 'the shoot menu: ' + acts.join(' · '));
   await q.click('.sheet [data-k="switch"]'); await q.click('#bm-go');
@@ -242,9 +251,11 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await q.selectOption('#bm-who', ids.kb); await q.fill('#bm-note', 'he came instead'); await q.click('#bm-go');
   await q.waitForFunction(() => !document.querySelector('.sheet'));
   const sent = [...billReqs.values()].find(x => x.kind === 'switch');
-  ok(!!sent && sent.other_key === ids.kb && sent.note === 'he came instead' && sent.season, 'sent for approval: switch with ' + ids.nb);
+  ok(!!sent && sent.other_key === ids.kb && sent.note === 'he came instead' , 'sent for approval: switch with ' + ids.nb);
   await q.waitForFunction(() => /Waiting/.test(document.getElementById('bl-rq').textContent));
-  ok(await q.locator('#bl-ok').isDisabled(), '"My bill is correct" waits while a request is open');
+  await q.click('#bl-make'); await q.waitForSelector('#mb-go'); await q.click('#mb-go');
+  ok(/correction request is still waiting/.test(await q.locator('.sheet .berr').innerText()), 'no bill while a correction request waits');
+  await q.click('.sheet [data-x]');
   // withdraw it
   await q.click('#bl-rq [data-bw]'); await q.waitForFunction(() => !document.querySelector('#bl-rq [data-bw]'));
   ok(billReqs.get(sent.id).status === 'withdrawn', 'he can withdraw a waiting request');
@@ -275,22 +286,21 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(!!ex && ex.exp_what === 'fuel' && ex.amount === 600 && ex.note === 'Bike to Lucknow venue' && /^\d{4}-\d\d-\d\d$/.test(ex.ev_date), 'expense sent: fuel ₹600 with a note');
   await q.waitForFunction(() => /Expense · Fuel · ₹600/.test(document.getElementById('bl-rq').textContent));
   ok(true, 'he sees it waiting in his requests');
-  const exSeason = await p.evaluate(d => window.__boardApi.seasonOf ? window.__boardApi.seasonOf(d).id : null, ex.ev_date);
-  const exBefore = (await feed(ids.ka)).seasons.find(x => x.id === (exSeason || 'S1-2026'));
+  const exBefore = season(await feed(ids.ka), 'all');
   await p.evaluate(() => window.__boardApi.openBillRequests('pending'));
   await p.waitForSelector('[data-bramt="' + ex.id + '"]');
   ok(/Expense/.test(await p.locator('[data-br="' + ex.id + '"]').innerText()), 'the admin sees the expense request');
   await p.fill('[data-bramt="' + ex.id + '"]', '500'); await p.click('[data-bra="' + ex.id + '"]');
   await p.waitForFunction(id => !document.querySelector('[data-bra="' + id + '"]'), ex.id);
   ok(billReqs.get(ex.id).status === 'approved' && /₹500/.test(billReqs.get(ex.id).applied) && /asked ₹600/.test(billReqs.get(ex.id).applied), 'approved at ₹500: "' + billReqs.get(ex.id).applied + '"');
-  const exAfter = (await feed(ids.ka)).seasons.find(x => x.id === (exSeason || 'S1-2026'));
+  const exAfter = season(await feed(ids.ka), 'all');
   const exRow = exAfter.rows.find(r => r.exp);
   ok(!!exRow && exRow.amt === 500 && exAfter.total === ((exBefore && exBefore.total) || 0) + 500, 'his bill: expense line ₹500 added to the total');
   let sdoc = null; for (let i = 0; i < 30 && !sdoc; i++) { sdoc = [...docs.entries()].find(([k, d]) => k.startsWith('seasons/') && d.data && d.data.exp); if (!sdoc) await sleep(200); }
   ok(!!sdoc, 'kept in the season payout record (admin + co-admin only)');
-  ok(!(await feed(ids.ka)).seasons.some(x => x.rows.some(r => r.exp && r.id === 'x:' + ex.id && r.amt !== 500)), 'approving twice is not possible');
+  ok(season(await feed(ids.ka), 'all').rows.filter(r => r.exp).length === 1, 'one expense line, approved once');
   await p.keyboard.press('Escape');
-  await p.evaluate(([k, sid]) => window.__boardApi.openShooterBill(k, sid), [ids.ka, exSeason || 'S1-2026']);
+  await p.evaluate(k => window.__boardApi.openShooterBill(k), ids.ka);
   await p.waitForSelector('.pb-exp');
   ok(/Fuel/.test(await p.locator('.pb-exp').first().innerText()), 'the person\'s bill lists the expense');
   // the admin adds one himself
@@ -303,15 +313,58 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await p.waitForFunction(() => document.querySelectorAll('.pb-exp').length === 1);
   ok(true, 'and can remove one');
   await p.keyboard.press('Escape');
-  await p.evaluate(sid => window.__boardApi.openBilling ? window.__boardApi.openBilling(sid) : document.getElementById('sb-billing').click(), exSeason || 'S1-2026');
-  await p.waitForSelector('.bl-exp');
-  ok(/Expenses · 1/.test(await p.locator('.bl-exp').innerText()) && /500/.test(await p.locator('.bl-exp').innerText()), 'Billing & payouts: an Expenses line for him');
+  await p.evaluate(() => window.__boardApi.openBilling()); await p.waitForSelector('#bl-req');
+  ok(await p.locator('.bl-prof').count() > 0 && /not billed/i.test(await p.locator('.sb-modal table').first().innerText()), 'Billing & payouts: every person with what is not billed yet');
   await p.keyboard.press('Escape');
+  // 073: bills till date. He makes his bill up to 30 Nov; the admin approves it; later dates stay for the next bill
+  [...billReqs.values()].filter(x => x.status === 'pending').forEach(x => { x.status = 'declined'; x.why = 'test'; });
+  await p.evaluate(() => window.MUTOS_APP._push());
+  for (let i = 0; i < 20; i++) { await sleep(200); }
+  const pre = await feed(ids.ka), preNov = pre.unbilled.filter(r => r.date <= '2026-11-30'), preLater = pre.unbilled.filter(r => r.date > '2026-11-30');
+  await q.reload(); await q.waitForSelector('#nav-bill:not([hidden])', { timeout: 15000 }); await q.click('#nav-bill'); await q.waitForSelector('#bl-make');
+  await q.click('#bl-make'); await q.waitForSelector('#mb-go');
+  await q.fill('#mb-d', '2026-11-30'); await q.dispatchEvent('#mb-d', 'change');
+  ok(/₹/.test(await q.locator('#mb-sum').innerText()) && /50%/.test(await q.locator('#mb-sum').innerText()), 'Make my bill: the total up to the day he picks, paid 50 · 25 · 25 (' + (await q.locator('#mb-sum').innerText()).replace(/\n/g, ' ') + ')');
+  await q.click('#mb-go'); await q.waitForFunction(() => !document.querySelector('.sheet'));
+  const pb = [...payBills.values()].find(b => b.person_key === ids.ka && b.status === 'pending');
+  ok(!!pb && pb.upto === '2026-11-30', 'his bill is waiting for Muto\'s, up to 30 Nov');
+  await q.waitForSelector('#bl-wait .bwait');
+  ok(/Waiting for Muto/.test(await q.locator('#bl-wait').innerText()) && await q.locator('#bl-make').isDisabled(), 'he sees it waiting; no second bill meanwhile');
+  await p.keyboard.press('Escape');
+  await p.evaluate(k => window.__boardApi.openShooterBill(k), ids.ka); await p.waitForSelector('#pb-wok');
+  await p.click('#pb-wok');
+  for (let i = 0; i < 30 && payBills.get(pb.id).status !== 'approved'; i++) await sleep(150);
+  const ab = payBills.get(pb.id), nov = Math.round(preNov.reduce((n, r) => n + r.amt, 0));
+  ok(ab.status === 'approved' && ab.no === 1 && ab.lines.length === preNov.length && Math.round(ab.total) === nov, 'approved as Bill 1: ' + ab.lines.length + ' lines, ₹' + ab.total + ' (everything up to 30 Nov)');
+  ok(ab.lines.every(l => l.k && l.date <= '2026-11-30' && typeof l.amt === 'number'), 'the lines are frozen with the bill');
+  await p.waitForSelector('.pb-bill');
+  const post = await feed(ids.ka);
+  ok(!post.unbilled.some(r => r.date <= '2026-11-30') && post.unbilled.filter(r => r.date > '2026-11-30').length === preLater.length, 'not billed yet now has only the later dates (they go on the next bill)');
+  await p.click('.pb-paid[data-part="i1"]');
+  for (let i = 0; i < 30 && !(payBills.get(pb.id).paid || {}).i1; i++) await sleep(150);
+  ok(!!payBills.get(pb.id).paid.i1, 'the admin ticks the 50% part paid');
+  // a billed shoot changed later: a correction line on the next bill, Bill 1 stays the same
+  const billedShoot = ab.lines.find(l => l.kind === 'shoot');
+  const evId = billedShoot.k.split('|')[0], recId = billedShoot.k.split('|')[1];
+  const wasFull = await p.evaluate(([e, r]) => { const A = window.__boardApi, ev = A.state().events.find(x => x.id === e); return ev.eventType === 'full' || !!(ev.billAdj && ev.billAdj[r] && ev.billAdj[r].full); }, [evId, recId]);
+  const rr = await apply({ kind: wasFull ? 'unfull' : 'full', person_key: ids.ka, event_id: evId }, false);
+  const corr = (await feed(ids.ka)).unbilled.find(r => r.kind === 'adj' && r.k === billedShoot.k);
+  ok(!rr.err && !!corr && Math.round(corr.amt) === Math.round(rr.delta) && Math.round(payBills.get(pb.id).total) === nov, 'changing a billed shoot gives a correction line (' + (corr ? corr.amt : '?') + ') for the next bill; Bill 1 stays ₹' + nov);
+  await apply({ kind: wasFull ? 'full' : 'unfull', person_key: ids.ka, event_id: evId }, false);
+  ok(!(await feed(ids.ka)).unbilled.some(r => r.kind === 'adj'), 'putting it back removes the correction');
+  await p.keyboard.press('Escape');
+  // his page: Bill 1 with the 3 parts
+  await p.evaluate(() => window.MUTOS_APP._push()); for (let i = 0; i < 15; i++) await sleep(200);
+  await q.reload(); await q.waitForSelector('#nav-bill:not([hidden])', { timeout: 15000 }); await q.click('#nav-bill'); await q.waitForSelector('.bbill');
+  const b1t = await q.locator('.bbill').first().innerText();
+  ok(/Bill 1/.test(b1t) && /due/.test(b1t), 'his page lists Bill 1 (' + b1t.split('\n')[0] + ')');
+  await q.locator('.bbill summary').first().click();
+  ok(/✓ Paid/.test(await q.locator('.bbill .bparts').first().innerText()) && /50%/.test(await q.locator('.bbill .bparts').first().innerText()), 'with the 3 parts, the 1st paid');
   await q.screenshot({ path: path.join(process.env.SHOTS || '/var/tmp/shots', 'bill-crew.png'), fullPage: true });
   // 070: rates live apart from the people records; bills apart from the crew pages
   const sd = docs.get('shooters/' + ids.a), rd = docs.get('rates/' + ids.a);
   ok(sd && !('rateShort' in sd.data) && rd && rd.data.rateShort === 2000 && rd.data.rateShortKit === 3000, 'the admin\'s board keeps his rates in "rates", not on the crew record');
-  ok(![...crewFeed.values()].some(r => r.data && r.data.bill) && crewBills.get(ids.ka) && crewBills.get(ids.ka).data.seasons.length, 'bills go to crew_bills, never on the crew page');
+  ok(![...crewFeed.values()].some(r => r.data && r.data.bill) && crewBills.get(ids.ka) && crewBills.get(ids.ka).data.unbilled, 'bills go to crew_bills, never on the crew page');
   // a manager: no rates, no billing, no bills
   const MGR = 'm@x.com'; members.set(MGR, { email: MGR, role: 'manager' });
   const mctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
@@ -323,7 +376,7 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await mp.waitForFunction(() => window.__boardApi && window.__boardApi.state().shooters.length, null, { timeout: 20000 });
   ok(await mp.evaluate(id => { const x = window.__boardApi.state().shooters.find(s => s.id === id); return x && x.rateShort == null && x.rateShortKit == null; }, ids.a), 'a manager\'s board has no rates');
   ok(await mp.evaluate(() => document.getElementById('sb-billing').hidden), 'Billing & payouts is hidden from a manager');
-  await mp.evaluate(k => window.__boardApi.openShooterBill(k, 'S1-2026'), ids.ka); await sleep(300);
+  await mp.evaluate(k => window.__boardApi.openShooterBill(k), ids.ka); await sleep(300);
   ok(!(await mp.locator('.pb-type').count()), 'a manager cannot open a bill');
   await mp.evaluate(id => { const x = window.__boardApi.state().shooters.find(s => s.id === id); x.phone = '9999999999'; window.__boardApi.save({ quiet: true }); }, ids.a);
   await sleep(1500);
