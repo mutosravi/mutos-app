@@ -263,6 +263,50 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await q.click('#as-go'); await q.waitForFunction(() => !document.querySelector('.sheet'));
   const add = [...billReqs.values()].find(x => x.kind === 'add');
   ok(!!add && add.ev_name === 'Kapoor Cocktail' && add.ev_type === 'full' && add.ev_date === '2026-11-22' && add.amount === 3500, 'Add a shoot sent: Kapoor Cocktail, full, ₹3,500');
+  // expenses (072): he asks, the admin approves (amount can be changed), it lands on his bill
+  await q.click('#bl-exp'); await q.waitForSelector('#ex-go');
+  await q.fill('#ex-a', '600'); await q.click('#ex-go');
+  ok(/Pick what it was for/.test(await q.locator('.sheet .berr').innerText()), 'an expense needs what it was for');
+  await q.click('#ex-w [data-v="other"]'); await q.click('#ex-go');
+  ok(/Write what the expense/.test(await q.locator('.sheet .berr').innerText()), '"Other" needs a note');
+  await q.click('#ex-w [data-v="fuel"]'); await q.fill('#ex-n', 'Bike to Lucknow venue'); await q.click('#ex-go');
+  await q.waitForFunction(() => !document.querySelector('.sheet'));
+  const ex = [...billReqs.values()].find(x => x.kind === 'expense');
+  ok(!!ex && ex.exp_what === 'fuel' && ex.amount === 600 && ex.note === 'Bike to Lucknow venue' && /^\d{4}-\d\d-\d\d$/.test(ex.ev_date), 'expense sent: fuel ₹600 with a note');
+  await q.waitForFunction(() => /Expense · Fuel · ₹600/.test(document.getElementById('bl-rq').textContent));
+  ok(true, 'he sees it waiting in his requests');
+  const exSeason = await p.evaluate(d => window.__boardApi.seasonOf ? window.__boardApi.seasonOf(d).id : null, ex.ev_date);
+  const exBefore = (await feed(ids.ka)).seasons.find(x => x.id === (exSeason || 'S1-2026'));
+  await p.evaluate(() => window.__boardApi.openBillRequests('pending'));
+  await p.waitForSelector('[data-bramt="' + ex.id + '"]');
+  ok(/Expense/.test(await p.locator('[data-br="' + ex.id + '"]').innerText()), 'the admin sees the expense request');
+  await p.fill('[data-bramt="' + ex.id + '"]', '500'); await p.click('[data-bra="' + ex.id + '"]');
+  await p.waitForFunction(id => !document.querySelector('[data-bra="' + id + '"]'), ex.id);
+  ok(billReqs.get(ex.id).status === 'approved' && /₹500/.test(billReqs.get(ex.id).applied) && /asked ₹600/.test(billReqs.get(ex.id).applied), 'approved at ₹500: "' + billReqs.get(ex.id).applied + '"');
+  const exAfter = (await feed(ids.ka)).seasons.find(x => x.id === (exSeason || 'S1-2026'));
+  const exRow = exAfter.rows.find(r => r.exp);
+  ok(!!exRow && exRow.amt === 500 && exAfter.total === ((exBefore && exBefore.total) || 0) + 500, 'his bill: expense line ₹500 added to the total');
+  let sdoc = null; for (let i = 0; i < 30 && !sdoc; i++) { sdoc = [...docs.entries()].find(([k, d]) => k.startsWith('seasons/') && d.data && d.data.exp); if (!sdoc) await sleep(200); }
+  ok(!!sdoc, 'kept in the season payout record (admin + co-admin only)');
+  ok(!(await feed(ids.ka)).seasons.some(x => x.rows.some(r => r.exp && r.id === 'x:' + ex.id && r.amt !== 500)), 'approving twice is not possible');
+  await p.keyboard.press('Escape');
+  await p.evaluate(([k, sid]) => window.__boardApi.openShooterBill(k, sid), [ids.ka, exSeason || 'S1-2026']);
+  await p.waitForSelector('.pb-exp');
+  ok(/Fuel/.test(await p.locator('.pb-exp').first().innerText()), 'the person\'s bill lists the expense');
+  // the admin adds one himself
+  await p.click('#pb-xadd'); await p.fill('#pb-xa', ''); await p.click('#pb-xsave');
+  ok(/Type the amount/.test(await p.locator('#pb-xerr').innerText()), 'admin add: amount needed');
+  await p.selectOption('#pb-xw', 'parking'); await p.fill('#pb-xa', '80'); await p.click('#pb-xsave');
+  await p.waitForFunction(() => document.querySelectorAll('.pb-exp').length === 2);
+  ok(true, 'the admin adds a parking expense straight to the bill');
+  p.once('dialog', dg => dg.accept()); await p.locator('.pb-exp .pb-xdel').last().click();
+  await p.waitForFunction(() => document.querySelectorAll('.pb-exp').length === 1);
+  ok(true, 'and can remove one');
+  await p.keyboard.press('Escape');
+  await p.evaluate(sid => window.__boardApi.openBilling ? window.__boardApi.openBilling(sid) : document.getElementById('sb-billing').click(), exSeason || 'S1-2026');
+  await p.waitForSelector('.bl-exp');
+  ok(/Expenses · 1/.test(await p.locator('.bl-exp').innerText()) && /500/.test(await p.locator('.bl-exp').innerText()), 'Billing & payouts: an Expenses line for him');
+  await p.keyboard.press('Escape');
   await q.screenshot({ path: path.join(process.env.SHOTS || '/var/tmp/shots', 'bill-crew.png'), fullPage: true });
   // 070: rates live apart from the people records; bills apart from the crew pages
   const sd = docs.get('shooters/' + ids.a), rd = docs.get('rates/' + ids.a);

@@ -682,7 +682,15 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
   function rentChipMark(gid, date) { return (offUnits(gid, date) ? '<span title="' + escapeHtml(offText(gid, date)) + '" style="color:var(--danger);font-family:var(--font-mono);font-size:9.5px;margin-left:3px;font-weight:700">⛔ NA</span>' : '') + rentChipMarkRent(gid, date); }
   function rentChipMarkRent(gid, date) { return rentUnbooked(gid, date) ? '<span title="Rented from ' + escapeHtml(findEquip(gid).vendor) + ', not booked for this date yet" style="color:#9a5b00;font-family:var(--font-mono);font-size:9.5px;margin-left:3px">📅 book</span>' : (isRented(gid) && date ? '<span title="Rented from ' + escapeHtml(findEquip(gid).vendor) + ', booked" style="color:var(--ok-ink);font-size:10px;margin-left:3px">✓</span>' : ''); }
   function cleanAway(u) { return { id: u.id || uid(), personType: u.personType === 'assistant' ? 'assistant' : 'shooter', personId: u.personId, date: u.date || '', slot: normalizeSlot(u.slot), reason: u.reason || 'Unavailable' }; }
-  function cleanSeason(s) { return { id: s.id, closedOn: s.closedOn || '', paid: (s.paid && typeof s.paid === 'object') ? s.paid : {} }; }
+  function cleanSeason(s) { const o = { id: s.id, closedOn: s.closedOn || '', paid: (s.paid && typeof s.paid === 'object') ? s.paid : {} }, e = cleanExp(s.exp); if (e) o.exp = e; return o; }
+  // expenses on a person's bill (23 Dec 2026, Ravi: "add an option to add expenses done by shooter"; 072): season.exp = { <person key>: [{ id, date, what, amt, note, ev }] }
+  // kept in the season's payout record, which only the admin and the co-admin can read
+  function cleanExp(e) {
+    if (!e || typeof e !== 'object') return null; const o = {};
+    Object.keys(e).forEach(k => { const l = (Array.isArray(e[k]) ? e[k] : []).filter(x => x && x.id && x.date && Number(x.amt) > 0).map(x => ({ id: String(x.id), date: String(x.date).slice(0, 10), what: EXP_WHAT[x.what] ? x.what : 'other', amt: Math.round(Number(x.amt) * 100) / 100, note: String(x.note || '').slice(0, 300), ev: x.ev ? String(x.ev) : '' })); if (l.length) o[k] = l; });
+    return Object.keys(o).length ? o : null;
+  }
+  const EXP_WHAT = { travel: 'Travel', fuel: 'Fuel', food: 'Food', stay: 'Stay', parking: 'Parking', gear: 'Gear rent', other: 'Other' };
   function cleanFor(key, obj, i) {
     if (key === 'events') return cleanEvent(obj);
     if (key === 'equipment') return cleanGear(obj, i || 0);
@@ -3582,7 +3590,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     const recs = recordsForKey(key); if (!recs.length) return;
     const name = displayName(key), phone = phoneForKey(key), t = todayStr(), sid = defaultBillingSeason(), [from, to] = seasonRange(sid);
     const season = personShoots(key, from, to), upcoming = personShoots(key, t).slice(0, 12), past = season.filter(x => x.ev.date < t);
-    const earned = season.reduce((n, x) => n + x.amt, 0), noRate = season.some(x => x.rate == null);
+    const earned = season.reduce((n, x) => n + x.amt, 0) + expSum(expList([key], from, to)), noRate = season.some(x => x.rate == null);
     const away = state.unavailability.filter(u => u.date >= t && recs.some(r => r.id === u.personId)).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 8);
     const email = (recs.find(r => r.email) || {}).email || '';
     const roles = [...new Set(recs.map(r => (state.assistants.includes(r) ? 'Assistant' : r.role || 'Shooter') + (r.left ? ' (left)' : '')))];
@@ -3604,18 +3612,19 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     if (modal.querySelector('#pf-bill')) modal.querySelector('#pf-bill').addEventListener('click', () => openShooterBill(key, sid, again));
   }
   function billHtml(key, sid) {
-    const [from, to] = seasonRange(sid), rows = personShoots(key, from, to), name = displayName(key), season = state.seasons.find(s => s.id === sid);
-    const total = rows.reduce((n, x) => n + x.amt, 0), missing = rows.some(x => x.rate == null);
+    const [from, to] = seasonRange(sid), rows = personShoots(key, from, to), name = displayName(key), season = state.seasons.find(s => s.id === sid), exps = expList([key], from, to);
+    const total = rows.reduce((n, x) => n + x.amt, 0) + expSum(exps), missing = rows.some(x => x.rate == null);
     let pay = '';
     if (season && season.closedOn) {
       const d1 = season.closedOn, paid = (season.paid || {})[key] || {}, parts = [['i1', 0.5, d1], ['i2', 0.25, addDays(d1, 30)], ['i3', 0.25, addDays(d1, 60)]];
       pay = '<h3>Payout</h3><table><tr><th>Part</th><th>Due</th><th class="n">Amount</th><th>Status</th></tr>' + parts.map(([k, sh, d], i) => '<tr><td>' + ['50%', '25%', '25%'][i] + '</td><td>' + escapeHtml(formatDate(d)) + '</td><td class="n">' + money(total * sh) + '</td><td>' + (paid[k] ? 'Paid' : 'Due') + '</td></tr>').join('') + '</table>';
     }
-    return { rows, total, missing, text: name + ' · ' + seasonOf(from).label + '\n' + rows.map(x => formatDate(x.ev.date) + ' · ' + x.ev.name + ' · ' + typeWord(x) + ' · ' + (x.rate == null ? 'no rate' : money(x.amt))).join('\n') + '\nTotal: ' + money(total),
+    return { rows, exps, total, missing, text: name + ' · ' + seasonOf(from).label + '\n' + rows.map(x => formatDate(x.ev.date) + ' · ' + x.ev.name + ' · ' + typeWord(x) + ' · ' + (x.rate == null ? 'no rate' : money(x.amt))).join('\n') + exps.map(x => '\n' + formatDate(x.date) + ' · Expense · ' + expLabel(x) + ' · ' + money(x.amt)).join('') + '\nTotal: ' + money(total),
       html: '<!doctype html><' + 'html><head><meta charset="utf-8"><title>Bill · ' + escapeHtml(name) + '</title><style>body{font:14px/1.5 "Open Sans",Arial,sans-serif;color:#2a1e22;margin:32px;}h1{font-size:28px;margin:0}h2{font-size:16px;font-weight:600;margin:4px 0 18px;color:#6f5f63}h3{font-size:14px;margin:22px 0 6px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #eadfd5}th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#6f5f63}.n{text-align:right}.tot td{font-weight:700;border-top:2px solid #2a1e22}.note{color:#6f5f63;font-size:12px;margin-top:18px}@media print{body{margin:12mm}}</style></head><body>' +
         '<h1>Muto\'s</h1><h2>Shoot bill · ' + escapeHtml(name) + ' · ' + escapeHtml(seasonOf(from).label) + '</h2>' +
         '<table><tr><th>Date</th><th>Shoot</th><th>Role</th><th>Type</th><th class="n">Rate</th></tr>' + rows.map(x => '<tr><td>' + escapeHtml(formatDay(x.ev.date)) + '</td><td>' + escapeHtml(x.ev.name) + ' · ' + escapeHtml(x.ev.slot) + '</td><td>' + escapeHtml(x.role) + '</td><td>' + typeWord(x, true) + '</td><td class="n">' + (x.rate == null ? '—' : money(x.amt)) + '</td></tr>').join('') +
-        '<tr class="tot"><td colspan="4">' + rows.length + ' shoot' + (rows.length === 1 ? '' : 's') + ' · ' + rows.filter(x => x.full).length + ' full, ' + rows.filter(x => !x.full).length + ' short</td><td class="n">' + money(total) + '</td></tr></table>' + pay +
+        exps.map(x => '<tr><td>' + escapeHtml(formatDay(x.date)) + '</td><td colspan="3">Expense · ' + escapeHtml(expLabel(x)) + '</td><td class="n">' + money(x.amt) + '</td></tr>').join('') +
+        '<tr class="tot"><td colspan="4">' + rows.length + ' shoot' + (rows.length === 1 ? '' : 's') + ' · ' + rows.filter(x => x.full).length + ' full, ' + rows.filter(x => !x.full).length + ' short' + (exps.length ? ' · ' + exps.length + ' expense' + (exps.length === 1 ? '' : 's') : '') + '</td><td class="n">' + money(total) + '</td></tr></table>' + pay +
         (missing ? '<p class="note">Some shoots have no rate yet, so the total is not final.</p>' : '') + '<p class="note">Made on ' + escapeHtml(formatDay(todayStr())) + ' from the Muto\'s shoot board. Cancelled shoots are not counted.</p></body></' + 'html>' };
   }
   function openShooterBill(key, sid, back) {
@@ -3624,8 +3633,13 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     const opts = seasonList().filter(s => state.events.some(e => isActive(e) && seasonOf(e.date).id === s[0]) || s[0] === sid).map(s => '<option value="' + s[0] + '"' + (s[0] === sid ? ' selected' : '') + '>' + escapeHtml(s[1]) + '</option>').join('');
     const html = '<div class="sb-edit-form"><label class="sb-edit-label" for="pb-season">Season</label><select id="pb-season" class="sb-field">' + opts + '</select>' +
       '<div class="sb-table-wrap" style="margin-top:8px"><table class="sb-table"><thead><tr><th>Date</th><th>Shoot</th><th>Type</th><th class="num">Amount</th><th class="num"><span style="position:absolute;left:-9999px">Correct</span></th></tr></thead><tbody>' +
-      (b.rows.length ? b.rows.map(x => '<tr><td>' + escapeHtml(formatDate(x.ev.date)) + '</td><td>' + escapeHtml(x.ev.name) + '<div class="sb-manage-sub">' + escapeHtml(x.role) + '</div></td><td>' + typeSwitch(x) + '</td><td class="num">' + (x.rate == null ? '—' : money(x.amt)) + '</td><td class="num">' + reviewMenu(x, key) + '</td></tr>').join('') : '<tr><td colspan="5" class="sb-modal-empty">No shoots in this season.</td></tr>') +
-      '<tr class="sum"><td colspan="3">Total</td><td class="num">' + money(b.total) + '</td><td></td></tr></tbody></table></div>' + (b.missing ? '<p class="sb-modal-sub" style="color:var(--warn-ink)">Some shoots have no rate yet: set them in Billing.</p>' : '') + '</div>';
+      (b.rows.length || b.exps.length ? b.rows.map(x => '<tr><td>' + escapeHtml(formatDate(x.ev.date)) + '</td><td>' + escapeHtml(x.ev.name) + '<div class="sb-manage-sub">' + escapeHtml(x.role) + '</div></td><td>' + typeSwitch(x) + '</td><td class="num">' + (x.rate == null ? '—' : money(x.amt)) + '</td><td class="num">' + reviewMenu(x, key) + '</td></tr>').join('') +
+        b.exps.map(x => '<tr class="pb-exp"><td>' + escapeHtml(formatDate(x.date)) + '</td><td>' + escapeHtml(expLabel(x)) + '<div class="sb-manage-sub">Expense' + (x.ev && state.events.find(e => e.id === x.ev) ? ' · ' + escapeHtml(state.events.find(e => e.id === x.ev).name) : '') + '</div></td><td>Expense</td><td class="num">' + money(x.amt) + '</td><td class="num"><button type="button" class="sb-mini-btn pb-xdel" data-x="' + escapeHtml(x.id) + '" aria-label="Remove expense">✕</button></td></tr>').join('') : '<tr><td colspan="5" class="sb-modal-empty">No shoots in this season.</td></tr>') +
+      '<tr class="sum"><td colspan="3">Total</td><td class="num">' + money(b.total) + '</td><td></td></tr></tbody></table></div>' +
+      '<div id="pb-xadd-wrap" style="margin-top:8px"><button type="button" class="sb-btn-sm secondary" id="pb-xadd">＋ Add expense</button>' +
+      '<div id="pb-xform" hidden style="margin-top:8px"><div class="sb-two"><div><label class="sb-edit-label" for="pb-xd">Date</label><input type="date" class="sb-field" id="pb-xd" max="' + todayStr() + '" value="' + (todayStr() < seasonRange(sid)[1] ? todayStr() : seasonRange(sid)[1]) + '"></div><div><label class="sb-edit-label" for="pb-xw">For</label><select class="sb-field" id="pb-xw">' + Object.keys(EXP_WHAT).map(k => '<option value="' + k + '">' + EXP_WHAT[k] + '</option>').join('') + '</select></div></div>' +
+      '<div class="sb-two"><div><label class="sb-edit-label" for="pb-xa">Amount ₹</label><input type="number" min="1" inputmode="numeric" class="sb-field" id="pb-xa"></div><div><label class="sb-edit-label" for="pb-xn">Note</label><input class="sb-field" id="pb-xn" maxlength="300"></div></div>' +
+      '<div class="sb-btn-row"><button type="button" class="sb-btn-sm" id="pb-xsave">Add to bill</button><button type="button" class="sb-btn-sm secondary" id="pb-xcancel">Cancel</button></div><p class="sb-modal-sub" id="pb-xerr" style="color:var(--danger)"></p></div></div>' + (b.missing ? '<p class="sb-modal-sub" style="color:var(--warn-ink)">Some shoots have no rate yet: set them in Billing.</p>' : '') + '</div>';
     const modal = makeModal(modalHead('Bill · ' + name, b.rows.length + ' shoots · ' + money(b.total)) + html + '<div class="sb-modal-foot"><button type="button" class="secondary" id="pb-back">' + (back ? '← Back' : 'Close') + '</button><button type="button" class="secondary" id="pb-copy">Copy text</button><button type="button" id="pb-print">Print / PDF</button></div>', true);
     modal.querySelector('#pb-season').addEventListener('change', e => openShooterBill(key, e.target.value, back));
     modal.querySelectorAll('.pb-t').forEach(btn => btn.addEventListener('click', () => {
@@ -3642,6 +3656,23 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       if (res.err) { toast(res.err); sel.value = ''; return; }
       saveData({ quiet: true }); toast(res.text + '.'); redrawKeep(() => openShooterBill(key, sid, back));
     }));
+    modal.querySelectorAll('.pb-xdel').forEach(btn => btn.addEventListener('click', () => {
+      if (!confirm('Remove this expense from ' + name + '\'s bill?')) return;
+      removeExpense(btn.dataset.x); saveData({ quiet: true }); redrawKeep(() => openShooterBill(key, sid, back));
+    }));
+    { const f = modal.querySelector('#pb-xform');
+      modal.querySelector('#pb-xadd').addEventListener('click', () => { f.hidden = false; modal.querySelector('#pb-xa').focus(); });
+      modal.querySelector('#pb-xcancel').addEventListener('click', () => { f.hidden = true; });
+      modal.querySelector('#pb-xsave').addEventListener('click', () => {
+        const d = modal.querySelector('#pb-xd').value, w = modal.querySelector('#pb-xw').value, a = num(modal.querySelector('#pb-xa').value), n = modal.querySelector('#pb-xn').value.trim(), err = modal.querySelector('#pb-xerr');
+        if (!d) { err.textContent = 'Pick the date.'; return; }
+        if (d > todayStr()) { err.textContent = 'Only expenses already made.'; return; }
+        if (!(a > 0)) { err.textContent = 'Type the amount.'; return; }
+        if (w === 'other' && !n) { err.textContent = 'Write what the expense was for.'; return; }
+        if (!addExpense(key, { date: d, what: w, amt: a, note: n })) { err.textContent = 'That date has no season.'; return; }
+        saveData({ quiet: true }); toast('Expense added: ' + money(a) + '.');
+        const nsid = seasonOf(d).id; redrawKeep(() => openShooterBill(key, nsid, back));
+      }); }
     modal.querySelector('#pb-back').addEventListener('click', () => { closeModal(); if (back) back(); });
     modal.querySelector('#pb-copy').addEventListener('click', async () => { await copyText(b.text); toast('Bill copied. Paste it in WhatsApp.'); });
     modal.querySelector('#pb-print').addEventListener('click', () => {
@@ -3668,6 +3699,26 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     const o = Object.assign({}, adjOf(ev, recId), patch); if (!o.full) delete o.full; if (!o.short) delete o.short; if (o.full) delete o.short; if (!(o.extra > 0)) delete o.extra;
     ev.billAdj = Object.assign({}, ev.billAdj || {}); if (Object.keys(o).length) ev.billAdj[recId] = o; else delete ev.billAdj[recId];
     if (!Object.keys(ev.billAdj).length) delete ev.billAdj;
+  }
+  // expenses of a person (several board names may share one page key): every expense whose key is one of his names, or whose page key covers them
+  function expKeysFor(keys) { const ks = new Set(keys); state.seasons.forEach(se => Object.keys(se.exp || {}).forEach(k => { if (!ks.has(k) && pageKeys(k).some(x => keys.includes(x))) ks.add(k); })); return [...ks]; }
+  function expList(keys, from, to) {
+    const ks = expKeysFor(keys), out = [];
+    state.seasons.forEach(se => ks.forEach(k => ((se.exp || {})[k] || []).forEach(x => { if ((!from || x.date >= from) && (!to || x.date <= to)) out.push(Object.assign({ sid: se.id, key: k }, x)); })));
+    return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  const expSum = l => l.reduce((n, x) => n + Number(x.amt || 0), 0);
+  const expLabel = x => (EXP_WHAT[x.what] || 'Other') + (x.note ? ': ' + x.note : '');
+  function expHas(id) { return !!id && state.seasons.some(se => Object.values(se.exp || {}).some(l => l.some(x => x.id === id))); }
+  function addExpense(key, x) {
+    if (expHas(x.id)) return false;
+    const sid = seasonOf(x.date).id; if (sid === 'none') return false;
+    let se = state.seasons.find(y => y.id === sid); if (!se) { se = { id: sid, closedOn: '', paid: {} }; state.seasons.push(se); }
+    const e = Object.assign({}, se.exp || {}); e[key] = (e[key] || []).concat([{ id: x.id || 'a' + uid(), date: x.date, what: EXP_WHAT[x.what] ? x.what : 'other', amt: Math.round(Number(x.amt) * 100) / 100, note: String(x.note || '').slice(0, 300), ev: x.ev || '' }]);
+    se.exp = e; return true;
+  }
+  function removeExpense(id) {
+    state.seasons.forEach(se => { if (!se.exp) return; const e = {}; Object.keys(se.exp).forEach(k => { const l = se.exp[k].filter(x => x.id !== id); if (l.length) e[k] = l; }); if (Object.keys(e).length) se.exp = e; else delete se.exp; });
   }
   function typeWord(x, long) { return (x.full ? (long ? 'Full event' : 'Full') + (x.madeFull ? ' (was short)' : '') : (long ? 'Short event' : 'Short') + (x.madeShort ? ' (was full)' : '')) + (x.extra ? ' + ' + x.extra + ' short' : ''); }
   function typeSwitch(x) {
@@ -3704,6 +3755,14 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
   // r: { kind, person_key, name, event_id, other_key, other_name, rec_id, ev_type, ev_name, ev_date, ev_slot, note, id }
   function billApply(r, dry) {
     const keys = pageKeys(r.person_key), who = r.name || displayName(keys[0]);
+    if (r.kind === 'expense') {
+      const amt = Number(r.amount), what = EXP_WHAT[r.exp_what] ? r.exp_what : 'other';
+      if (!(amt > 0)) return { err: 'No amount on this expense.' };
+      if (!r.ev_date || seasonOf(r.ev_date).id === 'none') return { err: 'No date on this expense.' };
+      if (expHas(r.id)) return { err: 'Already on the bill.' };
+      if (!dry) addExpense(r.person_key, { id: r.id, date: r.ev_date, what, amt, note: r.note || '', ev: r.event_id || '' });
+      return { text: 'Expense ' + money(amt) + ' (' + EXP_WHAT[what] + ') for ' + who, delta: amt, warn: [] };
+    }
     const real = r.event_id ? state.events.find(e => e.id === r.event_id) : null;
     if (r.event_id && !real) return { err: 'This shoot is no longer on the board.' };
     const ev = real ? (dry ? JSON.parse(JSON.stringify(real)) : real) : null;
@@ -3788,6 +3847,8 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     const by = new Map(), sk = id => { const [t, y] = id.split('-'); return Number(y) * 10 + (t === 'S1' ? 1 : t === 'S2' ? 2 : 0); };
     rows.forEach(x => { const s = seasonOf(x.ev.date); if (s.id === 'none') return; if (!by.has(s.id)) by.set(s.id, { id: s.id, label: s.label, rows: [] });
       by.get(s.id).rows.push({ id: x.ev.id, rec: x.p.id, date: x.ev.date, shoot: x.ev.name, slot: x.ev.slot, role: x.role, type: x.ev.eventType, full: x.full ? 1 : 0, made: x.madeFull ? 1 : 0, madeShort: x.madeShort ? 1 : 0, extra: x.extra || 0, kit: x.kit ? 1 : 0, shooter: listOf(x.p) === 'shooters' ? 1 : 0, rate: x.rate, short: shortOf(x.p, x.kit) ?? null, kitShort: shortOf(x.p, true) ?? null, kitFull: rateOf(x.p, true, true), amt: x.amt }); });
+    expList(keys).forEach(x => { const s = seasonOf(x.date); if (s.id === 'none') return; if (!by.has(s.id)) by.set(s.id, { id: s.id, label: s.label, rows: [] });
+      by.get(s.id).rows.push({ id: 'x:' + x.id, exp: 1, what: x.what, note: x.note, ev: x.ev || '', date: x.date, shoot: expLabel(x), slot: '', role: 'Expense', rate: x.amt, amt: x.amt }); });
     const seasons = [...by.keys()].sort((a, b) => sk(a) - sk(b)).slice(-3).map(id => { const s = by.get(id); s.total = s.rows.reduce((n, r) => n + r.amt, 0); s.missing = s.rows.some(r => r.rate == null) ? 1 : 0;
       // the 3 instalments (50 / 25 / 25), without dates: amount and whether it is paid (23 Dec 2026, Ravi)
       const ss = state.seasons.find(x => x.id === id), paidOf = inst => !!ss && keys.every(k => !personShoots(k, ...seasonRange(id)).length || !!((ss.paid || {})[k] || {})[inst]);
@@ -3809,24 +3870,25 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     if (error) { toast(/does not exist|bill_requests/.test(error.message || '') ? 'Run supabase/069_bill_requests.sql first.' : 'Could not load bill requests: ' + error.message); return; }
     const all = data || [], pend = all.filter(r => r.status === 'pending' && r.kind !== 'accept');
     const list = billReqView === 'pending' ? pend.slice().reverse() : billReqView === 'accepted' ? all.filter(r => r.kind === 'accept') : all.filter(r => r.kind !== 'accept' && r.status === billReqView);
-    const KW = { not_done: 'Didn\'t do it', switch: 'Switched', full: 'Make it full', extra: 'Add a short (ran over)', add: 'Added a shoot', kit: 'Brought own kit' };
-    const evName = r => { const e = r.event_id && state.events.find(x => x.id === r.event_id); return e ? e.name + ' · ' + formatDate(e.date) + ' · ' + e.slot + ' (' + e.eventType + ')' : (r.ev_name || 'Shoot') + (r.ev_date ? ' · ' + formatDate(r.ev_date) : '') + (r.ev_slot ? ' · ' + r.ev_slot : '') + ' · not on the board'; };
+    const KW = { not_done: 'Didn\'t do it', switch: 'Switched', full: 'Make it full', extra: 'Add a short (ran over)', add: 'Added a shoot', kit: 'Brought own kit', expense: 'Expense' };
+    const evName = r => { const e = r.event_id && state.events.find(x => x.id === r.event_id);
+      if (r.kind === 'expense') return formatDate(r.ev_date) + (e ? ' · ' + e.name : r.ev_name ? ' · ' + r.ev_name : ''); return e ? e.name + ' · ' + formatDate(e.date) + ' · ' + e.slot + ' (' + e.eventType + ')' : (r.ev_name || 'Shoot') + (r.ev_date ? ' · ' + formatDate(r.ev_date) : '') + (r.ev_slot ? ' · ' + r.ev_slot : '') + ' · not on the board'; };
     const sign = n => (n > 0 ? '+' : n < 0 ? '−' : '') + money(Math.abs(n));
     const row = r => {
       const pv = r.status === 'pending' ? billApply(r, true) : null;
-      const what = (KW[r.kind] || r.kind) + (r.kind === 'switch' ? ' · ' + escapeHtml(r.other_name || displayName(r.other_key)) + ' did it' : '') + (r.kind === 'add' && r.other_key ? ' · instead of ' + escapeHtml(r.other_name || displayName(r.other_key)) : '') + (r.kind === 'add' ? ' · ' + (r.ev_type === 'full' ? 'Full' : 'Short') + (r.kit ? ' · own kit' : '') : '');
+      const what = (KW[r.kind] || r.kind) + (r.kind === 'switch' ? ' · ' + escapeHtml(r.other_name || displayName(r.other_key)) + ' did it' : '') + (r.kind === 'add' && r.other_key ? ' · instead of ' + escapeHtml(r.other_name || displayName(r.other_key)) : '') + (r.kind === 'add' ? ' · ' + (r.ev_type === 'full' ? 'Full' : 'Short') + (r.kit ? ' · own kit' : '') : '') + (r.kind === 'expense' ? ' · ' + escapeHtml(EXP_WHAT[r.exp_what] || 'Other') : '');
       const warns = pv ? (pv.err ? '<span class="br-w bad">' + escapeHtml(pv.err) + '</span>' : pv.warn.map(w => '<span class="br-w">' + escapeHtml(w) + '</span>').join('')) : '';
-      const amt = pv && !pv.err ? '<b>' + sign(pv.delta) + '</b>' + (pv.other ? '<span>' + escapeHtml(pv.other) + ' ' + sign(pv.otherDelta) + '</span>' : '') : (r.amount != null ? '<b>' + sign(Number(r.amount)) + '</b>' : '');
+      const amt = r.kind === 'expense' && r.status === 'pending' && owner && pv && !pv.err ? '<label class="br-amtin"><span>₹</span><input type="number" min="1" inputmode="numeric" class="sb-field" data-bramt="' + r.id + '" value="' + Number(r.amount) + '" aria-label="Amount to approve"></label>' : pv && !pv.err ? '<b>' + sign(pv.delta) + '</b>' + (pv.other ? '<span>' + escapeHtml(pv.other) + ' ' + sign(pv.otherDelta) + '</span>' : '') : (r.amount != null ? '<b>' + sign(Number(r.amount)) + '</b>' : '');
       const state2 = r.status === 'pending' ? '' : '<span class="br-st ' + r.status + '">' + escapeHtml(r.status === 'approved' ? 'Approved' : r.status === 'declined' ? 'Declined' : 'Withdrawn') + (r.decided_at ? ' · ' + escapeHtml(formatDate(String(r.decided_at).slice(0, 10))) : '') + '</span>' + (r.why ? '<span class="br-why-t">' + escapeHtml(r.why) + '</span>' : '');
       const acts = r.status === 'pending' && owner ? '<div class="br-act"><button type="button" class="sb-btn-sm secondary" data-brd="' + r.id + '">Decline</button><button type="button" class="sb-btn-sm" data-bra="' + r.id + '"' + (pv && pv.err ? ' disabled' : '') + '>Approve</button></div><div class="br-no" data-brno="' + r.id + '" hidden><input class="sb-field br-why" maxlength="300" placeholder="Why (the team member sees it)"><button type="button" class="sb-btn-sm" data-brsend="' + r.id + '">Decline</button></div>' : '';
       return '<div class="br-row" data-br="' + r.id + '"><div class="br-who"><b>' + escapeHtml(r.name || displayName(r.person_key)) + '</b><span>' + escapeHtml(formatDate(String(r.created_at).slice(0, 10))) + '</span></div>' +
         '<div class="br-what"><b>' + what + '</b><span>' + escapeHtml(evName(r)) + '</span>' + (r.note ? '<span class="br-note">“' + escapeHtml(r.note) + '”</span>' : '') + '<div class="br-ws">' + warns + state2 + '</div></div>' +
         '<div class="br-amt">' + amt + '</div>' + acts + '</div>';
     };
-    const accRow = r => { const keys = pageKeys(r.person_key), sid = r.season, [f, t] = sid ? seasonRange(sid) : ['', ''], now = keys.reduce((n, k) => n + personShoots(k, f, t).reduce((m, x) => m + x.amt, 0), 0);
+    const accRow = r => { const keys = pageKeys(r.person_key), sid = r.season, [f, t] = sid ? seasonRange(sid) : ['', ''], now = keys.reduce((n, k) => n + personShoots(k, f, t).reduce((m, x) => m + x.amt, 0), 0) + (sid ? expSum(expList(keys, f, t)) : 0);
       return '<div class="br-row"><div class="br-who"><b>' + escapeHtml(r.name || displayName(r.person_key)) + '</b><span>' + escapeHtml(formatDate(String(r.created_at).slice(0, 10))) + '</span></div><div class="br-what"><b>Bill accepted</b><span>' + escapeHtml(sid ? seasonOf(f).label : '') + '</span></div><div class="br-amt"><b>' + money(Number(r.amount || 0)) + '</b>' + (Math.round(now) !== Math.round(Number(r.amount || 0)) ? '<span class="bad">now ' + money(now) + '</span>' : '<span>✓ same now</span>') + '</div></div>'; };
     const chip = (k, l, n) => '<button type="button" class="sb-btn-sm ' + (billReqView === k ? '' : 'secondary') + '" data-brv="' + k + '">' + l + (n != null ? ' ' + n : '') + '</button>';
-    const css = '<style id="br-css">.br-row{display:grid;grid-template-columns:150px 1fr 120px auto;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line,#e8dccf)}.br-who b,.br-what b{display:block}.br-who span,.br-what span{display:block;font-size:12.5px;color:var(--on-board-muted,#6f5f63)}.br-note{font-style:italic}.br-ws{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.br-w{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:7px;background:var(--warn-soft,#f2dfa7);color:var(--warn-ink,#5c4410)}.br-w.bad,.br-amt .bad{color:var(--danger,#b23a26)}.br-st{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:7px;background:var(--sand,#efe4d6)}.br-st.approved{background:#dcebe6;color:#1f4d43}.br-st.declined{background:#fbe2dc;color:#7a2d1e}.br-why-t{font-size:12px}.br-amt{text-align:right}.br-amt span{display:block;font-size:12px;color:var(--on-board-muted,#6f5f63)}.br-act{display:flex;gap:6px;justify-content:flex-end}.br-no{grid-column:1/-1;display:flex;gap:6px}@media(max-width:700px){.br-row{grid-template-columns:1fr auto}.br-act{grid-column:1/-1}}</style>';
+    const css = '<style id="br-css">.br-row{display:grid;grid-template-columns:150px 1fr 120px auto;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line,#e8dccf)}.br-who b,.br-what b{display:block}.br-who span,.br-what span{display:block;font-size:12.5px;color:var(--on-board-muted,#6f5f63)}.br-note{font-style:italic}.br-ws{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.br-w{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:7px;background:var(--warn-soft,#f2dfa7);color:var(--warn-ink,#5c4410)}.br-w.bad,.br-amt .bad{color:var(--danger,#b23a26)}.br-st{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:7px;background:var(--sand,#efe4d6)}.br-st.approved{background:#dcebe6;color:#1f4d43}.br-st.declined{background:#fbe2dc;color:#7a2d1e}.br-why-t{font-size:12px}.br-amt{text-align:right}.br-amt span{display:block;font-size:12px;color:var(--on-board-muted,#6f5f63)}.br-act{display:flex;gap:6px;justify-content:flex-end}.br-no{grid-column:1/-1;display:flex;gap:6px}.br-amtin{display:flex;align-items:center;gap:4px;justify-content:flex-end}.br-amtin input{width:96px;text-align:right}@media(max-width:700px){.br-row{grid-template-columns:1fr auto}.br-act{grid-column:1/-1}}</style>';
     const body = list.length ? list.map(billReqView === 'accepted' ? accRow : row).join('') : '<p class="sb-modal-empty">' + (billReqView === 'pending' ? 'No requests waiting.' : 'Nothing here.') + '</p>';
     const total = pend.reduce((n, r) => { const pv = billApply(r, true); return n + (pv && !pv.err ? pv.delta + (pv.otherDelta || 0) : 0); }, 0);
     const modal = makeModal(css + modalHead('Bill requests', pend.length ? pend.length + ' waiting · ' + sign(total) : 'Nothing waiting') +
@@ -3846,12 +3908,15 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       toast('Declined.'); document.dispatchEvent(new Event('mutos:billreq')); openBillRequests();
     }));
     modal.querySelectorAll('[data-bra]').forEach(b => b.addEventListener('click', async () => {
-      const r = find(b.dataset.bra); if (!r) return;
-      const snap = JSON.stringify(state.events), res = billApply(r, false);
+      let r = find(b.dataset.bra); if (!r) return;
+      const ai = modal.querySelector('[data-bramt="' + r.id + '"]'), asked = Number(r.amount);
+      if (ai) { const v = num(ai.value); if (!(v > 0)) { toast('Type the amount to approve.'); ai.focus(); return; } r = Object.assign({}, r, { amount: v }); }
+      const snap = JSON.stringify(state.events), snapS = JSON.stringify(state.seasons), res = billApply(r, false);
+      if (!res.err && ai && Number(r.amount) !== asked) res.text += ' (asked ' + money(asked) + ')';
       if (res.err) { toast(res.err); return; }
       b.disabled = true;
       const { data: out, error: e2 } = await c.rpc('bill_request_decide', { p_id: r.id, p_approve: true, p_why: null, p_applied: res.text });
-      if (e2 || (out && out.error)) { state.events = JSON.parse(snap).map(cleanEvent); toast((out && out.error) || e2.message); renderBoard(); openBillRequests(); return; }
+      if (e2 || (out && out.error)) { state.events = JSON.parse(snap).map(cleanEvent); state.seasons = JSON.parse(snapS).map(cleanSeason); toast((out && out.error) || e2.message); renderBoard(); openBillRequests(); return; }
       saveData({ quiet: true }); toast('Approved: ' + res.text + '.'); document.dispatchEvent(new Event('mutos:billreq')); openBillRequests();
     }));
   }
@@ -4090,6 +4155,10 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       if (kitRow) { push('op', c.op.short, c.op.full); push('kit', c.kit.short, c.kit.full); }
       else push('op', c.op.short + c.kit.short, c.op.full + c.kit.full);
     });
+    // approved expenses: one line per person under his rows (they count in his total and the payout parts)
+    const se = state.seasons.find(x => x.id === seasonId);
+    Object.keys((se && se.exp) || {}).forEach(k => { const l = se.exp[k], p = recordsForKey(k).find(r => !isTeam(r)) || { id: '', name: displayName(k) };
+      rows.push({ p, list: 'zexp', mode: 'exp', key: k, short: 0, full: 0, n: l.length, total: expSum(l), missing: false }); });
     return rows.sort((a, b) => a.p.name.localeCompare(b.p.name) || a.list.localeCompare(b.list));
   }
   // redraw a window in place: keep where it was scrolled and which box had the cursor (23 Dec 2026, Ravi: "editing in billing & payout always take page to the top")
@@ -4131,6 +4200,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     if (!rows.length) html += '<tr><td colspan="7" class="sb-modal-empty">No bookings in this season yet.</td></tr>';
     byKey.forEach((list, key) => {
       list.forEach((r, i) => {
+        if (r.mode === 'exp') { html += '<tr class="bl-exp"><td>' + (i === 0 ? '<button type="button" class="sb-mini-btn bl-prof" data-key="' + escapeHtml(key) + '" title="Profile and bill">' + escapeHtml(r.p.name) + '</button>' : '') + '</td><td>Expenses · ' + r.n + '</td><td colspan="4"></td><td class="num">' + money(r.total) + '</td></tr>'; return; }
         html += '<tr><td>' + (i === 0 ? '<button type="button" class="sb-mini-btn bl-prof" data-key="' + escapeHtml(key) + '" title="Profile and bill">' + escapeHtml(r.p.name) + '</button>' : '') + '</td><td>' + escapeHtml((r.p.role || (r.list === 'assistants' ? 'Assistant' : '')) + (r.mode === 'kit' ? ' · own kit' : '')) + '</td><td class="num">' + r.short + '</td><td class="num">' + r.full + '</td>' +
           (r.mode === 'kit'
             ? '<td class="num"><input class="rate" data-id="' + r.p.id + '" data-list="' + r.list + '" data-f="rateShortKit" type="number" min="0" inputmode="numeric" aria-label="Own kit short rate for ' + escapeHtml(r.p.name) + '" value="' + (r.p.rateShortKit ?? '') + '" placeholder="' + (r.p.rateShort ?? '') + '"></td>' +
@@ -5494,7 +5564,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
         applySnapshot(key, snap);
         if (!snap.metadata.fromCache && ++firstDone === KEYS.length) {
           setSync('cloud', 'Saved to cloud · ' + state.events.length + ' shoots');
-          if (window.MUTOS_APP && window.MUTOS_APP.attach) window.MUTOS_APP.attach({ state: () => state, save: () => saveData({ quiet: true }), saveSystem: () => saveData({ quiet: true, system: true }), crewFeedFor, teamOf, broughtAlong, allPeopleKeys, recordsForKey, displayName, phoneForKey, normalizeName, todayStr, makeModal, modalHead, closeModal, renderBoard, toast, escapeHtml, isActive, isShort, isGearShort, hasConflict, crewCount, crewNeeded, rentalsToBook, inboxCount, openInbox, openRentals, goToDate, seasonOf, canSyncTeam, syncTeamSheet: () => syncTeamSheet(true), formatDay, cleanEvent, billFeedFor, openBillRequests, billReqCount, billApply, openShooterBill });
+          if (window.MUTOS_APP && window.MUTOS_APP.attach) window.MUTOS_APP.attach({ state: () => state, save: () => saveData({ quiet: true }), saveSystem: () => saveData({ quiet: true, system: true }), crewFeedFor, teamOf, broughtAlong, allPeopleKeys, recordsForKey, displayName, phoneForKey, normalizeName, todayStr, makeModal, modalHead, closeModal, renderBoard, toast, escapeHtml, isActive, isShort, isGearShort, hasConflict, crewCount, crewNeeded, rentalsToBook, inboxCount, openInbox, openRentals, goToDate, seasonOf, canSyncTeam, syncTeamSheet: () => syncTeamSheet(true), formatDay, cleanEvent, billFeedFor, openBillRequests, billReqCount, billApply, openShooterBill, openBilling });
           setTimeout(() => { if (canPushCrew()) { const cur = crewSetting(); if (!cur.fileId || hash(JSON.stringify(crewRows())) !== cur.sig) scheduleCrewPush(); } }, 3000);
           setTimeout(() => { if (canSyncTeam()) syncTeamSheet(false); else renderTeamStatus(); }, 2500);
         }
