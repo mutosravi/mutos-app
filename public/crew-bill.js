@@ -38,7 +38,7 @@ window.MutosBill = function (o) {
     let data = null, error = null;
     try { ({ data, error } = await c.rpc(fn, args)); } catch (e) { error = { message: 'No connection. Try again.' }; }
     if (go) { go.disabled = false; go.textContent = go.dataset.t; }
-    if (error || (data && data.error)) { fail(bg, (data && data.error) || (/could not find the function|does not exist|schema cache/i.test(error.message || '') ? 'Bills are not ready yet. Ask Muto\'s.' : 'Could not send: ' + (error.message || 'try again.'))); return null; }
+    if (error || (data && data.error)) { fail(bg, (data && data.error) || (/could not find the function|schema cache/i.test(error.message || '') ? 'Could not send: the app needs an update from Muto\'s (' + fn + ').' : 'Could not send: ' + (error.message || 'try again.'))); return null; }
     if (bg) bg.remove();
     try { await o.refresh(); } catch (e) {}
     return data || {};

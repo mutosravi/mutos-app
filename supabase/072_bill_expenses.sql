@@ -9,6 +9,8 @@
 alter table public.bill_requests add column if not exists exp_what text;
 alter table public.bill_requests drop constraint if exists bill_requests_exp_what_check;
 alter table public.bill_requests add constraint bill_requests_exp_what_check check (exp_what is null or exp_what in ('travel', 'fuel', 'food', 'stay', 'parking', 'gear', 'other'));
+-- own-kit requests (in 069 since 23 Dec; repeated here for databases that ran an earlier 069)
+alter table public.bill_requests add column if not exists kit boolean not null default false;
 alter table public.bill_requests drop constraint if exists bill_requests_kind_check;
 alter table public.bill_requests add constraint bill_requests_kind_check check (kind in ('not_done', 'switch', 'full', 'extra', 'add', 'kit', 'expense', 'accept'));
 
