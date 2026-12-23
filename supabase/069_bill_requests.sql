@@ -9,6 +9,7 @@
 --        extra      The full event ran over: +1 short (event_id; only full events, also ones made full)
 --        add        I did a shoot not on my bill      (event_id of a board shoot, or ev_name/ev_slot typed; rec_id = which of
 --                   my roles; ev_type short/full; other_key = the person I replaced, optional)
+--        kit        I brought my own kit to this shoot (event_id; shooters; paid at his own-kit rates when set)
 --        accept     My bill is correct                (season, amount = the total he saw; recorded as approved at once)
 
 create table if not exists public.bill_requests (
@@ -35,6 +36,10 @@ create table if not exists public.bill_requests (
   decided_by  text,
   decided_at  timestamptz
 );
+-- own kit (23 Dec 2026, Ravi: "few of the shooters work both as operator and with own kit and prices are different")
+alter table public.bill_requests add column if not exists kit boolean not null default false;
+alter table public.bill_requests drop constraint if exists bill_requests_kind_check;
+alter table public.bill_requests add constraint bill_requests_kind_check check (kind in ('not_done', 'switch', 'full', 'extra', 'add', 'kit', 'accept'));
 create index if not exists bill_requests_person on public.bill_requests (person_key, created_at desc);
 create index if not exists bill_requests_status on public.bill_requests (status, created_at);
 
@@ -55,7 +60,7 @@ begin
   if public.my_role() is distinct from 'crew' or k is null then
     return jsonb_build_object('error', 'Only a team member signed in with his own Gmail can send bill requests.');
   end if;
-  if kd is null or kd not in ('not_done', 'switch', 'full', 'extra', 'add', 'accept') then
+  if kd is null or kd not in ('not_done', 'switch', 'full', 'extra', 'add', 'kit', 'accept') then
     return jsonb_build_object('error', 'Pick what to correct.');
   end if;
   begin dt := nullif(p ->> 'ev_date', '')::date; exception when others then return jsonb_build_object('error', 'The date is not valid.'); end;
@@ -78,9 +83,10 @@ begin
   if (select count(*) from public.bill_requests where person_key = k and status = 'pending') >= 40 then
     return jsonb_build_object('error', '40 requests are already waiting. Wait for Muto''s to answer them first.');
   end if;
-  insert into public.bill_requests (person_key, name, kind, season, event_id, ev_date, ev_name, ev_slot, ev_type, rec_id, other_key, other_name, note, amount)
+  insert into public.bill_requests (person_key, name, kind, season, event_id, ev_date, ev_name, ev_slot, ev_type, rec_id, other_key, other_name, note, amount, kit)
     values (k, left(p ->> 'name', 80), kd, p ->> 'season', ev, dt, nm, nullif(p ->> 'ev_slot', ''), tp, nullif(p ->> 'rec_id', ''),
-            nullif(p ->> 'other_key', ''), left(nullif(p ->> 'other_name', ''), 80), nullif(trim(coalesce(p ->> 'note', '')), ''), nullif(p ->> 'amount', '')::numeric)
+            nullif(p ->> 'other_key', ''), left(nullif(p ->> 'other_name', ''), 80), nullif(trim(coalesce(p ->> 'note', '')), ''), nullif(p ->> 'amount', '')::numeric,
+            coalesce((p ->> 'kit')::boolean, false) or kd = 'kit')
     returning * into r;
   return jsonb_build_object('ok', true, 'id', r.id);
 end $$;

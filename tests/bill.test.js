@@ -106,6 +106,29 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(!r.err && r.other === ids.nb, 'Add a shoot instead of ' + ids.nb + ': he replaces him on Bill Haldi');
   fb = await feed(ids.kb); ok(!season(fb, 'S1-2026').rows.some(x => x.id === ids.e1), 'and it leaves ' + ids.nb + '\'s bill');
 
+  // own kit: a second set of rates for shooters who also bring their own kit
+  await p.evaluate(id => { const x = window.__boardApi.state().shooters.find(s => s.id === id); x.rateShortKit = 3000; x.rateFullKit = 5000; }, ids.a);
+  r = await apply({ kind: 'kit', person_key: ids.ka, event_id: ids.e1 }, false);
+  ok(!r.err && r.delta === 1000, 'I brought my own kit: Bill Haldi short ₹2,000 → own-kit short ₹3,000 (+₹1,000)');
+  f = await feed(ids.ka); let kr = season(f, 'S1-2026').rows.find(x => x.id === ids.e1);
+  ok(kr && kr.kit === 1 && kr.amt === 3000 && /own kit/.test(kr.role), 'his bill row says own kit at ₹3,000');
+  ok(f.roles[0].kitShort === 3000 && f.roles[0].kitFull === 5000 && f.roles[0].shooter === 1, 'his roles carry the own-kit rates');
+  r = await apply({ kind: 'kit', person_key: ids.ka, event_id: ids.e1 }, true);
+  ok(!!r.err, 'marking it twice is refused');
+  r = await apply({ kind: 'add', id: 'req-k', person_key: ids.ka, ev_name: 'Kit Test Ring', ev_date: '2026-11-27', ev_slot: 'Morning', ev_type: 'full', rec_id: ids.a, kit: true }, false);
+  ok(!r.err && r.delta === 5000, 'Add a shoot with own kit: full at the own-kit rate ₹5,000');
+  const kev = await p.evaluate(() => window.__boardApi.state().events.find(e => e.fromBill === 'req-k'));
+  ok(kev && kev.assignments[0].ownKit === true, 'the new shoot marks him own kit');
+  r = await apply({ kind: 'nokit', person_key: ids.ka, event_id: kev.id }, false);
+  ok(r.delta === -1500, 'Bill review "Without own kit": back to his operator full rate (₹3,500)');
+  r = await apply({ kind: 'kit', person_key: ids.kb, event_id: ids.e1 }, true);
+  ok(!!r.err, 'someone not on the shoot cannot mark own kit');
+  await p.evaluate(() => document.getElementById('sb-billing').click()); await p.waitForSelector('#bl-season');
+  await p.selectOption('#bl-season', 'S1-2026'); await p.waitForTimeout(300);
+  const bl = await p.locator('.sb-modal table').first().innerText();
+  ok(/own kit/.test(bl) && await p.locator('input.rate[data-f="rateShortKit"][data-id="' + ids.a + '"]').count() === 1, 'Billing & payouts: his own-kit shoots on their own row with own-kit rates');
+  await p.evaluate(() => { const x = document.querySelector('.sb-modal-overlay'); if (x) x.remove(); });
+
   // the 3 instalments (no dates): close the season and pay the 1st part
   const parts = await p.evaluate(k => { const A = window.__boardApi, st = A.state(); let ss = st.seasons.find(x => x.id === 'S1-2026'); if (!ss) { ss = { id: 'S1-2026', closedOn: '', paid: {} }; st.seasons.push(ss); }
     ss.closedOn = '2026-12-01'; ss.paid = Object.assign({}, ss.paid, { [k]: { i1: '2026-12-01' } }); return A.billFeedFor([k]).seasons.find(x => x.id === 'S1-2026'); }, ids.ka);
@@ -150,7 +173,7 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await sel.selectOption('full');
   await p.waitForFunction(() => /billed as full/.test(document.body.textContent));
   const after = await feed(ids.ka);
-  ok(season(after, 'S1-2026').total - season(before, 'S1-2026').total === 1500, 'Bill review: "Make it full" from the ⋯ list, +₹1,500 straight away');
+  ok(season(after, 'S1-2026').total - season(before, 'S1-2026').total === 2000, 'Bill review: "Make it full" from the ⋯ list, +₹2,000 straight away (own-kit rates)');
   await p.locator('select.pb-act[data-ev="' + ids.e1 + '"]').selectOption('unfull');
   ok(season(await feed(ids.ka), 'S1-2026').total === season(before, 'S1-2026').total, '"Back to short" undoes it');
   // the crew member's Bill tab (crew.html)
@@ -194,6 +217,10 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await q.click('#as-t [data-v="full"]');
   const am = await q.locator('#as-amt').innerText();
   ok(am === '₹3,500', 'the amount follows short / full (' + am + ')');
+  ok(await q.locator('#as-kitf').isVisible(), 'a shooter can say Operator or Own kit');
+  await q.click('#as-k [data-v="1"]');
+  ok(await q.locator('#as-amt').innerText() === '₹5,000', 'Own kit: the own-kit full rate (₹5,000)');
+  await q.click('#as-k [data-v="0"]');
   await q.click('#as-go'); await q.waitForFunction(() => !document.querySelector('.sheet'));
   const add = [...billReqs.values()].find(x => x.kind === 'add');
   ok(!!add && add.ev_name === 'Kapoor Cocktail' && add.ev_type === 'full' && add.ev_date === '2026-11-22' && add.amount === 3500, 'Add a shoot sent: Kapoor Cocktail, full, ₹3,500');

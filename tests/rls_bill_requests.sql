@@ -27,9 +27,12 @@ select pg_temp.check((bill_request_add(jsonb_build_object('kind','add','ev_name'
 select pg_temp.check((bill_request_add('{"kind":"add","ev_name":"Verma Mehndi","ev_date":"2026-11-02"}')) ->> 'error' like 'Pick short or full%', 'short or full is required');
 select pg_temp.check((bill_request_add('{"kind":"add","ev_name":"Verma Mehndi","ev_date":"2026-11-02","ev_type":"full","ev_slot":"Evening","rec_id":"b-s1"}')) ->> 'ok' = 'true', 'a typed shoot not on the board');
 select pg_temp.check((bill_request_add('{"kind":"wrong"}')) ? 'error', 'an unknown kind is refused');
+select pg_temp.check((bill_request_add('{"kind":"kit","event_id":"b-ev1","note":"brought my A7S3"}')) ->> 'ok' = 'true', 'a shooter says he brought his own kit');
+select pg_temp.check((select kit from bill_requests where kind = 'kit'), 'stored as own kit');
+select pg_temp.check((bill_request_add('{"kind":"kit"}')) ->> 'error' like 'Pick the shoot%', 'own kit needs the shoot');
 select pg_temp.check((bill_request_add('{"kind":"accept","season":"S1-2026","amount":12000}')) ->> 'ok' = 'true', 'he accepts his bill');
 select pg_temp.check((select status from bill_requests where kind = 'accept') = 'approved', 'an accepted bill needs no approval');
-select pg_temp.check((select count(*) from bill_requests) = 4, 'he sees his own requests');
+select pg_temp.check((select count(*) from bill_requests) = 5, 'he sees his own requests');
 select pg_temp.check(jsonb_array_length(bill_day_shoots('2026-11-20')) = 1, 'the day''s shoots leave out cancelled ones');
 select pg_temp.check((bill_day_shoots('2026-11-20') -> 0 -> 'team') @> '[{"name":"Ravi"},{"name":"Aman"}]', 'with the team''s names');
 select pg_temp.check(pg_temp.refused($$insert into bill_requests (person_key, kind) values ('ravi', 'full')$$), 'nobody writes the table directly');
@@ -44,7 +47,7 @@ select pg_temp.check(jsonb_array_length(bill_day_shoots('2026-11-20')) = 0, 'nor
 set request.jwt.claims = '{"email":"s@x.com"}';
 select pg_temp.check((select count(*) from bill_requests) = 0, 'the supervisor sees no bills');
 set request.jwt.claims = '{"email":"m@x.com"}';
-select pg_temp.check((select count(*) from bill_requests) = 4, 'a manager sees every request');
+select pg_temp.check((select count(*) from bill_requests) = 5, 'a manager sees every request');
 select pg_temp.check((bill_request_decide((select id from bill_requests where kind = 'switch'), true)) ->> 'error' like 'Only the admin%', 'a manager cannot approve');
 set request.jwt.claims = '{"email":"r@x.com"}';
 select pg_temp.check((bill_request_withdraw((select id from bill_requests where kind = 'switch'))) ->> 'ok' = 'true', 'he withdraws the switch');

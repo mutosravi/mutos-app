@@ -5,7 +5,7 @@ window.MutosBill = function (o) {
   // o: { c, me, $, esc, toast, today, dayName, stamp, viewOnly, getRow, getReqs, refresh }
   const { c, me, $, esc, toast, today, dayName, stamp } = o;
   const inr = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
-  const KIND = { not_done: 'Didn\'t do it', switch: 'Switched', full: 'Make it full', extra: '+1 short', add: 'Added shoot', accept: 'Bill accepted' };
+  const KIND = { not_done: 'Didn\'t do it', switch: 'Switched', full: 'Make it full', extra: '+1 short', add: 'Added shoot', kit: 'Own kit', accept: 'Bill accepted' };
   const STP = { pending: ['Waiting', 'wait'], approved: ['Approved', 'ok'], declined: ['Declined', 'no'], withdrawn: ['Withdrawn', 'mute'] };
   let season = null;
   const billOf = () => { const r = o.getRow(); return (r && r.data && r.data.bill) || { seasons: [], roles: [], crew: [] }; };
@@ -73,6 +73,7 @@ window.MutosBill = function (o) {
     const acts = [['not_done', 'I didn\'t do this', r.rate == null ? '' : '−' + inr(r.amt)], ['switch', 'Switched with…', r.rate == null ? '' : '−' + inr(r.amt)]];
     if (r.type !== 'full' && !r.made) acts.push(['full', 'Make it full', fullRate == null || r.short == null ? '' : '+' + inr(fullRate - r.short)]);
     if (r.full) acts.push(['extra', 'Add a short (ran over)', r.short == null ? '' : '+' + inr(r.short)]);
+    if (r.shooter && !r.kit) { const now = r.amt || 0, k = (r.full ? r.kitFull : r.kitShort), withKit = k == null ? null : k + (r.extra || 0) * (r.kitShort || 0); acts.push(['kit', 'I brought my own kit', withKit == null || withKit === now ? '' : '+' + inr(withKit - now)]); }
     const bg = sheet('<h3>' + esc(r.shoot) + '</h3><p class="sub">' + esc([dayName(r.date), r.slot, r.role].filter(Boolean).join(' · ')) + '</p>' +
       acts.map(([k, l, a]) => '<button type="button" class="bact" data-k="' + k + '"><span>' + esc(l) + '</span><em>' + esc(a) + '</em></button>').join('') +
       '<div id="bm-more"></div><button type="button" class="pillbtn light" data-x style="margin-top:14px;width:100%">Cancel</button>');
@@ -85,7 +86,7 @@ window.MutosBill = function (o) {
       more.querySelector('#bm-go').addEventListener('click', async () => {
         const p = { kind: k, event_id: r.id, ev_date: r.date, rec_id: r.rec, note: more.querySelector('#bm-note').value.trim() };
         if (k === 'switch') { const sel = more.querySelector('#bm-who'); if (!sel.value) { toast('Pick who did it.', true); return; } p.other_key = sel.value; p.other_name = sel.options[sel.selectedIndex].text; }
-        p.amount = k === 'not_done' || k === 'switch' ? -(r.amt || 0) : k === 'full' ? (fullRate != null && r.short != null ? fullRate - r.short : null) : (r.short != null ? r.short : null);
+        p.amount = k === 'not_done' || k === 'switch' ? -(r.amt || 0) : k === 'full' ? (fullRate != null && r.short != null ? fullRate - r.short : null) : k === 'kit' ? (r.kitShort != null ? (r.full ? r.kitFull : r.kitShort) + (r.extra || 0) * r.kitShort - (r.amt || 0) : null) : (r.short != null ? r.short : null);
         if (await send(p, bg)) toast('Sent to Muto\'s.');
       });
     }));
@@ -102,18 +103,22 @@ window.MutosBill = function (o) {
       '<div class="bfield"><span>Time</span><div class="bseg" id="as-slot"><button type="button" data-v="Morning">Morning</button><button type="button" data-v="Evening" class="on">Evening</button><button type="button" data-v="Full day">Full day</button></div></div></div>' +
       (roles.length > 1 ? '<label class="bfield"><span>Role</span><select class="in" id="as-r">' + roles.map(r => '<option value="' + esc(r.rec) + '">' + esc(r.label) + '</option>').join('') + '</select></label>' : '') +
       '<div class="bfield"><span>Event</span><div class="bseg" id="as-t"><button type="button" data-v="short" class="on">Short</button><button type="button" data-v="full">Full</button></div></div>' +
+      '<div class="bfield" id="as-kitf" hidden><span>Kit</span><div class="bseg" id="as-k"><button type="button" data-v="0" class="on">Operator</button><button type="button" data-v="1">Own kit</button></div></div>' +
       '<div id="as-inst"></div>' +
       '<label class="bfield"><span>Note <span class="hint">(optional)</span></span><input class="in" id="as-note" maxlength="300"></label>' +
       '<div class="bline"><span>Amount</span><span id="as-amt">—</span></div>' +
       '<button type="button" class="pillbtn" id="as-go" style="margin-top:12px;width:100%">Send for approval</button><button type="button" class="pillbtn light" data-x style="margin-top:8px;width:100%">Cancel</button>');
     const q = s => bg.querySelector(s);
     const role = () => roles.find(r => r.rec === (q('#as-r') ? q('#as-r').value : roles[0].rec)) || roles[0];
-    const amt = () => { const r = role(), v = type === 'full' ? r.full : r.short; q('#as-amt').textContent = v == null ? 'rate not set' : inr(v); return v; };
+    let kit = false;
+    const amt = () => { const r = role(), v = kit && r.shooter ? (type === 'full' ? r.kitFull : r.kitShort) : (type === 'full' ? r.full : r.short); q('#as-amt').textContent = v == null ? 'rate not set' : inr(v); return v; };
+    const kitShow = () => { const r = role(); q('#as-kitf').hidden = !r.shooter; kit = !!(r.shooter && r.ownKit); q('#as-k').querySelectorAll('button').forEach(y => y.classList.toggle('on', y.dataset.v === (kit ? '1' : '0'))); };
     const seg = (id, fn) => q(id).querySelectorAll('button').forEach(x => x.addEventListener('click', () => { q(id).querySelectorAll('button').forEach(y => y.classList.toggle('on', y === x)); fn(x.dataset.v); }));
     seg('#as-t', v => { type = v; amt(); });
     seg('#as-slot', v => { slot = v; });
-    if (q('#as-r')) q('#as-r').addEventListener('change', amt);
-    amt();
+    seg('#as-k', v => { kit = v === '1'; amt(); });
+    if (q('#as-r')) q('#as-r').addEventListener('change', () => { kitShow(); amt(); });
+    kitShow(); amt();
     const inst = list => { q('#as-inst').innerHTML = list && list.length ? '<label class="bfield"><span>Instead of <span class="hint">(optional)</span></span><select class="in" id="as-i"><option value="">Nobody</option>' + list.map(t => '<option value="' + esc(String(t.name || '').trim().toLowerCase()) + '">' + esc(t.name) + '</option>').join('') + '</select></label>' : ''; };
     q('#as-d').addEventListener('change', async () => {
       const d = q('#as-d').value; picked = null; typed = false; q('#as-typed').hidden = true; inst(null);
@@ -136,7 +141,7 @@ window.MutosBill = function (o) {
       const d = q('#as-d').value;
       if (!d) { toast('Pick the date.', true); return; }
       if (!picked && !typed) { toast('Pick the shoot, or "Not in this list".', true); return; }
-      const p = { kind: 'add', ev_date: d, ev_type: type, rec_id: role().rec, note: q('#as-note').value.trim(), amount: amt() };
+      const p = { kind: 'add', ev_date: d, ev_type: type, rec_id: role().rec, kit: kit && !!role().shooter, note: q('#as-note').value.trim(), amount: amt() };
       if (picked) { p.event_id = picked.id; const i = q('#as-i'); if (i && i.value) { p.other_key = i.value; p.other_name = i.options[i.selectedIndex].text; } }
       else { p.ev_name = q('#as-n').value.trim(); p.ev_slot = slot; if (!p.ev_name) { toast('Type the shoot\'s name.', true); return; } }
       if (await send(p, bg)) toast('Sent to Muto\'s.');
