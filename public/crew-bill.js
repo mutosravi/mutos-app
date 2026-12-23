@@ -61,7 +61,7 @@ window.MutosBill = function (o) {
       const rq = pend.filter(q => q.event_id === r.id);
       const type = (r.full ? 'Full' + (r.made ? ' (made full)' : '') : 'Short' + (r.madeShort ? ' (made short)' : '')) + (r.extra ? ' + ' + r.extra + ' short' : '');
       return '<div class="brow" data-brow="' + esc(r.k) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>' + esc([r.slot, r.role, type].filter(Boolean).join(' · ')) + '</span>' +
-        rq.map(q => '<span class="pill wait">' + esc(KIND[q.kind]) + '</span>').join('') + '</div><div class="ba">' + amt + '</div>' +
+        rq.map(q => '<span class="pill wait">' + esc(KIND[q.kind]) + (o.viewOnly() ? '' : ' <button type="button" class="bx" data-bw="' + esc(q.id) + '" aria-label="Cancel this request">✕</button>') + '</span>').join('') + '</div><div class="ba">' + amt + '</div>' +
         (r.date <= t ? '<button type="button" class="bm" data-bm="' + esc(r.k) + '" aria-label="Correct ' + esc(r.shoot) + '">⋯</button>' : '<span class="bm" aria-hidden="true"></span>') + '</div>';
     }).join('') || '<div class="empty">Nothing waiting to be billed.</div>';
     $('bl-bills-h').hidden = !done.length;
@@ -74,10 +74,11 @@ window.MutosBill = function (o) {
       const what = KIND[q.kind] + (q.kind === 'expense' ? ' · ' + (EXP[q.exp_what] || 'Other') + ' · ' + inr(q.amount) : '') + (q.kind === 'switch' && q.other_name ? ': ' + q.other_name : '') + (q.kind === 'add' ? ': ' + (q.ev_name || ev.shoot || 'shoot') : '');
       const sub = q.kind === 'expense' ? (q.ev_date ? dayName(q.ev_date) : '') + (q.ev_name ? ' · ' + q.ev_name : '') : (q.kind === 'add' ? (q.ev_date ? dayName(q.ev_date) : '') + (q.other_name ? ' · instead of ' + q.other_name : '') : [ev.shoot, q.ev_date ? dayName(q.ev_date) : ''].filter(Boolean).join(' · '));
       return '<div class="brq"><div><b>' + esc(what) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + (q.note ? '<small>“' + esc(q.note) + '”</small>' : '') + (q.why ? '<small>Muto\'s: ' + esc(q.why) + '</small>' : '') + '<small>' + esc(stamp(q.created_at)) + '</small></div>' +
-        '<span class="pill ' + k + '">' + esc(l) + '</span>' + (q.status === 'pending' && !o.viewOnly() ? '<button type="button" class="linkbtn" data-bw="' + esc(q.id) + '">Withdraw</button>' : '') + '</div>';
+        '<span class="pill ' + k + '">' + esc(l) + '</span>' + (q.status === 'pending' && !o.viewOnly() ? '<button type="button" class="linkbtn" data-bw="' + esc(q.id) + '">Cancel request</button>' : '') + '</div>';
     }).join('');
     $('bl-rows').querySelectorAll('[data-bm]').forEach(x => x.addEventListener('click', () => rowMenu(rows.find(r => r.k === x.dataset.bm))));
-    $('bl-rq').querySelectorAll('[data-bw]').forEach(x => x.addEventListener('click', async () => { if (await call('bill_request_withdraw', { p_id: x.dataset.bw })) toast('Withdrawn.'); }));
+    // a team member cancels his own waiting request: on the shoot row (✕) or in the list (24 Dec 2026, Ravi)
+    document.querySelectorAll('#bl-rq [data-bw], #bl-rows [data-bw]').forEach(x => x.addEventListener('click', async e => { e.stopPropagation(); if (await call('bill_request_withdraw', { p_id: x.dataset.bw })) toast('Request cancelled.'); }));
     const wd = $('bl-wd'); if (wd) wd.addEventListener('click', async () => { if (await call('pay_bill_withdraw', { p_id: waiting.id })) toast('Bill withdrawn.'); });
   }
   // "Make my bill": everything not billed yet up to the day he picks (never the future); Muto's approves, the rest goes on the next bill

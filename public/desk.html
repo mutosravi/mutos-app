@@ -64,6 +64,7 @@
 <script src="/photos.js"></script>
 <script src="/team-photos.js"></script>
 <script src="/work-core.js"></script>
+<script src="/desk-extra.js"></script>
 <script src="/folder-picker.js"></script><script src="/drives-ui.js"></script>
 <script src="/deliver.js"></script>
 </head>
@@ -76,6 +77,8 @@
   <nav class="bnav" role="tablist" aria-label="Main">
     <button type="button" role="tab" class="tab on" data-tab="jobs"><span data-ic="film"></span>Jobs</button>
     <button type="button" role="tab" class="tab" data-tab="today"><span data-ic="log"></span>Reports</button>
+    <button type="button" role="tab" class="tab" data-tab="editors"><span data-ic="crew"></span>Editors</button>
+    <button type="button" role="tab" class="tab" data-tab="deliveries"><span data-ic="box"></span>Deliveries</button>
     <button type="button" role="tab" class="tab" data-tab="month"><span data-ic="bars"></span>Month</button>
     <button type="button" role="tab" class="tab" data-tab="drives"><span data-ic="drive"></span>Drives<b class="dot" id="nav-drv" hidden></b></button>
     <button type="button" role="tab" class="tab" data-tab="people"><span data-ic="idcard"></span>People</button>
@@ -83,6 +86,8 @@
   <p class="sub" id="who" style="margin-top:6px"></p>
   <section id="tab-jobs"></section>
   <section id="tab-today" hidden></section>
+  <section id="tab-editors" hidden></section>
+  <section id="tab-deliveries" hidden></section>
   <section id="tab-month" hidden></section>
   <section id="tab-drives" hidden></section>
   <section id="tab-people" hidden></section>
@@ -180,6 +185,8 @@
 
   // every client on the board (17 Nov 2026, Ravi: "Just added a backdated client but cannot find it in jobs"): the list used to stop
   // 200 days back and was read once when the page opened. Now it is read again each time, recent ones first, then the older ones.
+  // jobs come from the client's After shoot (24 Dec 2026, Ravi: "it must list jobs from after shoot only … If any other job needs to be
+  // assigned … it can be added from jobs only and it automatically lists in after shoot too"): each job is linked to its row from the start
   async function addJobs() {
     try { weddings = W.weddingsFrom(await W.loadDocs(c, 'events')); } catch (e) { /* keep the list read when the page opened */ }
     const order = (a, b) => (a.first > today) - (b.first > today) || (a.first > today ? a.first.localeCompare(b.first) : b.first.localeCompare(a.first));
@@ -188,62 +195,56 @@
     const opt = w => '<option value="' + esc(w.key) + '">' + esc(w.title) + ' · ' + esc(W.dayShort(w.first)) + (w.last !== w.first ? '–' + esc(W.dayShort(w.last)) : '') + '</option>';
     const bg = W.sheet('<h3>Add jobs</h3><div class="form-grid">' +
       '<label class="wide">Client<input class="in" id="awq" type="search" placeholder="Type to find a client (also old ones)" style="margin-bottom:6px"><select class="in" id="aw"><option value="">Pick a client (already shot first)</option>' + ws.map(opt).join('') + (older.length ? '<optgroup label="Older or later">' + older.map(opt).join('') + '</optgroup>' : '') + '</select></label></div>' +
-      '<div id="afn"></div><div id="apk"></div><h4>What has to be delivered</h4><div class="checks" id="ak">' + W.KINDS.map(([k, l]) => '<label><input type="checkbox" value="' + k + '">' + esc(l) + '</label>').join('') + '</div>' +
+      '<div id="as"></div>' +
+      '<div id="aother" hidden><h4>Other job <span class="meta" style="font-weight:400">(not in After shoot: it is added there too)</span></h4><div class="form-grid">' +
+        '<label>What<input class="in" id="aot" maxlength="80" placeholder="e.g. Teaser, Photo selection"></label>' +
+        '<label>Kind<select class="in" id="aok">' + W.KINDS.map(([k, l]) => '<option value="' + k + '"' + (k === 'other' ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></label>' +
+        '<label class="wide" style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="aos" checked style="width:20px;height:20px;accent-color:var(--rose)">Show to client</label></div></div>' +
       '<div class="form-grid" style="margin-top:12px"><label>Who does it<select class="in" id="ap">' + personOptions('') + '</select></label>' +
       '<label>Due date<input class="in" id="ad" type="date"></label>' +
-      '<label class="wide">Note (optional)<input class="in" id="an" maxlength="500" placeholder="e.g. client wants the reel by the reception"></label>' +
-      '<label class="wide" style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="aper" style="width:20px;height:20px;accent-color:var(--rose)">One job for each function (e.g. a reel per function)</label></div>' +
+      '<label class="wide">Note (optional)<input class="in" id="an" maxlength="500" placeholder="e.g. client wants the reel by the reception"></label></div>' +
       '<div class="pillrow"><button type="button" class="pillbtn light" id="cx">Cancel</button><button type="button" class="pillbtn" id="go">Add</button></div>');
     const all = ws.concat(older), w = () => all.find(x => x.key === bg.querySelector('#aw').value);
+    let rows = [];
     bg.querySelector('#awq').addEventListener('input', e => {   // narrow the list; one match is picked straight away
       const q = e.target.value.trim().toLowerCase(), sel = bg.querySelector('#aw');
       sel.querySelectorAll('option[value]:not([value=""])').forEach(o => { o.hidden = !!q && !o.textContent.toLowerCase().includes(q); });
       const hits = [...sel.querySelectorAll('option[value]:not([value=""])')].filter(o => !o.hidden);
       if (q && hits.length === 1 && sel.value !== hits[0].value) { sel.value = hits[0].value; sel.dispatchEvent(new Event('change')); }
     });
-    bg.querySelector('#aw').addEventListener('change', () => {
-      const x = w(); if (!x) { bg.querySelector('#afn').innerHTML = ''; return; }
-      bg.querySelector('#afn').innerHTML = '<h4>Functions</h4><div class="checks">' + x.events.map(ev => '<label><input type="checkbox" value="' + esc(ev.id) + '" checked>' + esc(W.fnName(ev, x)) + ' · ' + esc(W.dayShort(ev.date)) + '</label>').join('') + '</div>';
-      const bk = books.find(b => b.wedding_key === x.key);
-      bg.querySelector('#apk').innerHTML = bk && (bk.items || []).length ? '<div class="ans ok"><b>' + esc(bk.package_name || 'Package') + ':</b> ' + esc(bk.items.map(it => W.kindLabel(it.kind) + (it.per === 'function' ? ' (each function)' : '') + (it.note ? ' ' + it.note : '')).join(', ')) +
-        '<br><button type="button" class="pillbtn" id="apk-go" style="min-height:36px;margin-top:8px">Add everything in the package</button></div>' : '';
-      const go = bg.querySelector('#apk-go'); if (go) go.addEventListener('click', () => addPackageJobs(x, bk, bg));
+    bg.querySelector('#aw').addEventListener('change', async () => {
+      const x = w(), box = bg.querySelector('#as'); bg.querySelector('#aother').hidden = !x;
+      if (!x) { box.innerHTML = ''; return; }
+      box.innerHTML = '<p class="sub">Loading the client\'s After shoot…</p>';
+      try { rows = await X.deliveryRows(c, x.key); } catch (e) { rows = []; box.innerHTML = '<p class="err">Could not read the After shoot: ' + esc(e.message || e) + '</p>'; return; }
+      const SWN = { waiting: 'Not started', editing: 'Being edited', uploading: 'Uploading', ready: 'Ready', delivered: 'Delivered' };
+      const free = rows.filter(d => !jobs.some(j => j.delivery === d.id));
+      box.innerHTML = '<h4>After shoot · ' + esc(x.title) + '</h4>' + (rows.length ? rows.map(d => { const j = jobs.find(jb => jb.delivery === d.id);
+        return '<label class="asrow' + (j ? ' has' : '') + '"><input type="checkbox" value="' + d.id + '"' + (j ? ' disabled' : '') + '><span style="flex:1"><b>' + esc(d.title) + '</b>' + (d.hidden ? ' 🔒' : '') + '<span class="meta" style="display:block">' + esc(SWN[d.status] || d.status) + (j ? ' · job: ' + esc(pname(j.assignee)) + ' · ' + esc(W.STATUS[j.status] ? W.STATUS[j.status][0] : j.status) : '') + '</span></span></label>'; }).join('') +
+        (free.length > 1 ? '<button type="button" class="chip-b" id="aall" style="margin-top:6px">Tick all without a job (' + free.length + ')</button>' : '')
+        : '<p class="meta">Nothing in this client\'s After shoot yet. Make the client\'s bill (linked to the client) or add the job below.</p>');
+      const aa = box.querySelector('#aall'); if (aa) aa.addEventListener('click', () => box.querySelectorAll('input:not(:disabled)').forEach(i => { i.checked = true; }));
     });
     bg.querySelector('#cx').addEventListener('click', () => bg.remove());
     bg.querySelector('#go').addEventListener('click', async () => {
-      const x = w(); if (!x) { toast('Pick a wedding.', true); return; }
-      const ids = [...bg.querySelectorAll('#afn input:checked')].map(i => i.value), kinds = [...bg.querySelectorAll('#ak input:checked')].map(i => i.value);
-      if (!ids.length) { toast('Tick at least one function.', true); return; }
-      if (!kinds.length) { toast('Tick what has to be delivered.', true); return; }
-      const evs = x.events.filter(ev => ids.includes(ev.id)), whole = evs.length === x.events.length;
-      const parts = bg.querySelector('#aper').checked ? evs.map(ev => ({ ids: [ev.id], label: W.fnName(ev, x) })) : [{ ids, label: whole ? '' : evs.map(ev => W.fnName(ev, x)).join(', ') }];
-      const rows = [], skipped = [];
-      kinds.forEach(k => parts.forEach(pt => {
-        if (jobs.some(j => j.wedding_key === x.key && j.kind === k && (j.fn_label || '') === pt.label.slice(0, 120))) { skipped.push(W.kindLabel(k) + (pt.label ? ' · ' + pt.label : '')); return; }
-        rows.push({ wedding_key: x.key, wedding_title: x.title.slice(0, 120), wedding_date: x.first, event_ids: pt.ids, fn_label: pt.label.slice(0, 120) || null, kind: k, assignee: bg.querySelector('#ap').value || null, due: bg.querySelector('#ad').value || null, note: bg.querySelector('#an').value.trim() || null });
-      }));
-      if (!rows.length) { toast('These jobs are already there: ' + skipped.join(', '), true); return; }
-      const { error } = await c.from('work_jobs').insert(rows);
+      const x = w(); if (!x) { toast('Pick a client.', true); return; }
+      const picked = [...bg.querySelectorAll('#as input:checked')].map(i => rows.find(d => d.id === i.value)).filter(Boolean), other = bg.querySelector('#aot').value.trim();
+      if (!picked.length && !other) { toast('Tick a row of the After shoot, or type an other job.', true); return; }
+      const base = { wedding_key: x.key, wedding_title: x.title.slice(0, 120), wedding_date: x.first, assignee: bg.querySelector('#ap').value || null, due: bg.querySelector('#ad').value || null, note: bg.querySelector('#an').value.trim() || null };
+      const out = picked.map(d => Object.assign({}, base, { event_ids: X.eventsFor(d.title, x, W).map(ev => ev.id), kind: X.guessKind(d.title), title: d.title.slice(0, 120), delivery: d.id }));
+      let warn = '';
+      if (other) {
+        const { data, error } = await c.rpc('job_add_delivery', { p_key: x.key, p_title: other, p_show: bg.querySelector('#aos').checked });
+        const row = Object.assign({}, base, { event_ids: x.events.map(ev => ev.id), kind: bg.querySelector('#aok').value, title: other.slice(0, 120) });
+        if (error || (data && data.error)) { if (error && /job_add_delivery/.test(error.message)) warn = ' (run supabase/074_work_deliveries.sql to list it in After shoot)'; else { toast('Could not add: ' + ((data && data.error) || error.message), true); return; } }
+        else { row.delivery = data.id; row.title = data.title; if (jobs.some(j => j.delivery === data.id)) { toast('"' + data.title + '" already has a job.', true); return; } }
+        out.push(row);
+      }
+      const { error } = await c.from('work_jobs').insert(out);
       if (error) { toast('Could not add: ' + error.message, true); return; }
       bg.remove(); await load(); f.view = 'open'; renderJobs();
-      toast(rows.length + ' job' + (rows.length > 1 ? 's' : '') + ' added' + (skipped.length ? ' (already there: ' + skipped.join(', ') + ')' : '') + '.');
+      toast(out.length + ' job' + (out.length > 1 ? 's' : '') + ' added' + warn + '.');
     });
-  }
-
-  // one tap: every deliverable of the wedding's package (per function → one job per function)
-  async function addPackageJobs(x, bk, bg) {
-    const rows = [], skipped = [], assignee = bg.querySelector('#ap').value || null, due = bg.querySelector('#ad').value || null;
-    bk.items.forEach(it => {
-      const parts = it.per === 'function' ? x.events.map(ev => ({ ids: [ev.id], label: W.fnName(ev, x) })) : [{ ids: x.events.map(ev => ev.id), label: '' }];
-      parts.forEach(pt => {
-        if (jobs.some(j => j.wedding_key === x.key && j.kind === it.kind && (j.fn_label || '') === pt.label.slice(0, 120) && (j.title || '') === (it.note || ''))) { skipped.push(W.kindLabel(it.kind)); return; }
-        rows.push({ wedding_key: x.key, wedding_title: x.title.slice(0, 120), wedding_date: x.first, event_ids: pt.ids, fn_label: pt.label.slice(0, 120) || null, kind: it.kind, title: it.note ? String(it.note).slice(0, 120) : null, assignee, due });
-      });
-    });
-    if (!rows.length) { toast('Everything in the package is already on the desk.', true); return; }
-    const { error } = await c.from('work_jobs').insert(rows);
-    if (error) { toast('Could not add: ' + error.message, true); return; }
-    bg.remove(); await load(); f.view = 'open'; renderJobs(); toast(rows.length + ' jobs added from the package' + (skipped.length ? ' (' + skipped.length + ' already there)' : '') + '. Assign them below.');
   }
 
   async function editJob(j) {
@@ -432,11 +433,18 @@
     if (qs.get('drive') && !renderDrives.done) { renderDrives.done = true; await drv.openAt({ drive: qs.get('drive'), item: qs.get('item') }); }
   }
 
+  // ---------- Editors / Deliveries (desk-extra.js, 24 Dec 2026) ----------
+  const X = window.MutosDeskExtra;
+  const xctx = () => ({ c, W, esc, toast, sup, today, people: () => people, jobs: () => jobs, weddings: () => weddings, editJob, reload: load,
+    afterShoot: key => { const w = weddings.find(y => y.key === key), u = '/board.html?only=client&k=' + encodeURIComponent(key) + '&t=' + encodeURIComponent(w ? w.title : ''); if (window.MUTOS_GO) window.MUTOS_GO(u); else location.href = u; } });
+  function renderEditors() { X.editors($('tab-editors'), xctx()); }
+  function renderDeliveries() { X.deliveries($('tab-deliveries'), xctx()); }
+
   // ---------- tabs ----------
   function showTab(t) {
     document.querySelectorAll('.bnav .tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-    ['jobs', 'today', 'month', 'drives', 'people'].forEach(x => { $('tab-' + x).hidden = x !== t; });
-    ({ jobs: renderJobs, today: renderToday, month: renderMonth, drives: renderDrives, people: renderPeople })[t]();
+    ['jobs', 'today', 'editors', 'deliveries', 'month', 'drives', 'people'].forEach(x => { $('tab-' + x).hidden = x !== t; });
+    ({ jobs: renderJobs, today: renderToday, editors: renderEditors, deliveries: renderDeliveries, month: renderMonth, drives: renderDrives, people: renderPeople })[t]();
     if (window.MUTOS_NAV && window.MUTOS_NAV.keep) window.MUTOS_NAV.keep(t);
     window.scrollTo(0, 0);
   }
@@ -444,7 +452,7 @@
   try { await load(); } catch (e) { $('tab-jobs').innerHTML = '<div class="empty">Could not load the work desk (' + esc(e.message || e) + '). Run supabase/007_work_desk.sql first.</div>'; return; }
   await loadBoard();
   const first = new URLSearchParams(location.search).get('tab');
-  showTab(['jobs', 'today', 'month', 'drives'].concat(sup ? [] : ['people']).includes(first) ? first : 'jobs');
+  showTab(['jobs', 'today', 'editors', 'deliveries', 'month', 'drives'].concat(sup ? [] : ['people']).includes(first) ? first : 'jobs');
   // live: an editor's progress shows up without reloading
   try {
     c.channel('work-desk').on('postgres_changes', { event: '*', schema: 'public', table: 'work_jobs' }, () => { clearTimeout(window.__wd); window.__wd = setTimeout(async () => { if (document.querySelector('.sheet-bg')) return; await load(); if (!$('tab-jobs').hidden) renderJobs(); }, 800); })

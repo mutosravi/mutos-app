@@ -537,12 +537,23 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       '<button type="button" class="pillbtn light" id="dv-copyas">Copy as new</button>' +
       (d.status !== 'cancelled' && !(d.paid > 0) ? '<button type="button" class="pillbtn light" id="dv-cancel">Cancel…</button>' : '') + '</div>' +
       (q && d.booked_at && live(d) ? boardPart(d) : '') +
+      (isBill(d) && d.status !== 'cancelled' && !d.wedding_key && !p.wedding_key ? '<div class="warnbox" id="dv-nolink">Not linked to a client: its deliverables do not reach After shoot.<div class="acts" style="margin-top:6px"><select class="in" id="dv-lk" style="flex:1 1 220px"><option value="">Pick the client</option>' +
+        weddings.slice().sort((a, b) => String(b.last).localeCompare(String(a.last))).map(w => '<option value="' + esc(w.key) + '">' + esc(w.title) + '</option>').join('') + '</select><button type="button" class="pillbtn" id="dv-lkgo">Link to client</button></div></div>' : '') +
       (pays.length ? '<h4>Payments</h4><div class="lst">' + pays.map(txnRow).join('') + '</div>' : '') +
       '<div class="preview">' + S.docHtml(d, p, Object.assign({}, settings, { gstin: settings.gstin }), banks.filter(b => b.on_bills && b.active && b.kind === 'bank')) + '</div>', true);
     wire(bg); S.fillQr(bg);
     const on = (id, f) => { const b = bg.querySelector('#' + id); if (b) b.addEventListener('click', f); };
     // the client's message; "Share with team" sends the SAME words to any chat (5 Dec 2026, Ravi: "so the same msg can be forwarded to team to check and forward ahead")
     const clientMsg = () => 'Hi ' + p.name + ',\n\n' + (q ? 'Here is your quotation' : 'Here is your bill') + ' ' + d.number + ' of ' + inr(d.total) + ' from ' + (settings.name || "Muto's Films") + (isBill(d) && d.paid > 0 ? ' (received ' + inr(d.paid) + ', balance ' + inr(bal(d)) + ')' : '') + ':\n' + shareUrl(d) + '\n\nThank you,\n' + (settings.name || "Muto's Films");
+    // a bill with no client: link it here, so its deliverables go to the client's After shoot (24 Dec 2026)
+    on('dv-lkgo', async () => {
+      const k = bg.querySelector('#dv-lk').value; if (!k) { toast('Pick the client first.', true); return; }
+      const w = weddings.find(x => x.key === k);
+      const r1 = await c.from('sales_docs').update({ wedding_key: k }).eq('id', d.id);
+      if (r1.error) { toast('Could not link: ' + r1.error.message, true); return; }
+      if (!p.wedding_key && p.id) await c.from('parties').update({ wedding_key: k }).eq('id', p.id);
+      bg.remove(); await refresh(true); toast('Linked to ' + ((w && w.title) || 'the client') + '. Its deliverables are in After shoot.');
+    });
     on('dv-wa', () => window.open('https://wa.me/' + phone10(p.phone) + '?text=' + encodeURIComponent(clientMsg()), '_blank'));
     on('dv-team', async () => {
       const msg = clientMsg();

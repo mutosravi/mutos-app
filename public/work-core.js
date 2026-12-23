@@ -23,7 +23,8 @@
   const kindLabel = k => (KIND[k] || { label: k }).label;
   const pill = st => { const s = STATUS[st] || [st, '#fff', '#000']; return '<span class="pill" style="background:' + s[1] + ';color:' + s[2] + '">' + esc(s[0]) + '</span>'; };
   const overdue = j => j.due && OPEN.includes(j.status) && j.status !== 'sent' && j.due < todayIST();
-  const jobName = j => kindLabel(j.kind) + (j.title ? ': ' + j.title : '') + (j.fn_label ? ' · ' + j.fn_label : '');
+  // a job made from an After shoot row (074) carries the row's title ("Reel 2", "Full Video (Haldi)"): show just that
+  const jobName = j => (j.title && (j.delivery || new RegExp('^' + kindLabel(j.kind).split(' ')[0], 'i').test(j.title)) ? j.title : kindLabel(j.kind) + (j.title ? ': ' + j.title : '')) + (j.fn_label ? ' · ' + j.fn_label : '');
   function progressText(j) {
     if (isPhoto(j.kind)) return (j.count_done || 0) + (j.count_total ? ' of ' + j.count_total : '') + ' photos';
     return (j.progress || 0) + '%';

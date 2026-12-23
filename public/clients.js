@@ -379,18 +379,31 @@
     const mine = dels.filter(d => d.wedding_key === w.key), cl = claims.filter(x => x.wedding_key === w.key);
     // services: what is already listed, then the package items not listed yet (unticked)
     const fromPkg = ((bk && bk.items) || []).map(it => ({ kind: it.kind, title: (kindLabel(it.kind) + (it.per === 'function' ? ' (each function)' : '') + (it.note ? ' · ' + it.note : '')).slice(0, 80) }));
-    const rows = mine.map(d => ({ id: d.id, on: true, kind: d.kind, title: d.title, status: d.status, link: d.link || '', code: d.code || '', note: d.note || '', exp: d.expires_on || '', folder: d.folder_id || null, files: d.upload_files || 0, upAt: d.uploaded_at || null, shared: !!d.shared }))
-      .concat(fromPkg.filter(f => !mine.some(d => d.title.toLowerCase() === f.title.toLowerCase())).map(f => ({ on: false, kind: f.kind, title: f.title, status: 'waiting', link: '', note: '' })));
-    DEFAULT_SVCS.forEach(([t, n]) => { if (!rows.some(r => r.title.toLowerCase() === t.toLowerCase())) rows.push({ on: false, kind: null, title: t, status: 'waiting', link: '', note: n || '' }); });
+    // 24 Dec 2026 (Ravi): only what is really listed (the bill adds its deliverables by itself); defaults and package items are a pick list
+    const rows = mine.map(d => ({ id: d.id, on: true, kind: d.kind, title: d.title, status: d.status, link: d.link || '', code: d.code || '', note: d.note || '', exp: d.expires_on || '', folder: d.folder_id || null, files: d.upload_files || 0, upAt: d.uploaded_at || null, shared: !!d.shared, due: d.due_on || '', hidden: !!d.hidden }));
+    const c1 = await app.client();
+    let defs = null, defsErr = null, wjobs = [];
+    try { const r = await c1.from('after_defaults').select('*').order('sort').order('title'); if (r.error) defsErr = r.error.message; else defs = r.data || []; } catch (e) { defsErr = String(e); }
+    try { const r = await c1.from('work_jobs').select('id, delivery, assignee, status, progress, due, count_done, count_total, kind').eq('wedding_key', w.key); wjobs = (!r.error && r.data) || []; } catch (e) {}
+    const defList = () => (defs || DEFAULT_SVCS.map(([t, n], i) => ({ title: t, note: n || null, sort: i }))).map(d => ({ title: d.title, note: d.note || '' }));
+    const pickOpts = () => { const have = t => rows.some(r => r.title.toLowerCase() === String(t).toLowerCase());
+      const a = defList().filter(d => !have(d.title)), b = fromPkg.filter(f => !have(f.title) && !a.some(d => d.title.toLowerCase() === f.title.toLowerCase()));
+      return '<option value="">Add from list…</option>' + (a.length ? '<optgroup label="Default services">' + a.map(d => '<option value="d:' + esc(d.title) + '">' + esc(d.title) + '</option>').join('') + '</optgroup>' : '') +
+        (b.length ? '<optgroup label="From the package">' + b.map(f => '<option value="p:' + esc(f.title) + '">' + esc(f.title) + '</option>').join('') + '</optgroup>' : ''); };
+    const JST = { todo: 'To do', editing: 'Editing', rendered: 'Rendered', changes: 'Changes asked', sent: 'Sent', final: 'Final', paused: 'Paused' };
+    const jobLine = r => { if (!r.id) return ''; const j = wjobs.find(x => x.delivery === r.id), p = j && peopleList.find(x => x.id === j.assignee);
+      return '<div class="af-job sb-manage-sub" style="grid-column:1/-1">' + (j ? '🎬 ' + esc(p ? p.name : 'Not assigned') + ' · ' + esc(JST[j.status] || j.status) + (j.progress ? ' · ' + j.progress + '%' : '') + (j.due ? ' · editor due ' + esc(dShort(j.due)) : '') : 'No job yet · assign it in Work desk → Jobs') + '</div>'; };
     rows.forEach(r => { if (!r.note && /^raw jpg/i.test(r.title)) r.note = RAW_NOTE; if (!r.note && /kwikpic.*full/i.test(r.title)) r.note = KWIK_FULL; if (!r.note && /kwikpic.*partial/i.test(r.title)) r.note = KWIK_PART; });
     const svc = (r, i) => '<div class="sb-manage-row af-svc" data-i="' + i + '" data-title="' + esc(r.title) + '" style="display:block;padding:8px">' +
-      '<label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" class="af-on" ' + (r.on ? 'checked' : '') + ' style="width:18px;height:18px"><b>' + esc(r.title) + '</b>' + (r.kind === 'bill' ? ' <span class="sb-manage-sub" style="display:inline">· from the bill</span>' : '') + '</label>' +
+      '<label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" class="af-on" ' + (r.on ? 'checked' : '') + ' style="width:18px;height:18px"><b>' + esc(r.title) + '</b>' + (r.kind === 'bill' ? ' <span class="sb-manage-sub" style="display:inline">· from the bill</span>' : '') + (r.hidden ? ' <span class="sb-manage-sub" style="display:inline">· 🔒 team only</span>' : '') + '</label>' +
       '<div class="af-more" style="display:' + (r.on ? 'grid' : 'none') + ';grid-template-columns:auto 1fr;gap:6px;margin-top:6px"><select class="sb-field af-st">' + DSTAT.map(([k, t]) => '<option value="' + k + '"' + (r.status === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
       '<input class="sb-field af-link" type="url" placeholder="Link (Drive, gallery…) when ready" value="' + esc(r.link) + '" data-nosuggest>' +
       (isKwik(r.title) ? '<div class="af-kwik" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input class="sb-field af-code" placeholder="Kwikpic code" maxlength="40" value="' + esc(r.code || '') + '" style="flex:0 1 150px;width:auto" data-nosuggest autocomplete="off">' +
         '<button type="button" class="sb-btn-sm secondary af-copy" title="Copy the link and the code">Copy link + code</button><a class="sb-btn-sm wa af-wa1" href="#" target="_blank" rel="noopener">WhatsApp to the client</a></div>'
         : '<div class="af-lact" style="grid-column:1/-1;display:flex;gap:6px"><button type="button" class="sb-btn-sm secondary af-copy1" title="Copy this link">Copy link</button></div>') +
-      upLine(r) + dlLine(r) +
+      jobLine(r) + upLine(r) + dlLine(r) +
+      '<div class="af-team" style="grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label class="sb-manage-sub" style="display:flex;gap:6px;align-items:center">Due (team only)<input class="sb-field af-due" type="date" value="' + esc(r.due || '') + '" style="width:auto;flex:0 1 160px"></label>' +
+        '<label class="sb-manage-sub" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" class="af-show"' + (r.hidden ? '' : ' checked') + ' style="width:18px;height:18px">Client sees it</label></div>' +
       '<input class="sb-field af-note" placeholder="Note for the client (optional)" maxlength="300" value="' + esc(r.note) + '" style="grid-column:1/-1" data-nosuggest>' +
       '<div class="af-expbox" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="sb-manage-sub" style="display:inline">Download till</span>' +
         '<input class="sb-field af-exp" type="date" value="' + esc(r.exp || '') + '" style="width:auto;flex:0 1 160px">' +
@@ -409,12 +422,31 @@
         (cl.length ? pend.map(x => claimRow(x)).join('') + done.slice(0, 10).map(x => claimRow(x)).join('') : '<p class="sb-modal-empty">None yet. The client taps "We paid" on their page.</p>') +
       (reqs.some(r => r.wedding_key === w.key) ? '<p class="sb-modal-group">Requests from the client</p>' + reqs.filter(r => r.wedding_key === w.key).slice(0, 10).map(r => reqRow(r)).join('') : '') +
       '<p class="sb-modal-group">Services to deliver</p><div id="af-svcs">' + (rows.length ? rows.map(svc).join('') : '<p class="sb-modal-empty">No package items. Add a service below.</p>') + '</div>' +
-      '<div class="sb-btn-row" style="padding:4px 8px"><input class="sb-field" id="af-new" placeholder="Another service, e.g. Pendrive" maxlength="80" style="flex:1 1 160px" data-nosuggest><button type="button" class="sb-btn-sm secondary" id="af-add">＋ Add</button></div>' +
+      '<div class="sb-btn-row" style="padding:4px 8px;flex-wrap:wrap"><select class="sb-field" id="af-pick" style="flex:1 1 200px">' + pickOpts() + '</select><input class="sb-field" id="af-new" placeholder="Or type a service, e.g. Pendrive" maxlength="80" style="flex:1 1 160px" data-nosuggest><button type="button" class="sb-btn-sm secondary" id="af-add">＋ Add</button>' +
+        (canApprove() ? '<button type="button" class="sb-btn-sm secondary" id="af-defs">Edit default list</button>' : '') + '</div><div id="af-defbox" hidden style="margin:4px 8px;padding:8px;border-radius:10px;background:var(--sand, #f3ece4)"></div>' +
       '</div><div class="sb-modal-foot"><button type="button" class="secondary" id="af-back">Back</button>' + (l && (l.emails || []).length ? '<a class="sb-btn-sm wa" id="af-wa" href="#" style="align-self:center">WhatsApp</a>' : '') + '<button type="button" id="af-save">Save</button></div>', true);
     const q = x => modal.querySelector(x);
     modal.dataset.wtitle = w.title; modal.dataset.wphone = digits(w.phone) || '';
     modal.querySelectorAll('.af-on').forEach(cb => cb.addEventListener('change', () => { cb.closest('.af-svc').querySelector('.af-more').style.display = cb.checked ? 'grid' : 'none'; }));
-    q('#af-add').addEventListener('click', () => { const t = q('#af-new').value.trim(); if (!t) return; rows.push({ on: true, kind: null, title: t.slice(0, 80), status: 'waiting', link: '', note: '' }); q('#af-svcs').insertAdjacentHTML('beforeend', svc(rows[rows.length - 1], rows.length - 1)); wireExp(modal); const cb = q('#af-svcs .af-svc:last-child .af-on'); cb.addEventListener('change', () => { cb.closest('.af-svc').querySelector('.af-more').style.display = cb.checked ? 'grid' : 'none'; }); q('#af-new').value = ''; const em = q('#af-svcs .sb-modal-empty'); if (em) em.remove(); });
+    const noteFor = t => { const d = defList().find(x => x.title.toLowerCase() === String(t).toLowerCase()); return (d && d.note) || (/^raw jpg/i.test(t) ? RAW_NOTE : /kwikpic.*full/i.test(t) ? KWIK_FULL : /kwikpic.*partial/i.test(t) ? KWIK_PART : ''); };
+    q('#af-pick').addEventListener('change', () => { const v = q('#af-pick').value; if (!v) return; q('#af-new').value = v.slice(2); q('#af-add').click(); });
+    const drawDefs = () => { const box = q('#af-defbox');
+      box.innerHTML = defsErr ? '<p class="sb-manage-sub">Run supabase/074_work_deliveries.sql to edit the default list.</p>' :
+        '<b>Default services</b><div id="dfl">' + defs.map(d => '<div class="sb-btn-row" style="margin-top:4px"><input class="sb-field dfl-t" data-id="' + d.id + '" value="' + esc(d.title) + '" maxlength="80" style="flex:1 1 180px" data-nosuggest><button type="button" class="sb-btn-sm secondary dfl-x" data-id="' + d.id + '" aria-label="Delete">✕</button></div>').join('') + '</div>' +
+        '<div class="sb-btn-row" style="margin-top:6px"><input class="sb-field" id="dfl-new" placeholder="New default service" maxlength="80" style="flex:1 1 180px" data-nosuggest><button type="button" class="sb-btn-sm" id="dfl-add">＋ Add</button></div>';
+      if (defsErr) return;
+      const again = async () => { const r = await c1.from('after_defaults').select('*').order('sort').order('title'); if (!r.error) defs = r.data || []; drawDefs(); q('#af-pick').innerHTML = pickOpts(); };
+      box.querySelector('#dfl-add').addEventListener('click', async () => { const t = box.querySelector('#dfl-new').value.trim(); if (!t) { api.toast('Type the service.'); return; }
+        if (defs.some(d => d.title.toLowerCase() === t.toLowerCase())) { api.toast('"' + t + '" is already on the list.'); return; }
+        const { error } = await c1.from('after_defaults').insert({ title: t.slice(0, 80), sort: defs.length }); if (error) { api.toast('Could not add: ' + error.message); return; } again(); });
+      box.querySelectorAll('.dfl-x').forEach(b => b.addEventListener('click', async () => { const { error } = await c1.from('after_defaults').delete().eq('id', b.dataset.id); if (error) { api.toast('Could not delete: ' + error.message); return; } again(); }));
+      box.querySelectorAll('.dfl-t').forEach(i => i.addEventListener('change', async () => { const t = i.value.trim(); if (!t) { api.toast('A service needs a name. Use ✕ to delete it.'); return; }
+        const { error } = await c1.from('after_defaults').update({ title: t.slice(0, 80) }).eq('id', i.dataset.id); if (error) { api.toast('Could not rename: ' + error.message); return; } again(); }));
+    };
+    const dfb = q('#af-defs'); if (dfb) dfb.addEventListener('click', () => { const box = q('#af-defbox'); box.hidden = !box.hidden; if (!box.hidden) drawDefs(); });
+    q('#af-add').addEventListener('click', () => { const t = q('#af-new').value.trim(); if (!t) { api.toast('Pick a service from the list or type one.'); return; }
+      if (rows.some(r => r.title.toLowerCase() === t.toLowerCase() && modal.querySelector('.af-svc[data-i="' + rows.indexOf(r) + '"]'))) { api.toast('"' + t + '" is already listed.'); return; }
+      rows.push({ on: true, kind: null, title: t.slice(0, 80), status: 'waiting', link: '', note: noteFor(t) }); q('#af-pick').innerHTML = pickOpts(); q('#af-svcs').insertAdjacentHTML('beforeend', svc(rows[rows.length - 1], rows.length - 1)); wireExp(modal); const cb = q('#af-svcs .af-svc:last-child .af-on'); cb.addEventListener('change', () => { cb.closest('.af-svc').querySelector('.af-more').style.display = cb.checked ? 'grid' : 'none'; }); q('#af-new').value = ''; const em = q('#af-svcs .sb-modal-empty'); if (em) em.remove(); });
     q('#af-back').addEventListener('click', open);
     wireExp(modal);
     modal.querySelectorAll('[data-rule]').forEach(b => b.addEventListener('click', async () => {
@@ -443,9 +475,11 @@
         if (on && link && !/^https?:\/\//i.test(link)) { errs.push(r.title + ': the link must start with https://'); continue; }
         const row = { wedding_key: w.key, kind: r.kind || null, title: r.title, status: el.querySelector('.af-st').value, link: link || null, note: el.querySelector('.af-note').value.trim() || null, sort: n };
         const exp = el.querySelector('.af-exp').value || null; if (exp || r.exp) row.expires_on = exp;
+        const due = el.querySelector('.af-due').value || null; if (due || r.due) row.due_on = due;   // 074; only sent when used
+        const hid = !el.querySelector('.af-show').checked; if (hid || r.hidden) row.hidden = hid;
         const cdEl = el.querySelector('.af-code'), cd = cdEl ? cdEl.value.trim().slice(0, 40) : ''; if (cd || r.code) row.code = cd || null;   // 059; only sent when a code is used   // without 046 the column is missing: only sent when a date is used
         const res = on ? (r.id ? await c.from('client_deliveries').update(row).eq('id', r.id) : await c.from('client_deliveries').insert(row)) : r.id ? await c.from('client_deliveries').delete().eq('id', r.id) : { error: null };
-        if (res.error) errs.push(r.title + ': ' + (/expires_on/.test(res.error.message) ? 'run supabase/046_link_expiry.sql first' : /\bcode\b/.test(res.error.message) ? 'run supabase/059_delivery_code.sql first (for the Kwikpic code)' : /client_deliveries/.test(res.error.message) ? 'run supabase/035_after_shoot.sql first' : res.error.message));
+        if (res.error) errs.push(r.title + ': ' + (/expires_on/.test(res.error.message) ? 'run supabase/046_link_expiry.sql first' : /\bcode\b/.test(res.error.message) ? 'run supabase/059_delivery_code.sql first (for the Kwikpic code)' : /due_on|hidden/.test(res.error.message) ? 'run supabase/074_work_deliveries.sql first (team due date / client sees it)' : /client_deliveries/.test(res.error.message) ? 'run supabase/035_after_shoot.sql first' : res.error.message));
       }
       if (errs.length) { api.toast(errs[0]); btn.disabled = false; btn.textContent = 'Save'; return; }
       api.toast('Saved. The client sees it on their page.'); afterWin(w);

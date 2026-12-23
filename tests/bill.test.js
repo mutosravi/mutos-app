@@ -257,8 +257,9 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   { const bt = await q.locator('.sheet .berr').innerText(); ok(/correction request is still waiting/.test(bt), 'no bill while a correction request waits (' + bt + ')'); }
   await q.click('.sheet [data-x]');
   // withdraw it
-  await q.click('#bl-rq [data-bw]'); await q.waitForFunction(() => !document.querySelector('#bl-rq [data-bw]'));
-  ok(billReqs.get(sent.id).status === 'withdrawn', 'he can withdraw a waiting request');
+  ok(await q.locator('#bl-rows [data-bw="' + sent.id + '"]').count() === 1 && /Cancel request/.test(await q.locator('#bl-rq').innerText()), 'a waiting request shows ✕ on its shoot row and "Cancel request" in the list');
+  await q.click('#bl-rows [data-bw="' + sent.id + '"]'); await q.waitForFunction(() => !document.querySelector('#bl-rq [data-bw]'));
+  ok(billReqs.get(sent.id).status === 'withdrawn', 'he cancels the waiting request from the shoot row');
   // add a shoot from the board's list of that day
   await q.click('#bl-add'); await q.waitForSelector('#as-d');
   await q.fill('#as-d', '2026-11-22'); await q.dispatchEvent('#as-d', 'change');

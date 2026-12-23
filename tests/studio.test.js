@@ -9,7 +9,7 @@ const OWNER = 'owner.test@gmail.com', STAFF = 'office.staff@gmail.com', ACC = 'a
 const OFFICE = { latitude: 26.8467, longitude: 80.9462 }, FAR = { latitude: 26.90, longitude: 81.00 }, CODE = '482913';
 const pad = n => String(n).padStart(2, '0');
 const istDay = (o = 0) => new Date(Date.now() + 330 * 60000 + o * 864e5).toISOString().slice(0, 10);
-const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests', 'salary_payments'].forEach(t => { T[t] = new Map(); });
+const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests', 'salary_payments', 'after_defaults'].forEach(t => { T[t] = new Map(); });
 const BILLS = {}, BILLDOCS = {};
 T.bank_accounts.set('acc-hdfc', { id: 'acc-hdfc', name: 'HDFC Current', kind: 'bank', active: true, sort: 0 }); T.bank_accounts.set('acc-cash', { id: 'acc-cash', name: 'Cash', kind: 'cash', active: true, sort: 1 });
 const KEY = { docs: r => r.collection + '/' + r.id, members: r => r.email, crew_feed: r => r.person_key, client_links: r => r.wedding_key, client_feed: r => r.wedding_key, client_itinerary: r => r.wedding_key, employees: r => r.email, att_settings: r => String(r.id), payroll_runs: r => r.month, payslips: r => r.month + '|' + r.email, crew_status: r => r.person_key + '|' + r.event_id, people_private: r => r.person, bookings: r => r.wedding_key, salary_history: r => r.person + '|' + r.month };
@@ -148,6 +148,14 @@ function rpc(fn, a, e) {
   // same rules as 005_client_login.sql
   if (fn.startsWith('client_') && !e) return { data: null, error: { message: 'permission denied for function ' + fn, code: '42501' } };
   // 043: the studio's view of a client's money (package + the client's bills in the Sales desk; BILLS = what the Sales desk would say)
+  // 074: a job typed in Jobs that is not in the client's After shoot goes there too
+  if (fn === 'job_add_delivery') {
+    if (!staff(e)) return { data: { error: 'Only the admin or a manager.' }, error: null };
+    const ex = [...T.client_deliveries.values()].find(d => d.wedding_key === a.p_key && d.title.toLowerCase() === String(a.p_title).trim().toLowerCase());
+    if (ex) return { data: ex, error: null };
+    const id = crypto.randomUUID(), d = { id, wedding_key: a.p_key, kind: 'job', title: String(a.p_title).trim(), status: 'waiting', sort: 99, link: null, note: null, hidden: a.p_show === false };
+    T.client_deliveries.set(id, d); return { data: d, error: null };
+  }
   if (fn === 'client_money') {
     if (!staff(e)) return { data: { error: 'Only the admin or the manager can see this.' }, error: null };
     const k = a.p_key, b = T.bookings.get(k), pp = [...T.booking_payments.values()].filter(p => p.wedding_key === k).reduce((n, p) => n + Number(p.amount), 0), bl = BILLS[k] || { total: 0, paid: 0, bills: 0, parties: [] };
@@ -471,6 +479,7 @@ function handle(e, d) {
     for (const r of d.rows) {
       if (d.table === 'client_links') { r.token = r.token || crypto.randomUUID(); r.active = r.active !== false; r.emails = (r.emails || []).map(x => x.trim().toLowerCase()); if (d.op === 'insert' && t.has(keyOf(d.table, r))) return err('duplicate key'); }
       if (d.table === 'att_requests' && !r.id) r.id = newId();
+      if (d.table === 'after_defaults') { r.id = r.id || crypto.randomUUID(); if ([...t.values()].some(x => x.title.toLowerCase() === String(r.title).toLowerCase())) return err('duplicate key'); }
       const old = d.op === 'upsert' ? t.get(keyOf(d.table, r)) : null;
       if (!canWrite(d.table, r, e)) return { data: null, error: { message: 'new row violates row-level security policy', code: '42501' } };
       const m = before(d.table, r, old, e); if (m) return err(m);
@@ -970,18 +979,22 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   ok((PP('Kuldeep') || {}).code === 'M007', 'a new person gets the next code (M007)');
   // jobs
   await owner.click('.bnav .tab[data-tab="jobs"]'); await owner.click('#add'); await owner.waitForSelector('#aw');
-  const wk = await owner.$eval('#aw', s => s.options[1].value); await owner.selectOption('#aw', wk); await owner.waitForSelector('#afn input');
-  const nFn = await owner.$$eval('#afn input', x => x.length);
+  const wk = await owner.$eval('#aw', s => s.options[1].value);
+  // the client's After shoot (from the bill): Reel and Photo editing → jobs linked to those rows (24 Dec 2026)
+  const dReel = crypto.randomUUID(), dLr = crypto.randomUUID();
+  T.client_deliveries.set(dReel, { id: dReel, wedding_key: wk, kind: 'bill', title: 'Reel', status: 'waiting', sort: 0 }); T.client_deliveries.set(dLr, { id: dLr, wedding_key: wk, kind: 'bill', title: 'Photo editing', status: 'waiting', sort: 1 });
+  await owner.selectOption('#aw', wk); await owner.waitForSelector('#as .asrow');
+  const nFn = 1;
   if (process.env.SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'desk-add.png') });
-  await owner.check('#ak input[value="reel"]'); await owner.check('#ak input[value="lr"]'); await owner.selectOption('#ap', PP('Hamza').id); await owner.fill('#ad', istDay(-1));
+  await owner.check('#as input[value="' + dReel + '"]'); await owner.check('#as input[value="' + dLr + '"]'); await owner.selectOption('#ap', PP('Hamza').id); await owner.fill('#ad', istDay(-1));
   await owner.click('#go'); await owner.waitForSelector('.sheet-bg', { state: 'detached' });
   const hj = () => [...T.work_jobs.values()].filter(j => j.assignee === PP('Hamza').id);
-  ok(hj().length === 2 && hj().every(j => j.wedding_key === wk && j.event_ids.length === nFn && j.fn_label === null && j.due === istDay(-1) && j.created_by === OWNER), 'owner adds Reel + LR edit for the whole wedding, assigned to Hamza');
+  ok(hj().length === 2 && hj().every(j => j.wedding_key === wk && j.event_ids.length >= nFn && !j.fn_label && j.delivery && ['reel', 'lr'].includes(j.kind) && j.due === istDay(-1) && j.created_by === OWNER), 'owner adds Reel + LR edit for the whole wedding, assigned to Hamza');
   await owner.waitForFunction(() => { const b = document.querySelector('[data-v="overdue"] b'); return b && b.textContent === '2'; }, null, { timeout: 8000 }).catch(() => {});
   ok((await owner.textContent('#tab-jobs')).includes('overdue') && await owner.$eval('[data-v="overdue"] b', b => b.textContent) === '2', 'jobs past their due date show as overdue');
-  await owner.click('#add'); await owner.selectOption('#aw', wk); await owner.waitForSelector('#afn input'); await owner.check('#ak input[value="reel"]'); await owner.click('#go');
-  await owner.waitForFunction(() => /already there/.test(document.getElementById('toast').textContent));
-  ok(hj().length === 2, 'the same job is not added twice');
+  await owner.click('#add'); await owner.selectOption('#aw', wk); await owner.waitForSelector('#as .asrow');
+  ok(await owner.$eval('#as input[value="' + dReel + '"]', i => i.disabled) && hj().length === 2, 'the same job is not added twice (its row is greyed out)');
+  T.client_deliveries.delete(dReel); T.client_deliveries.delete(dLr); hj().forEach(j => { j.delivery = null; });   // keep the client's After shoot clean for the later checks
   await owner.click('#cx');
   if (process.env.SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'desk-jobs.png'), fullPage: true });
   const sj = crypto.randomUUID(); T.work_jobs.set(sj, { id: sj, wedding_key: wk, wedding_title: 'X', kind: 'trailer', assignee: PP('Saif').id, status: 'todo', progress: 0, count_done: 0, round: 1, event_ids: [] });
@@ -1491,35 +1504,53 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   }
   // ── after the shoot (035): services to deliver, "We paid", approval, links open at 90 % ──
   await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 }); await owner.click('[data-desk="clients"]'); await owner.click('#mh-desk [data-tile="clients"]'); await owner.waitForSelector('.sb-modal .cl-open[data-cl="' + wed.key + '"]');
+  const DEF12 = ['Raw JPGs', 'Edited Photos', 'Wedding Trailer', 'Reels', 'Full Video (Engagement)', 'Full Video (Haldi)', 'Full Video (Mehndi)', 'Full Video (Wedding)', 'Full Video (Reception)', 'Photo Frames (16x24)', 'Kwikpic Face Recognition (Full access)', 'Kwikpic Face Recognition (Partial access)'];
+  const seedDefs = () => { T.after_defaults.clear(); DEF12.forEach((t, i) => T.after_defaults.set('df' + i, { id: 'df' + i, title: t, note: null, sort: i })); }; seedDefs();   // what 074 puts in
   await openCl(owner, wed.key); await owner.click('.cp-page [data-after="' + wed.key + '"]'); await owner.waitForSelector('#af-svcs');
   ok(/Link this client's party there/.test(await owner.textContent('#af-state')), '043: no bills and no linked party: After shoot says to link the party in the Sales desk');
-  ok(/Paid ₹2,50,000 of ₹3,00,000 \(83%\)/.test(await owner.textContent('#af-state')) && /₹20,000 more opens them/.test(await owner.textContent('#af-state')) && await owner.$$eval('#af-svcs .af-svc', x => x.length) === 15, 'After shoot: 83% paid, ₹20,000 more opens the deliveries; the 3 package items are listed to tick');
-  { // default services, unticked: Raw JPGs carries its note; a frame never asks for a download date
+  ok(/Paid ₹2,50,000 of ₹3,00,000 \(83%\)/.test(await owner.textContent('#af-state')) && /₹20,000 more opens them/.test(await owner.textContent('#af-state')) && await owner.$$eval('#af-svcs .af-svc', x => x.length) === [...T.client_deliveries.values()].filter(d => d.wedding_key === wed.key).length, 'After shoot: 83% paid, ₹20,000 more opens the deliveries; only saved services are listed (no defaults, no package rows): ' + await owner.$$eval('#af-svcs .af-svc', x => x.map(e => e.dataset.title).join(', ')));
+  { const og = await owner.$$eval('#af-pick optgroup', gs => gs.map(g => g.label + ':' + g.children.length));
+    ok(og.length === 2 && /^Default services:12$/.test(og[0]) && /^From the package:3$/.test(og[1]), '"Add from list": the 12 default services and the 3 package items (' + og.join(', ') + ')'); }
+  const pick = async t => { await owner.selectOption('#af-pick', { label: t }); await owner.waitForSelector('#af-svcs .af-svc[data-title="' + t + '"]'); };
+  { // picked services: Raw JPGs carries its note; a frame never asks for a download date
+    await pick('Raw JPGs'); await pick('Photo Frames (16x24)'); await pick('Kwikpic Face Recognition (Partial access)');
     const raw = '#af-svcs .af-svc[data-title="Raw JPGs"] ', fr = '#af-svcs .af-svc[data-title="Photo Frames (16x24)"] ';
-    ok(!(await owner.isChecked(raw + '.af-on')) && /original photos straight from our cameras/.test(await owner.inputValue(raw + '.af-note')) && !!(await owner.$('#af-svcs .af-svc[data-title="Full Video (Reception)"]')),
-      'After shoot lists the default services unticked (Raw JPGs with its note about unedited photos)');
-    ok(/selfie/.test(await owner.inputValue('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Full access)"] .af-note')) && /guests/.test(await owner.inputValue('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] .af-note')) && !(await owner.isChecked('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] .af-on')),
-      'Kwikpic Face Recognition, full and partial access, are listed unticked with a note for the family');
-    { const kp = '#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] '; await owner.check(kp + '.af-on'); await owner.fill(kp + '.af-link', 'https://kwikpic.in/g/partial-123');
+    ok(await owner.isChecked(raw + '.af-on') && /original photos straight from our cameras/.test(await owner.inputValue(raw + '.af-note')) && !(await owner.$('#af-pick option[value="d:Raw JPGs"]')),
+      'picking Raw JPGs lists it ticked with its note, and it leaves the pick list');
+    ok(/guests/.test(await owner.inputValue('#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] .af-note')), 'Kwikpic partial access comes with its note for the client');
+    { const kp = '#af-svcs .af-svc[data-title="Kwikpic Face Recognition (Partial access)"] '; await owner.fill(kp + '.af-link', 'https://kwikpic.in/g/partial-123');
       await owner.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = t => { window.__copied = t; return Promise.resolve(); }; });
       await owner.fill(kp + '.af-code', 'G7K2'); await owner.click(kp + '.af-copy'); await owner.waitForFunction(() => window.__copied);
       const cp = await owner.evaluate(() => window.__copied);
       ok(/Link: https:\/\/kwikpic\.in\/g\/partial-123/.test(cp) && /Code: G7K2/.test(cp) && /guests/.test(cp) && !(await owner.$('#af-svcs .af-svc[data-title="Raw JPGs"] .af-copy')), 'Kwikpic rows have a code box and "Copy link + code" (link, code and how to use it); other services do not');
       await owner.evaluate(sel => document.querySelector(sel).addEventListener('click', e => e.preventDefault()), kp + '.af-wa1'); await owner.click(kp + '.af-wa1');
       const wh = decodeURIComponent(await owner.getAttribute(kp + '.af-wa1', 'href'));
-      ok(/^https:\/\/wa\.me\/\d*\?text=/.test(await owner.getAttribute(kp + '.af-wa1', 'href')) && /partial-123/.test(wh) && /Code: G7K2/.test(wh), '"WhatsApp to the family" sends the gallery link and its code');
+      ok(/^https:\/\/wa\.me\/\d*\?text=/.test(await owner.getAttribute(kp + '.af-wa1', 'href')) && /partial-123/.test(wh) && /Code: G7K2/.test(wh), '"WhatsApp to the client" sends the gallery link and its code');
       await owner.fill(kp + '.af-link', ''); await owner.fill(kp + '.af-code', ''); await owner.uncheck(kp + '.af-on'); }
-    await owner.check(fr + '.af-on'); await owner.fill(fr + '.af-link', 'https://drive.google.com/frames');
-    await owner.check(raw + '.af-on'); ok(await owner.isHidden(raw + '.af-expbox'), 'no link yet: no "Download till" row');
+    await owner.fill(fr + '.af-link', 'https://drive.google.com/frames');
+    ok(await owner.isHidden(raw + '.af-expbox'), 'no link yet: no "Download till" row');
     await owner.fill(raw + '.af-link', 'https://drive.google.com/raw');
     await owner.evaluate(() => { window.__copied = null; }); await owner.click(raw + '.af-copy1'); await owner.waitForFunction(() => window.__copied);
     ok(await owner.evaluate(() => window.__copied) === 'https://drive.google.com/raw', 'every other service has "Copy link" too (copies the link itself)');
     ok(await owner.isHidden(fr + '.af-expbox') && await owner.isVisible(raw + '.af-expbox'), 'with a link: "Download till" shows for Raw JPGs, never for a photo frame');
+    ok(await owner.isChecked(raw + '.af-show') && !!(await owner.$(raw + '.af-due')), 'each service has a team-only due date and "Client sees it" (on)');
     await owner.fill(fr + '.af-link', ''); await owner.uncheck(fr + '.af-on'); await owner.fill(raw + '.af-link', ''); await owner.uncheck(raw + '.af-on');
   }
-  { const r0 = '#af-svcs .af-svc[data-i="0"] '; await owner.check(r0 + '.af-on'); await owner.selectOption(r0 + '.af-st', 'ready'); await owner.fill(r0 + '.af-link', 'https://drive.google.com/reel'); await owner.fill(r0 + '.af-note', 'Haldi reel'); }
+  { // the default list is edited inside After shoot (24 Dec 2026)
+    T.after_defaults.clear(); T.after_defaults.set('d1', { id: 'd1', title: 'Raw JPGs', note: null, sort: 0 }); T.after_defaults.set('d2', { id: 'd2', title: 'Reels', note: null, sort: 1 });
+    await owner.evaluate(k => window.MUTOS_CLIENTS._afterWin(k), wed.key); await owner.waitForSelector('#af-defs');
+    await owner.click('#af-defs'); await owner.waitForSelector('#af-defbox:not([hidden]) #dfl-new');
+    await owner.fill('#dfl-new', 'Drone video'); await owner.click('#dfl-add'); await owner.waitForSelector('#af-pick option[value="d:Drone video"]', { state: 'attached' });
+    await owner.click('#af-defbox .dfl-x[data-id="d2"]'); await owner.waitForFunction(() => !document.querySelector('#af-pick option[value="d:Reels"]'));
+    ok([...T.after_defaults.values()].map(d => d.title).sort().join() === 'Drone video,Raw JPGs', 'Edit default list: add "Drone video", delete "Reels"; the pick list follows');
+    seedDefs();
+    await owner.evaluate(k => window.MUTOS_CLIENTS._afterWin(k), wed.key); await owner.waitForSelector('#af-pick');
+  }
+  { const pk = await owner.$eval('#af-pick optgroup[label="From the package"] option', o => o.textContent); await pick(pk);
+    const r0 = '#af-svcs .af-svc[data-title="' + pk + '"] '; await owner.selectOption(r0 + '.af-st', 'ready'); await owner.fill(r0 + '.af-link', 'https://drive.google.com/reel'); await owner.fill(r0 + '.af-note', 'Haldi reel'); await owner.fill(r0 + '.af-due', '2027-01-10'); }
   await owner.fill('#af-new', 'Pendrive'); await owner.click('#af-add'); await owner.click('#af-save'); await owner.waitForFunction(() => /Saved/.test((document.getElementById('sb-toast') || {}).textContent || ''));
-  ok(T.client_deliveries.size === 2 && [...T.client_deliveries.values()].some(d => d.status === 'ready' && d.link === 'https://drive.google.com/reel'), 'owner ticks the Reel (ready, with its link) and adds a Pendrive');
+  ok([...T.client_deliveries.values()].some(d => d.due_on === '2027-01-10'), 'the team due date is saved on the service');
+  ok([...T.client_deliveries.values()].filter(d => d.wedding_key === wed.key).length === 2 && [...T.client_deliveries.values()].some(d => d.status === 'ready' && d.link === 'https://drive.google.com/reel'), 'owner ticks the Reel (ready, with its link) and adds a Pendrive');
   await fam.reload(); await fam.waitForSelector('[data-open="deliv"]'); await fam.click('[data-open="deliv"]');
   ok(/1 of 2 ready/.test(await fam.textContent('[data-card="deliv"]')) && await fam.$('[data-card="deliv"] .dl-go') === null && /Opens at 90% paid/.test(await fam.textContent('[data-card="deliv"]')) && /₹20,000 more/.test(await fam.textContent('[data-card="deliv"] .lock')), 'family: "Your photos & films", Reel ready but locked until 90% (₹20,000 more)');
   await fam.click('[data-open="pkg"]'); await fam.click('#pay-open'); await fam.fill('#pay-amt', '20000'); await fam.fill('#pay-ref', '412345678901'); await fam.click('#pay-send');
@@ -1569,7 +1600,7 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
       'After shoot: a saved service has "⬆ Upload to Google Drive", its Drive folder (412 files), "Open folder" and "Share with the family"');
     await owner.waitForFunction(() => { const x = document.querySelector('#af-svcs .af-svc[data-title="Edited Photos"] .af-dlchk'); return x && /works/.test(x.textContent); });
     ok(/Download all works/.test(await owner.textContent(er + '.af-dlchk')), 'After shoot: the app\'s own upload folder says "Download all works" for the family');
-    ok(!(await owner.$('#af-svcs .af-svc[data-title="Pendrive"] .af-up')) && /Save first/.test(await owner.textContent('#af-svcs .af-svc[data-title="Raw JPGs"] .af-upl')), 'a pendrive has no upload; a service not saved yet says "Save first"');
+    ok(!(await owner.$('#af-svcs .af-svc[data-title="Pendrive"] .af-up')) && await (async () => { await owner.selectOption('#af-pick', { label: 'Raw JPGs' }); await owner.waitForSelector('#af-svcs .af-svc[data-title="Raw JPGs"] .af-upl'); return /Save first/.test(await owner.textContent('#af-svcs .af-svc[data-title="Raw JPGs"] .af-upl')); })(), 'a pendrive has no upload; a service not saved yet says "Save first"');
     await owner.click(er + '.af-up');
     await owner.waitForSelector('#mutos-tabs .mt-tab.on:has-text("Uploads")');
     const fr = owner.frameLocator('#mutos-frames iframe:not([hidden])');
@@ -1823,15 +1854,27 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   { const id = 'old-' + crypto.randomUUID().slice(0, 8), d = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
     T.docs.set('events/' + id, { collection: 'events', id, data: { id, name: 'Oldclient Wedding', wedding: 'Oldclient', date: d, slot: 'Evening', status: 'confirmed', assignments: [], equipmentIds: [], assistantIds: [] } }); }
   await owner.click('#add'); await owner.waitForSelector('#awq');
-  await owner.fill('#awq', 'oldcl'); await owner.waitForSelector('#afn input');
-  ok(await owner.$eval('#aw', el => el.value) === 'w:oldclient' && /Wedding/.test(await owner.textContent('#afn')), 'Add jobs: a client from a year ago (added after the page opened) is found by typing its name');
+  await owner.fill('#awq', 'oldcl'); await owner.waitForSelector('#as h4');
+  ok(await owner.$eval('#aw', el => el.value) === 'w:oldclient' && /Oldclient/.test(await owner.textContent('#as')), 'Add jobs: a client from a year ago (added after the page opened) is found by typing its name');
   await owner.click('#cx');
-  // the work desk adds every deliverable of the package
-  await owner.goto(B + '/desk.html'); await owner.waitForSelector('#add'); await owner.click('#add'); await owner.selectOption('#aw', wed.key); await owner.waitForSelector('#apk-go');
-  const before = T.work_jobs.size; await owner.click('#apk-go'); await owner.waitForFunction(() => /from the package/.test(document.getElementById('toast').textContent));
-  const pj = [...T.work_jobs.values()].filter(j => j.wedding_key === wed.key);
-  const perFn = pj.filter(j => j.kind === 'reel' && j.fn_label);  // the wedding now has 2 functions (Tilak was added from the family's answers)
-  ok(perFn.length === 2 && T.work_jobs.size - before === perFn.length + 1 /* the trailer was already on the desk */ && pj.some(j => j.kind === 'trailer') && pj.some(j => j.kind === 'album' && j.title === '40 sheets'), 'Add everything in the package: a reel per function + trailer + album (40 sheets)');
+  // Add jobs lists the client's After shoot rows (24 Dec 2026); an other job typed there is added to After shoot and linked
+  await owner.goto(B + '/desk.html'); await owner.waitForSelector('#add'); await owner.click('#add'); await owner.selectOption('#aw', wed.key); await owner.waitForSelector('#as .asrow');
+  { const titles = await owner.$$eval('#as .asrow b', x => x.map(b => b.textContent)), mine = [...T.client_deliveries.values()].filter(d => d.wedding_key === wed.key);
+    ok(titles.length === mine.length && mine.every(d => titles.includes(d.title)), 'Add jobs shows only this client\'s After shoot rows (' + titles.join(', ') + ')');
+    const pen = mine.find(d => d.title === 'Pendrive');
+    await owner.check('#as input[value="' + pen.id + '"]'); await owner.fill('#aot', 'Photo selection'); await owner.uncheck('#aos'); await owner.selectOption('#ap', { index: 1 });
+    const before = T.work_jobs.size; await owner.click('#go'); await owner.waitForFunction(() => /2 jobs added/.test(document.getElementById('toast').textContent));
+    const sel = [...T.client_deliveries.values()].find(d => d.wedding_key === wed.key && d.title === 'Photo selection'), nj = [...T.work_jobs.values()].slice(before);
+    ok(T.work_jobs.size - before === 2 && nj.some(j => j.delivery === pen.id && j.title === 'Pendrive') && sel && sel.hidden === true && nj.some(j => j.delivery === sel.id && j.title === 'Photo selection'),
+      'ticked row → a job linked to it; "Photo selection" (Show to client off) is added to After shoot, team only, and linked');
+    await owner.click('#add'); await owner.selectOption('#aw', wed.key); await owner.waitForSelector('#as .asrow');
+    ok(await owner.$eval('#as input[value="' + pen.id + '"]', i => i.disabled), 'a row that already has a job is greyed out');
+    await owner.click('#cx');
+    await owner.click('.bnav .tab[data-tab="editors"]'); await owner.waitForSelector('#tab-editors .edc');
+    ok(/in hand/.test(await owner.textContent('#tab-editors')) && /Pendrive/.test(await owner.textContent('#tab-editors')), 'Editors: each editor with the work in hand');
+    await owner.click('.bnav .tab[data-tab="deliveries"]'); await owner.waitForSelector('#tab-deliveries .statgrid');
+    ok(!!(await owner.$('#tab-deliveries [data-dv="pending"]')), 'Deliveries tab draws with its filters');
+  }
 
   // ── 11b. salary history from before the app ──
   [['2026-09', 15000, 20, 13500, 'Paid'], ['2026-10', 30000, 24, 29516, 'Paid']].forEach(([m, sal, pres, net, st]) => T.salary_history.set(PP('Imran').id + '|' + m, { person: PP('Imran').id, month: m, data: { profile: 'Photo/Album Designer', salary: sal, presents: pres, net, status: st, payment_note: 'UPI' } }));
