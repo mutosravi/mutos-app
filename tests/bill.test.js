@@ -469,6 +469,15 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(top0 > 100 && Math.abs(top1 - top0) < 5, 'after Approve the list stays where it was (scroll ' + top0 + ' → ' + top1 + ')');
   await p.click('[data-brd="sx13"]'); await p.fill('[data-brno="sx13"] input', 'No bill'); await p.click('[data-brsend="sx13"]'); await p.waitForFunction(() => !document.querySelector('[data-brd="sx13"]')); await sleep(200);
   ok(Math.abs((await scrollOf()) - top0) < 60, 'after Decline too');
+  // sort by shooter: requests grouped under each name, and a shooter filter
+  billReqs.set('sy1', { id: 'sy1', created_at: new Date().toISOString(), person_key: 'aaron', name: 'Aaron', kind: 'expense', exp_what: 'food', ev_date: d0, amount: 50, status: 'pending' });
+  await p.selectOption('#br-sort', 'name'); await p.waitForSelector('.br-grp');
+  { const g = await p.$$eval('.br-grp b', x => x.map(e => e.textContent));
+    ok(g[0] === 'Aaron' && g.length === 2 && /22 requests/.test(await p.locator('.br-grp').nth(1).innerText()), 'Shooter A–Z: requests under each name with the count (' + g.join(', ') + ')'); }
+  await p.selectOption('#br-who', 'Aaron'); await p.waitForFunction(() => document.querySelectorAll('#br-list .br-row').length === 1);
+  ok(/Aaron/.test(await p.locator('#br-list .br-row').innerText()), 'the shooter filter shows only his requests');
+  await p.selectOption('#br-who', ''); await p.selectOption('#br-sort', 'time'); await p.waitForFunction(() => !document.querySelector('.br-grp'));
+  ok(true, 'Oldest first again: no groups');
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   await b.close(); server.close();
   console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);
