@@ -205,10 +205,11 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await p.click('[data-brre="q1"]'); await p.waitForSelector('[data-brref="q1"]:not([hidden])');
   ok(/goes back on/.test(await p.locator('[data-brref="q1"]').innerText()), 'Reopen says what it undoes: "' + (await p.locator('[data-brref="q1"] .sb-manage-sub').innerText()) + '"');
   await p.fill('[data-brref="q1"] input', 'He did come'); await p.click('[data-brrego="q1"]');
-  await p.waitForSelector('[data-bra="q1"]');
+  await p.waitForFunction(() => !document.querySelector('[data-brre="q1"]'));   // it leaves the Approved list; the window stays where it was
+  await p.click('[data-brv="pending"]'); await p.waitForSelector('[data-bra="q1"]');
   ok(billReqs.get('q1').status === 'pending' && billReqs.get('q1').history[0].reopen_why === 'He did come' && await onE(ids.e2) === 1, 'reopened: back to Waiting, he is back on Bill Wedding, the old decision kept');
   await p.click('[data-brv="declined"]'); await p.waitForSelector('[data-brre="q2"]'); await p.click('[data-brre="q2"]'); await p.click('[data-brrego="q2"]');
-  await p.waitForSelector('[data-bra="q2"]');
+  await p.waitForFunction(() => !document.querySelector('[data-brre="q2"]')); await p.click('[data-brv="pending"]'); await p.waitForSelector('[data-bra="q2"]');
   ok(billReqs.get('q2').status === 'pending', 'a declined request reopens too');
   ok(await p.locator('[data-brset="q2"]').count() === 1 && await p.locator('[data-brset="q1"]').count() === 0, 'approving a shoot request has an optional "Pay ₹" box (not for "didn\'t do it")');
   await p.fill('[data-brset="q2"]', '9000'); await p.click('[data-bra="q2"]'); await p.waitForFunction(() => !document.querySelector('[data-bra="q2"]'));
@@ -216,7 +217,7 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
     ok(billReqs.get('q2').status === 'approved' && /paid ₹9,000 \(set by hand\)/.test(billReqs.get('q2').applied) && set.includes(9000), 'approved with a manual amount: ₹9,000 for that shoot (' + billReqs.get('q2').applied + ')'); }
   await p.click('[data-brv="approved"]'); await p.waitForSelector('[data-brre="q2"]'); await p.click('[data-brre="q2"]');
   ok(/short for/.test(await p.locator('[data-brref="q2"]').innerText()), 'reopening an approved "make it full" undoes it');
-  await p.click('[data-brrego="q2"]'); await p.waitForSelector('[data-brd="q2"]');
+  await p.click('[data-brrego="q2"]'); await p.waitForFunction(() => !document.querySelector('[data-brre="q2"]')); await p.click('[data-brv="pending"]'); await p.waitForSelector('[data-brd="q2"]');
   { const adj = await p.evaluate(id => window.__boardApi.state().events.find(e => e.id === id).billAdj || null, ids.e1);
     ok(!adj || !Object.values(adj).some(a => a.full || a.amt != null), 'the manual amount and the full are gone again'); }
   await p.click('[data-brd="q2"]'); await p.fill('[data-brno="q2"] input', 'It ended by 3 pm'); await p.click('[data-brsend="q2"]');
@@ -456,6 +457,18 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await p.evaluate(() => window.MUTOS_APP.openLogins()); await p.waitForSelector('.lg-co[data-e="m2@x.com"]');
   await p.click('.lg-co[data-e="m2@x.com"]'); await sleep(600);
   ok(members.get('m2@x.com').role === 'coadmin', 'Team logins: "Make co-admin" turns a manager into co-admin');
+  // answering a request keeps the window where it was (24 Dec 2026, Ravi: "no glitch of going on top after every approval or decline")
+  await p.evaluate(() => { document.querySelectorAll('#sb-active-modal').forEach(m => m.remove()); });
+  const d0 = new Date(Date.now() + 5.5 * 3600e3 - 86400e3).toISOString().slice(0, 10);
+  for (let i = 1; i <= 24; i++) billReqs.set('sx' + i, { id: 'sx' + i, created_at: new Date(Date.now() - i * 60e3).toISOString(), person_key: ids.ka, name: ids.na, kind: 'expense', exp_what: 'food', ev_date: d0, amount: 100 + i, status: 'pending' });
+  await p.evaluate(() => window.__boardApi.openBillRequests('pending')); await p.waitForSelector('[data-bra="sx12"]');
+  const scrollOf = () => p.evaluate(() => { const els = ['#sb-active-modal', '#sb-active-modal .sb-modal', '#sb-active-modal .sb-modal-list'].map(x => document.querySelector(x)).filter(Boolean); return Math.max(...els.map(e => e.scrollTop)); });
+  await p.locator('[data-bra="sx12"]').scrollIntoViewIfNeeded(); const top0 = await scrollOf();
+  await p.click('[data-bra="sx12"]'); await p.waitForFunction(() => !document.querySelector('[data-bra="sx12"]')); await sleep(200);
+  const top1 = await scrollOf();
+  ok(top0 > 100 && Math.abs(top1 - top0) < 5, 'after Approve the list stays where it was (scroll ' + top0 + ' → ' + top1 + ')');
+  await p.click('[data-brd="sx13"]'); await p.fill('[data-brno="sx13"] input', 'No bill'); await p.click('[data-brsend="sx13"]'); await p.waitForFunction(() => !document.querySelector('[data-brd="sx13"]')); await sleep(200);
+  ok(Math.abs((await scrollOf()) - top0) < 60, 'after Decline too');
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   await b.close(); server.close();
   console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

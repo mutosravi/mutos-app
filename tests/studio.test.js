@@ -642,6 +642,13 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     await owner.reload(); await owner.waitForSelector('#mutos-tabs:not([hidden]) .mt-tab[data-tab^="t"]', { timeout: 20000 });
     ok(/Cards/.test(await owner.textContent('#mutos-tabs')), 'the open tabs come back after a reload');
     await owner.click('#mutos-tabs .mt-tab[data-tab^="t"] .mt-x'); await owner.waitForSelector('#mutos-tabs[hidden]', { state: 'attached' });
+    // Bill requests open as a tab of their own (24 Dec 2026)
+    ok(await owner.evaluate(() => window.MUTOS_BILLREQ_TAB()), 'Bill requests: opened as a tab');
+    await owner.waitForSelector('#mutos-tabs:not([hidden]) .mt-tab.on[data-tab^="t"]');
+    { const bf = await (async () => { for (let i = 0; i < 50; i++) { const f = owner.frames().find(x => /only=billreq/.test(x.url())); if (f) return f; await owner.waitForTimeout(100); } return null; })();
+      await bf.waitForFunction(() => document.documentElement.classList.contains('mutos-only'));
+      ok(/Bill requests/.test(await owner.textContent('#mutos-tabs .mt-tab.on')) && await bf.evaluate(() => typeof window.MUTOS_BILLREQ_TAB === 'function' && window.MUTOS_BILLREQ_TAB() === false), 'the tab is "🧾 Bill requests", full size (no top bar), and does not open itself again'); }
+    await owner.click('#mutos-tabs .mt-tab[data-tab^="t"] .mt-x'); await owner.waitForSelector('#mutos-tabs[hidden]', { state: 'attached' });
     await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 });
     await owner.click('#mutos-bar [data-open-desk="work"]'); await owner.waitForSelector('#mh-desk', { timeout: 10000 });
     // the phone's / browser's Back closes the open window and stays on the page

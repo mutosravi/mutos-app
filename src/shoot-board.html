@@ -4005,8 +4005,11 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     }
     return { err: 'This kind of request cannot be undone here.' };
   }
-  async function openBillRequests(view) {
+  // keep: redraw after an answer without jumping to the top (24 Dec 2026, Ravi: "no glitch of going on top after every approval or decline")
+  const BR_SCROLL = ['#sb-active-modal', '#sb-active-modal .sb-modal', '#sb-active-modal .sb-modal-list'];
+  async function openBillRequests(view, keep) {
     if (!canMoney()) { toast('Only the admin sees bill requests.'); return; }
+    const kept = keep ? BR_SCROLL.map(sel => { const e = document.querySelector(sel); return e ? e.scrollTop : 0; }) : null;
     billReqView = view || billReqView;
     const app = window.mutosApp; if (!app) return;
     const c = await app.client(), me = await app.me(), owner = me && me.role === 'owner';
@@ -4048,8 +4051,9 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       '<div class="sb-btn-row" style="padding:0 16px">' + chip('pending', 'Waiting', pend.length + billsWaiting.length) + chip('approved', 'Approved') + chip('declined', 'Declined')  + '</div>' +
       '<div class="sb-modal-list" id="br-list" style="padding:4px 16px">' + body + '</div>' +
       '<div class="sb-modal-foot"><button type="button" class="secondary" id="br-close">Close</button><button type="button" id="br-review">Bill review</button></div>', 'wide');
+    if (kept) { const put = () => BR_SCROLL.forEach((sel, i) => { const e = document.querySelector(sel); if (e && kept[i]) e.scrollTop = kept[i]; }); put(); requestAnimationFrame(put); setTimeout(put, 90); }
     modal.querySelector('#br-close').addEventListener('click', () => closeModal());
-    modal.querySelectorAll('[data-pbopen]').forEach(b => b.addEventListener('click', () => drawBill(b.dataset.pbopen, () => openBillRequests())));
+    modal.querySelectorAll('[data-pbopen]').forEach(b => b.addEventListener('click', () => drawBill(b.dataset.pbopen, () => openBillRequests(undefined, true))));
     modal.querySelector('#br-review').addEventListener('click', () => openBilling());
     modal.querySelectorAll('[data-brv]').forEach(b => b.addEventListener('click', () => openBillRequests(b.dataset.brv)));
     modal.querySelectorAll('[data-brd]').forEach(b => b.addEventListener('click', () => { const f = modal.querySelector('[data-brno="' + b.dataset.brd + '"]'); f.hidden = false; f.querySelector('input').focus(); }));
@@ -4059,7 +4063,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       if (!why) { toast('Write why it is declined. The team member sees it.'); return; }
       const { data: res, error: e2 } = await c.rpc('bill_request_decide', { p_id: b.dataset.brsend, p_approve: false, p_why: why, p_applied: null });
       if (e2 || (res && res.error)) { toast((res && res.error) || e2.message); return; }
-      toast('Declined.'); document.dispatchEvent(new Event('mutos:billreq')); openBillRequests();
+      toast('Declined.'); document.dispatchEvent(new Event('mutos:billreq')); openBillRequests(undefined, true);
     }));
     modal.querySelectorAll('[data-bra]').forEach(b => b.addEventListener('click', async () => {
       let r = find(b.dataset.bra); if (!r) return;
@@ -4073,12 +4077,12 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
       if (setV != null && res.ev) { const ms = recsOnEvent(res.ev, pageKeys(r.person_key)); if (ms.length) { ms.forEach((m, i) => setAdj(res.ev, m.p.id, { amt: i ? 0 : setV })); res.text += ' · paid ' + money(setV) + ' (set by hand)'; } }
       b.disabled = true;
       const { data: out, error: e2 } = await c.rpc('bill_request_decide', { p_id: r.id, p_approve: true, p_why: null, p_applied: res.text });
-      if (e2 || (out && out.error)) { state.events = JSON.parse(snap).map(cleanEvent); state.seasons = JSON.parse(snapS).map(cleanSeason); toast((out && out.error) || e2.message); renderBoard(); openBillRequests(); return; }
-      saveData({ quiet: true }); toast('Approved: ' + res.text + '.'); document.dispatchEvent(new Event('mutos:billreq')); openBillRequests();
+      if (e2 || (out && out.error)) { state.events = JSON.parse(snap).map(cleanEvent); state.seasons = JSON.parse(snapS).map(cleanSeason); toast((out && out.error) || e2.message); renderBoard(); openBillRequests(undefined, true); return; }
+      saveData({ quiet: true }); toast('Approved: ' + res.text + '.'); document.dispatchEvent(new Event('mutos:billreq')); openBillRequests(undefined, true);
     }));
     modal.querySelectorAll('[data-brre]').forEach(b => b.addEventListener('click', () => { const f = modal.querySelector('[data-brref="' + b.dataset.brre + '"]'); f.hidden = !f.hidden; const i = f.querySelector('input'); if (i && !f.hidden) i.focus(); }));
     modal.querySelectorAll('[data-brrego]').forEach(b => b.addEventListener('click', async () => { const r = find(b.dataset.brrego); if (!r) return; b.disabled = true;
-      if (await reopenBillRequest(c, r, modal.querySelector('[data-brref="' + r.id + '"] input').value.trim())) openBillRequests('pending'); else b.disabled = false; }));
+      if (await reopenBillRequest(c, r, modal.querySelector('[data-brref="' + r.id + '"] input').value.trim())) openBillRequests(undefined, true); else b.disabled = false; }));
   }
   async function reopenBillRequest(c, r, why) {
     const u = undoPlan(r);
@@ -4395,7 +4399,7 @@ textarea.sb-field { resize: vertical; min-height: 54px; }
     html += '</tbody></table></div><p class="sb-modal-sub">Tap a name for the person\'s bill: corrections, expenses, make a bill, and mark the 3 parts paid (50% · 25% · 25%).</p></div>';
     if (window.mutosApp) html = '<div class="sb-btn-row" style="margin:0 0 6px"><button type="button" class="sb-btn-sm secondary" id="bl-req">Bill requests</button></div>' + html;
     const modal = makeModal(modalHead('Billing & payouts', 'Till date: every shoot and expense not on a bill yet. Cancelled shoots are left out; teams are billed by hand.') + html + '<div class="sb-modal-foot"><button type="button" id="bl-done">Done</button></div>', true);
-    { const br = modal.querySelector('#bl-req'); if (br) { br.addEventListener('click', () => openBillRequests('pending')); billReqCount().then(n => { if (n) br.textContent = 'Bill requests · ' + n + ' waiting'; }); } }
+    { const br = modal.querySelector('#bl-req'); if (br) { br.addEventListener('click', () => { if (!(window.MUTOS_BILLREQ_TAB && window.MUTOS_BILLREQ_TAB())) openBillRequests('pending'); }); billReqCount().then(n => { if (n) br.textContent = 'Bill requests · ' + n + ' waiting'; }); } }
     modal.querySelectorAll('.bl-prof').forEach(b => b.addEventListener('click', () => drawBill(b.dataset.key, () => redrawKeep(drawBilling))));
     modal.querySelector('#bl-done').addEventListener('click', () => { closeModal(); renderBoard(); });
     modal.querySelectorAll('input.rate').forEach(inp => inp.addEventListener('change', () => {

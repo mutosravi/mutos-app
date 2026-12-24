@@ -14,7 +14,10 @@
   // studio page opens board.html?only=clients as a tab; in that tab only the Clients window shows, full size, and it comes back
   // whenever a window opened from it (After shoot, Data, History…) closes.
   const ONLY = new URLSearchParams(location.search).get('only');
-  if (ONLY === 'clients' || ONLY === 'client') document.documentElement.classList.add('mutos-only');
+  if (ONLY === 'clients' || ONLY === 'client' || ONLY === 'billreq') document.documentElement.classList.add('mutos-only');
+  // Bill requests as a tab of its own on a computer (24 Dec 2026, Ravi: "Bill requests open a new tab")
+  window.MUTOS_BILLREQ_TAB = () => { const T = window.MUTOS_TABS;
+    if (ONLY !== 'billreq' && window.top === window && T && T.wide && T.wide()) { T.open('/board.html?only=billreq'); return true; } return false; };
   const clientsTab = fresh => {
     const T = window.MUTOS_TABS;
     // (__mutosClientsInline: tests that drive the Clients window itself keep it inline)
@@ -317,7 +320,7 @@
   function runNeed(k) {
     const a = api(); if (!a) return;
     {
-      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') openClients({ fresh: true }); else if (k === 'cpay') openClients(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'billreq') { if (a.openBillRequests) a.openBillRequests('pending'); } else if (k === 'leads') (window.MUTOS_GO || (u => location.assign(u)))('/sales.html?tab=leads'); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
+      if (k === 'updates') openUpdates(); else if (k === 'inbox') a.openInbox(); else if (k === 'rentals') a.openRentals(); else if (k === 'clients') openClients({ fresh: true }); else if (k === 'cpay') openClients(); else if (k === 'paycheck') window.MUTOS_CLIENTS.payments(); else if (k === 'requests') window.MUTOS_CLIENTS.requests(); else if (k === 'explinks') window.MUTOS_CLIENTS.expired(); else if (k === 'review') window.MUTOS_CLIENTS.review(); else if (k === 'phones') phonesWin(); else if (k === 'billreq') { if (!window.MUTOS_BILLREQ_TAB() && a.openBillRequests) a.openBillRequests('pending'); } else if (k === 'leads') (window.MUTOS_GO || (u => location.assign(u)))('/sales.html?tab=leads'); else if (k === 'teamphotos') photosWin(); else if (k === 'cards') (window.MUTOS_GO || (u => location.assign(u)))(cardSum && cardSum.holdOld && !cardSum.toOffice ? '/cards.html?tab=copy' : '/cards.html');
       else if (k === 'short' || k === 'clash') toBoard(() => { const f = document.querySelector('#sb-filter-chips [data-filter="' + (k === 'short' ? 'short' : 'clash') + '"]'); if (f) f.click(); window.scrollTo(0, 0); });
     }
   }
@@ -349,6 +352,15 @@
       'html.mutos-only body{overflow:hidden}html.mutos-only .sb-modal-overlay{background:var(--bg,#fbf6f2);padding:12px;align-items:stretch}' +
       'html.mutos-only .sb-modal-overlay>.sb-modal{max-width:min(1100px,100%);max-height:none;height:100%;margin:0 auto;box-shadow:0 2px 14px rgba(42,30,34,.1)}';
     document.head.appendChild(st);
+  }
+  // the Bill requests tab (board.html?only=billreq): the window fills the tab and comes back when a window opened from it closes
+  function onlyBillReq() {
+    onlyCss(); let t = null;
+    document.addEventListener('mutos:billreq', () => { try { if (window.top !== window) window.top.document.dispatchEvent(new Event('mutos:billreq')); } catch (e) {} });   // Home's count follows
+    const ready = () => api() && api().openBillRequests;
+    const show = () => { if (ready()) api().openBillRequests('pending'); };
+    new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { if (!document.getElementById('sb-active-modal')) show(); }, 350); }).observe(document.body, { childList: true });
+    const w = setInterval(() => { if (ready()) { clearInterval(w); show(); } }, 200);
   }
   function onlyClients() {
     onlyCss();
@@ -500,7 +512,7 @@
     })();
     const wait = setInterval(() => { if (api()) { clearInterval(wait); render(); } }, 300);
     deepLink();
-    if (ONLY === 'clients') onlyClients(); else if (ONLY === 'client') onlyClient();
+    if (ONLY === 'clients') onlyClients(); else if (ONLY === 'client') onlyClient(); else if (ONLY === 'billreq') onlyBillReq();
     // the board's own windows close back to whatever was showing; refresh Home when one closes
     new MutationObserver(() => { if (!document.getElementById('sb-active-modal')) render(); }).observe(document.body, { childList: true });
   });
