@@ -28,6 +28,10 @@ async function handle(d, who = OWNER) {
     if (d.fn === 'bill_request_decide') { const r = billReqs.get(d.args.p_id); if (!r || r.status !== 'pending') return { data: { error: 'Already decided.' }, error: null };
       if (!d.args.p_approve && !String(d.args.p_why || '').trim()) return { data: { error: 'Write why it is declined.' }, error: null };
       Object.assign(r, { status: d.args.p_approve ? 'approved' : 'declined', why: d.args.p_why, applied: d.args.p_applied, decided_at: new Date().toISOString() }); return { data: { ok: true }, error: null }; }
+    if (d.fn === 'bill_request_reopen') { if (!money(who)) return { data: { error: 'Only the admin can change a decided request.' }, error: null }; const r = billReqs.get(d.args.p_id);   // 076
+      if (!r || !['approved', 'declined'].includes(r.status)) return { data: { error: 'Only an approved or declined request can be reopened.' }, error: null };
+      r.history = (r.history || []).concat([{ status: r.status, why: r.why, applied: r.applied, decided_at: r.decided_at, reopen_why: d.args.p_why }]); const was = r.status;
+      Object.assign(r, { status: 'pending', why: null, applied: null, decided_at: null }); return { data: { ok: true, was }, error: null }; }
     // 073: bills till date (same rules as the SQL)
     if (d.fn === 'pay_bill_make') { const m = members.get(who) || {}, k = money(who) ? d.args.p_key : m.person_key;
       if (!k) return { data: { error: 'Only a team member signed in with his own Gmail can make a bill.' }, error: null };
@@ -196,6 +200,28 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(!(await p.evaluate(id => window.__boardApi.state().events.find(e => e.id === id).assignments.length, ids.e2)), 'and the board changed: he is off Bill Wedding');
   await p.click('[data-brv="approved"]'); await p.waitForSelector('.br-st.approved');
   ok(true, 'the Approved list shows it');
+  // change a decided request (076): Reopen undoes what it did on the bill and puts it back to Waiting
+  const onE = id => p.evaluate(([id, k]) => { const st = window.__boardApi.state(), e = st.events.find(x => x.id === id); return e.assignments.filter(a => { const s2 = st.shooters.find(y => y.id === a.memberId); return s2 && s2.name.toLowerCase().includes(k.toLowerCase()); }).length; }, [id, ids.na]);
+  await p.click('[data-brre="q1"]'); await p.waitForSelector('[data-brref="q1"]:not([hidden])');
+  ok(/goes back on/.test(await p.locator('[data-brref="q1"]').innerText()), 'Reopen says what it undoes: "' + (await p.locator('[data-brref="q1"] .sb-manage-sub').innerText()) + '"');
+  await p.fill('[data-brref="q1"] input', 'He did come'); await p.click('[data-brrego="q1"]');
+  await p.waitForSelector('[data-bra="q1"]');
+  ok(billReqs.get('q1').status === 'pending' && billReqs.get('q1').history[0].reopen_why === 'He did come' && await onE(ids.e2) === 1, 'reopened: back to Waiting, he is back on Bill Wedding, the old decision kept');
+  await p.click('[data-brv="declined"]'); await p.waitForSelector('[data-brre="q2"]'); await p.click('[data-brre="q2"]'); await p.click('[data-brrego="q2"]');
+  await p.waitForSelector('[data-bra="q2"]');
+  ok(billReqs.get('q2').status === 'pending', 'a declined request reopens too');
+  ok(await p.locator('[data-brset="q2"]').count() === 1 && await p.locator('[data-brset="q1"]').count() === 0, 'approving a shoot request has an optional "Pay ₹" box (not for "didn\'t do it")');
+  await p.fill('[data-brset="q2"]', '9000'); await p.click('[data-bra="q2"]'); await p.waitForFunction(() => !document.querySelector('[data-bra="q2"]'));
+  { const set = await p.evaluate(id => Object.values(window.__boardApi.state().events.find(e => e.id === id).billAdj || {}).map(a => a.amt), ids.e1);
+    ok(billReqs.get('q2').status === 'approved' && /paid ₹9,000 \(set by hand\)/.test(billReqs.get('q2').applied) && set.includes(9000), 'approved with a manual amount: ₹9,000 for that shoot (' + billReqs.get('q2').applied + ')'); }
+  await p.click('[data-brv="approved"]'); await p.waitForSelector('[data-brre="q2"]'); await p.click('[data-brre="q2"]');
+  ok(/short for/.test(await p.locator('[data-brref="q2"]').innerText()), 'reopening an approved "make it full" undoes it');
+  await p.click('[data-brrego="q2"]'); await p.waitForSelector('[data-brd="q2"]');
+  { const adj = await p.evaluate(id => window.__boardApi.state().events.find(e => e.id === id).billAdj || null, ids.e1);
+    ok(!adj || !Object.values(adj).some(a => a.full || a.amt != null), 'the manual amount and the full are gone again'); }
+  await p.click('[data-brd="q2"]'); await p.fill('[data-brno="q2"] input', 'It ended by 3 pm'); await p.click('[data-brsend="q2"]');
+  await p.click('[data-bra="q1"]'); await p.waitForFunction(() => /No requests waiting/.test(document.getElementById('br-list').textContent));
+  ok(billReqs.get('q1').status === 'approved' && billReqs.get('q2').status === 'declined' && await onE(ids.e2) === 0, 'decided again: approved, declined, and he is off Bill Wedding');
   await p.screenshot({ path: path.join(process.env.SHOTS || '/var/tmp/shots', 'bill-requests.png') });
   await p.click('#br-close');
   // billing table: open Billing and the Bill requests button
@@ -214,6 +240,14 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await p.click('.pb-t[data-ev="' + ids.e1 + '"][data-full="0"]');
   await p.waitForSelector('.pb-t.on[data-ev="' + ids.e1 + '"][data-full="0"]');
   ok(season(await feed(ids.ka), 'S1-2026').total === season(before, 'S1-2026').total, 'Short again undoes it');
+  // an amount set by hand for one shoot (24 Dec 2026), and back to the rate
+  { const row = season(before, 'S1-2026').rows.find(r => r.kind === 'shoot' && r.id === ids.e1);
+    await p.selectOption('select.pb-act[data-ev="' + ids.e1 + '"]', 'set'); await p.waitForSelector('.pb-setin');
+    await p.fill('.pb-setin', '7777'); await p.press('.pb-setin', 'Enter'); await p.waitForFunction(() => /set by hand/.test(document.querySelector('.sb-modal').textContent));
+    const f1 = await feed(ids.ka), r1 = season(f1, 'S1-2026').rows.find(r => r.kind === 'shoot' && r.id === ids.e1);
+    ok(r1.amt === 7777 && r1.manual === 1 && season(f1, 'S1-2026').total - season(before, 'S1-2026').total === 7777 - row.amt, 'Set amount by hand: Bill Haldi pays ₹7,777 instead of the rate, marked "set by hand"');
+    await p.selectOption('select.pb-act[data-ev="' + ids.e1 + '"]', 'rate'); await p.waitForFunction(() => !/set by hand/.test(document.querySelector('.sb-modal').textContent));
+    ok(season(await feed(ids.ka), 'S1-2026').total === season(before, 'S1-2026').total, 'Pay by the rate again puts it back'); }
   // a full shoot made short for him (left early): the shoot stays full for the others
   const fullEv = season(await feed(ids.ka), 'S1-2026').rows.find(r => r.kind === 'shoot' && r.type === 'full');
   if (fullEv) {
