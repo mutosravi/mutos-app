@@ -267,7 +267,6 @@
     if (csum && csum.toCheck) needs.splice(Math.min(1, needs.length), 0, ['clients', 'lilac', csum.toCheck, 'Client itineraries', 'sent by clients · venues already on the board']);
     if (photoWait.length && !sup()) needs.push(['teamphotos', 'sand', photoWait.length, 'Profile photos to approve', 'clients see them once you approve']);
     if ((leadDue.due || leadDue.fresh) && !sup()) needs.splice(0, 0, ['leads', 'blush', leadDue.due + leadDue.fresh, leadDue.due ? 'Follow-ups due' : 'New enquiries', leadDue.due ? (leadDue.mine ? leadDue.mine + ' yours · ' : '') + 'enquiries to call back' + (leadDue.fresh ? ' · ' + leadDue.fresh + ' new' : '') : 'nobody has called them yet']);
-    if (billReqN && who && who.role === 'owner') needs.push(['billreq', 'sand', billReqN, 'Bills to approve', 'bills and corrections from the team']);
     if (phoneChanges.length && !sup()) needs.push(['phones', 'sand', phoneChanges.length, 'Phone numbers changed', 'by the team themselves']);
     if (csum && csum.payToCheck && !sup()) needs.splice(0, 0, ['paycheck', 'lilac', csum.payToCheck, 'Payments to check', 'clients said "we paid"']);
     if (csum && csum.requests && !sup()) needs.splice(0, 0, ['requests', 'peach', csum.requests, 'Service requests', 'clients asked for something more']);
@@ -277,6 +276,8 @@
     if (csum && csum.dueSoon && !sup()) needs.push(['cpay', 'sand', csum.dueSoon, 'Payments due', 'in the next 7 days']);
     if (u && u.unconf.length && !sup()) needs.push(['updates', 'sand', u.unconf.length, 'Not confirmed', 'by crew, next 7 days']);
     if (u && u.data.length && !sup()) needs.push(['updates', 'sand', u.data.length, 'Data handover', 'still with the crew']);
+    // bills and corrections from the team near the top, never hidden under "All" (24 Dec 2026, Ravi: "I can't see bill request in needs you now")
+    if (billReqN && who && who.role === 'owner') needs.splice(0, 0, ['billreq', 'honey', billReqN, 'Bills to approve', 'bills and corrections from the team']);
     // memory cards (014_cards.sql): returned to the office and waiting, footage not copied for over a day, lost
     if (cardSum && !sup()) {
       if (cardSum.lost) needs.splice(0, 0, ['cards', 'peach', cardSum.lost, 'Card lost', 'check it now']);
@@ -403,8 +404,9 @@
     } catch (e) {}
   }
   let billReqN = 0;
-  async function loadBillReqs() {
-    const a = api(); if (!who || who.role !== 'owner' || !a || !a.billReqCount) return;
+  async function loadBillReqs(tries) {
+    if (!who || who.role !== 'owner') return;
+    const a = api(); if (!a || !a.billReqCount) { if ((tries || 0) < 40) setTimeout(() => loadBillReqs((tries || 0) + 1), 1500); return; }   // the board attaches after its first load
     const n = await a.billReqCount(); if (n !== billReqN) { billReqN = n; render(); }
   }
   async function loadPhones() {
@@ -499,7 +501,7 @@
     document.addEventListener('mutos:updates', render);
     loadTeamPhotos(); setInterval(loadTeamPhotos, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadTeamPhotos(); });
     loadLeads(); setInterval(loadLeads, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadLeads(); });
-    loadBillReqs(); setInterval(loadBillReqs, 5 * 60 * 1000); document.addEventListener('mutos:billreq', loadBillReqs); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadBillReqs(); });
+    loadBillReqs(); setInterval(loadBillReqs, 5 * 60 * 1000); document.addEventListener('mutos:billreq', () => loadBillReqs()); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadBillReqs(); });
     loadPhones(); setInterval(loadPhones, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadPhones(); });
     loadCards(); setInterval(loadCards, 5 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadCards(); loadMyDay(); } });
     loadMyDay(); setInterval(loadMyDay, 2 * 60 * 1000);

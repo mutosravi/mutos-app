@@ -46,6 +46,11 @@ async function handle(d, who = OWNER) {
       if (!Array.isArray(d.args.p_lines) || !d.args.p_lines.length) return { data: { error: 'Nothing to bill up to this date.' }, error: null };
       const no = [...payBills.values()].filter(x => x.person_key === b.person_key && x.no).length + 1;
       Object.assign(b, { status: 'approved', no, lines: d.args.p_lines, total: d.args.p_total, decided_at: new Date().toISOString() }); return { data: { ok: true, no }, error: null }; }
+    if (d.fn === 'pay_bill_cancel') { if (!money(who)) return { data: { error: 'Only the admin can cancel a bill.' }, error: null }; const b = payBills.get(d.args.p_id);   // 077
+      if (!String(d.args.p_why || '').trim()) return { data: { error: 'Write why the bill is cancelled.' }, error: null };
+      if (!b || b.status !== 'approved') return { data: { error: 'Only an approved bill can be cancelled.' }, error: null };
+      if (Object.keys(b.paid || {}).length) return { data: { error: 'Part of this bill is marked paid, so it stays.' }, error: null };
+      Object.assign(b, { status: 'cancelled', cancel_why: d.args.p_why, cancelled_at: new Date().toISOString() }); return { data: { ok: true, no: b.no }, error: null }; }
     if (d.fn === 'pay_bill_paid') { if (!money(who)) return { data: { error: 'Only the admin marks bills paid.' }, error: null }; const b = payBills.get(d.args.p_id);
       if (d.args.p_paid) b.paid = Object.assign({}, b.paid, { [d.args.p_part]: { on: new Date().toISOString().slice(0, 10) } }); else { b.paid = Object.assign({}, b.paid); delete b.paid[d.args.p_part]; } return { data: { ok: true }, error: null }; }
     return { data: null, error: null };
@@ -376,9 +381,12 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   await p.waitForSelector('.pb-bill');
   const post = await feed(ids.ka);
   ok(!post.unbilled.some(r => r.date <= '2026-11-30') && post.unbilled.filter(r => r.date > '2026-11-30').length === preLater.length, 'not billed yet now has only the later dates (they go on the next bill)');
+  ok(await p.locator('[data-bcancel="' + pb.id + '"]').count() === 1, 'an approved bill with nothing paid can be cancelled');
   await p.click('.pb-paid[data-part="i1"]');
   for (let i = 0; i < 30 && !(payBills.get(pb.id).paid || {}).i1; i++) await sleep(150);
   ok(!!payBills.get(pb.id).paid.i1, 'the admin ticks the 50% part paid');
+  await p.waitForFunction(id => !document.querySelector('[data-bcancel="' + id + '"]'), pb.id);
+  ok(true, 'once a part is paid, Cancel bill is gone');
   // a billed shoot changed later: a correction line on the next bill, Bill 1 stays the same
   const billedShoot = ab.lines.find(l => l.kind === 'shoot');
   const evId = billedShoot.k.split('|')[0], recId = billedShoot.k.split('|')[1];
@@ -478,6 +486,39 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
   ok(/Aaron/.test(await p.locator('#br-list .br-row').innerText()), 'the shooter filter shows only his requests');
   await p.selectOption('#br-who', ''); await p.selectOption('#br-sort', 'time'); await p.waitForFunction(() => !document.querySelector('.br-grp'));
   ok(true, 'Oldest first again: no groups');
+  // cancel an approved bill made by mistake (077): its shoots go back to "not billed yet"
+  await p.keyboard.press('Escape');
+  await p.evaluate(k => window.__boardApi.openShooterBill(k), ids.ka); await p.waitForSelector('#pb-make');
+  const before2 = (await feed(ids.ka)).unbilled.length;
+  await p.click('#pb-make');   // up to today: the expense approved above (yesterday) is on it
+  for (let i = 0; i < 40 && ![...payBills.values()].some(x => x.person_key === ids.ka && x.no === 2 && x.status === 'approved'); i++) await sleep(150);
+  const b2 = [...payBills.values()].find(x => x.person_key === ids.ka && x.no === 2);
+  ok(b2 && b2.status === 'approved', 'admin made Bill 2 up to today');
+  await p.waitForSelector('[data-bcancel="' + b2.id + '"]'); await p.click('[data-bcancel="' + b2.id + '"]');
+  await p.click('[data-bcgo="' + b2.id + '"]'); await sleep(300);
+  ok(b2.status === 'approved', 'cancelling needs a reason');
+  await p.fill('[data-bcf="' + b2.id + '"] input', 'Wrong date'); await p.click('[data-bcgo="' + b2.id + '"]');
+  for (let i = 0; i < 30 && b2.status !== 'cancelled'; i++) await sleep(150);
+  await p.waitForSelector('.pb-gone');
+  for (let i = 0; i < 40 && (await feed(ids.ka)).unbilled.length !== before2; i++) await sleep(200);   // his page is rebuilt a moment later
+  ok(b2.status === 'cancelled' && b2.cancel_why === 'Wrong date' && (await feed(ids.ka)).unbilled.length === before2 && /Wrong date/.test(await p.locator('.pb-gone').textContent()), 'Bill 2 cancelled with the reason: its shoots are not billed yet again, and it is listed under Cancelled bills');
+  // an added shoot asked as Full, approved as Short (24 Dec 2026)
+  { await p.keyboard.press('Escape');
+    const rec = await p.evaluate(n => { const st = window.__boardApi.state(); const x = st.shooters.find(y => y.name === n) || st.shooters.find(y => y.name.toLowerCase().includes(n.toLowerCase())); return x && x.id; }, ids.na);
+    billReqs.set('sz1', { id: 'sz1', created_at: new Date().toISOString(), person_key: ids.ka, name: ids.na, kind: 'add', ev_name: 'Test Sangeet', ev_date: d0, ev_slot: 'Evening', ev_type: 'full', rec_id: rec, status: 'pending' });
+    await p.evaluate(() => window.__boardApi.openBillRequests('pending')); await p.waitForSelector('[data-brtype="sz1"][data-v="full"].on');
+    const a0 = await p.locator('.br-row[data-br="sz1"] .br-amtv').innerText();
+    await p.click('[data-brtype="sz1"][data-v="short"]');
+    const a1 = await p.locator('.br-row[data-br="sz1"] .br-amtv').innerText();
+    ok(a0 !== a1 && /asked Full/.test(a1), 'an added shoot has Short / Full: switching shows the new amount (' + a0.replace(/\n/g, ' ') + ' → ' + a1.replace(/\n/g, ' ') + ')');
+    await p.click('[data-bra="sz1"]'); await p.waitForFunction(() => !document.querySelector('[data-bra="sz1"]'));
+    const ev = await p.evaluate(() => window.__boardApi.state().events.find(e => e.name === 'Test Sangeet'));
+    ok(billReqs.get('sz1').status === 'approved' && ev && ev.eventType === 'short' && /approved as short \(asked full\)/.test(billReqs.get('sz1').applied), 'approved as Short: the new shoot is short ("' + billReqs.get('sz1').applied + '")'); }
+  // Needs you shows the waiting requests on a freshly opened studio page (24 Dec 2026, Ravi: "I can't see bill request in needs you now")
+  { const hp = await ctx.newPage(); await hp.goto('http://localhost:8797/board.html');
+    await hp.waitForSelector('[data-need="billreq"]', { timeout: 30000 }).catch(() => null);
+    const t = await hp.locator('[data-need="billreq"]').count() ? await hp.locator('[data-need="billreq"]').first().innerText() : '';
+    ok(/Bills to approve/.test(t) && /\b2[0-9]\b/.test(t), 'Needs you: "Bills to approve" with the count on a fresh studio page (' + t.replace(/\n/g, ' ') + ')'); await hp.close(); }
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   await b.close(); server.close();
   console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

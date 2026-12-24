@@ -8,7 +8,7 @@ window.MutosBill = function (o) {
   const inr = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
   const KIND = { not_done: 'Didn\'t do it', switch: 'Switched', full: 'Make it full', extra: '+1 short', add: 'Added shoot', kit: 'Own kit', expense: 'Expense', accept: 'Bill accepted' };
   const EXP = { travel: 'Travel', fuel: 'Fuel', food: 'Food', stay: 'Stay', parking: 'Parking', gear: 'Gear rent', other: 'Other' };
-  const STP = { pending: ['Waiting', 'wait'], approved: ['Approved', 'ok'], declined: ['Declined', 'no'], withdrawn: ['Withdrawn', 'mute'] };
+  const STP = { pending: ['Waiting', 'wait'], approved: ['Approved', 'ok'], declined: ['Declined', 'no'], withdrawn: ['Withdrawn', 'mute'], cancelled: ['Cancelled', 'no'] };
   const billOf = () => (o.getBill && o.getBill()) || { unbilled: [], roles: [], crew: [] };
   const roleOf = rec => (billOf().roles || []).find(r => r.rec === rec);
   const billsOf = () => (o.getBills && o.getBills()) || [];
@@ -53,7 +53,8 @@ window.MutosBill = function (o) {
     $('bl-acts').hidden = false;
     $('bl-make').disabled = !!waiting;
     $('bl-wait').innerHTML = (waiting ? '<div class="bwait"><div><b>Bill up to ' + esc(dayName(waiting.upto)) + '</b><small>' + (waiting.asked_total != null ? inr(waiting.asked_total) + ' · ' : '') + 'Waiting for Muto\'s · ' + esc(stamp(waiting.made_at)) + '</small></div>' + (o.viewOnly() ? '' : '<button type="button" class="linkbtn" id="bl-wd">Withdraw</button>') + '</div>' : '') +
-      (lastNo ? '<div class="bwait no"><div><b>Bill up to ' + esc(dayName(lastNo.upto)) + ' not approved</b><small>Muto\'s: ' + esc(lastNo.why || '') + '</small></div></div>' : '');
+      (lastNo ? '<div class="bwait no"><div><b>Bill up to ' + esc(dayName(lastNo.upto)) + ' not approved</b><small>Muto\'s: ' + esc(lastNo.why || '') + '</small></div></div>' : '') +
+      bills.filter(b => b.status === 'cancelled' && (!done[0] || b.cancelled_at > done[0].made_at)).slice(0, 1).map(b => '<div class="bwait no"><div><b>Bill ' + b.no + ' cancelled</b><small>Muto\'s: ' + esc(b.cancel_why || '') + ' · its shoots are back in "not billed yet"</small></div></div>').join('');
     $('bl-rows').innerHTML = rows.map(r => {
       const amt = (r.kind === 'shoot' && r.rate == null) ? '—' : (r.amt < 0 ? '−' + inr(-r.amt) : inr(r.amt));
       if (r.kind === 'exp') return '<div class="brow bexp" data-brow="' + esc(r.k) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>Expense</span></div><div class="ba">' + amt + '</div><span class="bm" aria-hidden="true"></span></div>';
