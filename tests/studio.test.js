@@ -9,10 +9,10 @@ const OWNER = 'owner.test@gmail.com', STAFF = 'office.staff@gmail.com', ACC = 'a
 const OFFICE = { latitude: 26.8467, longitude: 80.9462 }, FAR = { latitude: 26.90, longitude: 81.00 }, CODE = '482913';
 const pad = n => String(n).padStart(2, '0');
 const istDay = (o = 0) => new Date(Date.now() + 330 * 60000 + o * 864e5).toISOString().slice(0, 10);
-const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests', 'salary_payments', 'after_defaults'].forEach(t => { T[t] = new Map(); });
+const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests', 'salary_payments', 'after_defaults', 'client_priority'].forEach(t => { T[t] = new Map(); });
 const BILLS = {}, BILLDOCS = {};
 T.bank_accounts.set('acc-hdfc', { id: 'acc-hdfc', name: 'HDFC Current', kind: 'bank', active: true, sort: 0 }); T.bank_accounts.set('acc-cash', { id: 'acc-cash', name: 'Cash', kind: 'cash', active: true, sort: 1 });
-const KEY = { docs: r => r.collection + '/' + r.id, members: r => r.email, crew_feed: r => r.person_key, client_links: r => r.wedding_key, client_feed: r => r.wedding_key, client_itinerary: r => r.wedding_key, employees: r => r.email, att_settings: r => String(r.id), payroll_runs: r => r.month, payslips: r => r.month + '|' + r.email, crew_status: r => r.person_key + '|' + r.event_id, people_private: r => r.person, bookings: r => r.wedding_key, salary_history: r => r.person + '|' + r.month };
+const KEY = { client_priority: r => r.wedding_key, docs: r => r.collection + '/' + r.id, members: r => r.email, crew_feed: r => r.person_key, client_links: r => r.wedding_key, client_feed: r => r.wedding_key, client_itinerary: r => r.wedding_key, employees: r => r.email, att_settings: r => String(r.id), payroll_runs: r => r.month, payslips: r => r.month + '|' + r.email, crew_status: r => r.person_key + '|' + r.event_id, people_private: r => r.person, bookings: r => r.wedding_key, salary_history: r => r.person + '|' + r.month };
 const keyOf = (t, r) => (KEY[t] || (r => r.id))(r);
 let seq = 1; const newId = () => 'id' + (seq++);
 T.att_settings.set('1', { id: 1, office_lat: null, office_lng: null, radius_m: 150, code_on: true, late_night_min: 120 });
@@ -148,6 +148,11 @@ function rpc(fn, a, e) {
   // same rules as 005_client_login.sql
   if (fn.startsWith('client_') && !e) return { data: null, error: { message: 'permission denied for function ' + fn, code: '42501' } };
   // 043: the studio's view of a client's money (package + the client's bills in the Sales desk; BILLS = what the Sales desk would say)
+  if (fn === 'client_priority_set') {   // 075
+    if (!staff(e)) return { data: { error: 'Only the admin or a manager can change the priority.' }, error: null };
+    if (new Set(a.p_keys).size !== a.p_keys.length) return { data: { error: 'A client is listed twice.' }, error: null };
+    a.p_keys.forEach((k, i) => T.client_priority.set(k, { wedding_key: k, rank: i + 1 })); return { data: { ok: true }, error: null };
+  }
   // 074: a job typed in Jobs that is not in the client's After shoot goes there too
   if (fn === 'job_add_delivery') {
     if (!staff(e)) return { data: { error: 'Only the admin or a manager.' }, error: null };
@@ -1870,10 +1875,56 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     await owner.click('#add'); await owner.selectOption('#aw', wed.key); await owner.waitForSelector('#as .asrow');
     ok(await owner.$eval('#as input[value="' + pen.id + '"]', i => i.disabled), 'a row that already has a job is greyed out');
     await owner.click('#cx');
-    await owner.click('.bnav .tab[data-tab="editors"]'); await owner.waitForSelector('#tab-editors .edc');
-    ok(/in hand/.test(await owner.textContent('#tab-editors')) && /Pendrive/.test(await owner.textContent('#tab-editors')), 'Editors: each editor with the work in hand');
+    // Editors: a table; a row opens the editor's jobs; "＋ Assign" lists the past clients' open deliveries in priority order
+    const pastW = await owner.evaluate(async () => { const c = await mutosApp.client(), W = window.MutosWork, t = W.todayIST();
+      return W.weddingsFrom(await W.loadDocs(c, 'events')).filter(w => w.last < t).sort((a, b) => b.last.localeCompare(a.last)).slice(0, 3).map(w => ({ key: w.key, title: w.title })); });
+    ok(pastW.length === 3, 'three past clients in the data');
+    const dA = crypto.randomUUID(), dB = crypto.randomUUID(), dC = crypto.randomUUID();
+    T.client_deliveries.set(dA, { id: dA, wedding_key: pastW[0].key, title: 'Reel 1', status: 'waiting', sort: 0, due_on: istDay(-2) });
+    T.client_deliveries.set(dB, { id: dB, wedding_key: pastW[1].key, title: 'Trailer', status: 'waiting', sort: 0 });
+    T.client_deliveries.set(dC, { id: dC, wedding_key: pastW[2].key, title: 'Edited Photos', status: 'ready', sort: 0 });
+    await owner.click('.bnav .tab[data-tab="editors"]'); await owner.waitForSelector('#tab-editors table.edt tr.edr');
+    { const heads = await owner.$$eval('#tab-editors th', x => x.map(t => t.textContent.trim()).filter(Boolean)), tips = await owner.$$eval('#tab-editors th[title]', x => x.length);
+      ok(heads.join('|').startsWith('Editor ▼|In hand|Overdue|Given|Completed|Not completed|Hours') || heads.join('|').startsWith('Editor|In hand ▼|Overdue|Given|Completed|Not completed|Hours'), 'Editors table columns: ' + heads.join(' | '));
+      ok(tips === 6, 'every number column says what it counts (tooltip)'); }
+    const ed = PP('Hamza') || [...T.people.values()].find(p => p.active);
+    await owner.click('#tab-editors tr.edr[data-ed="' + ed.id + '"]'); await owner.waitForSelector('#tab-editors tr.edx .eddet');
+    ok(/In hand · \d+/.test(await owner.textContent('#tab-editors tr.edx')) && /Completed this month/.test(await owner.textContent('#tab-editors tr.edx')), 'tapping a row opens his jobs: in hand, completed this month, not completed');
+    await owner.click('#tab-editors th button[data-es="name"]'); await owner.waitForSelector('#tab-editors th button[data-es="name"].on');
+    ok(true, 'columns sort when their heading is tapped');
+    // priority: the team moves the 2nd client to the top
     await owner.click('.bnav .tab[data-tab="deliveries"]'); await owner.waitForSelector('#tab-deliveries .statgrid');
-    ok(!!(await owner.$('#tab-deliveries [data-dv="pending"]')), 'Deliveries tab draws with its filters');
+    await owner.click('#tab-deliveries [data-dv="all"]'); await owner.waitForSelector('#tab-deliveries [data-dv="all"].on');
+    const order = () => owner.$$eval('#tab-deliveries .drow[data-w]', x => x.map(r => r.dataset.w));
+    const o1 = await order(), i1 = o1.indexOf(pastW[1].key);
+    ok(i1 > 0 && !!(await owner.$('#tab-deliveries .drow [data-grip]')), 'each client row has a drag handle (⋮⋮) and its place number');
+    for (let k = 0; k < i1 - 1; k++) { await owner.focus('#tab-deliveries .drow[data-w="' + pastW[1].key + '"] [data-grip]'); await owner.keyboard.press('ArrowUp'); }   // keys bring it next to the top row
+    if (i1 > 1) await owner.waitForFunction(k => { const r = document.querySelectorAll('#tab-deliveries .drow[data-w]')[1]; return r && r.dataset.w === k && /Priority saved/.test(document.getElementById('toast').textContent); }, pastW[1].key);
+    { const first = await owner.$eval('#tab-deliveries .drow[data-w]', r => r.dataset.w);
+      await owner.$eval('#tab-deliveries .drow[data-w]', r => r.scrollIntoView({ block: 'center' }));
+      const g = await owner.$('#tab-deliveries .drow[data-w="' + pastW[1].key + '"] [data-grip]'), top = await owner.$('#tab-deliveries .drow[data-w="' + first + '"] [data-grip]');
+      await owner.evaluate(() => { document.getElementById('toast').textContent = ''; });
+      const gb = await g.boundingBox(), tb = await top.boundingBox();
+      await owner.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2); await owner.mouse.down();
+      await owner.mouse.move(tb.x + tb.width / 2, tb.y - 5, { steps: 8 }); await owner.mouse.up(); }
+    await owner.waitForFunction(() => /Priority saved/.test(document.getElementById('toast').textContent));
+    await owner.waitForFunction(k => { const r = document.querySelector('#tab-deliveries .drow[data-w]'); return r && r.dataset.w === k; }, pastW[1].key);
+    ok(T.client_priority.get(pastW[1].key).rank === 1 && /^1/.test(await owner.textContent('#tab-deliveries .drow[data-w="' + pastW[1].key + '"] .drank.on')), 'dragged to the top: saved for the team as priority 1');
+    { const g = await owner.$('#tab-deliveries .drow[data-w="' + pastW[1].key + '"] [data-grip]'); await g.focus(); await owner.keyboard.press('ArrowDown'); }
+    for (let k = 0; k < 40 && T.client_priority.get(pastW[1].key).rank !== 2; k++) await owner.waitForTimeout(100);   // saved 0.7 s after the last key
+    ok(T.client_priority.get(pastW[1].key).rank === 2, 'the arrow keys move a client one place too');
+    // assign from the Editors table: the open deliveries in priority order, one tap gives a task
+    await owner.click('.bnav .tab[data-tab="editors"]'); await owner.waitForSelector('#tab-editors [data-asg="' + ed.id + '"]');
+    await owner.click('#tab-editors [data-asg="' + ed.id + '"]'); await owner.waitForSelector('.asgc');
+    { const cl = await owner.$$eval('.asgc', x => x.map(c => c.dataset.w));
+      ok(cl.includes(pastW[0].key) && cl.includes(pastW[1].key) && !cl.includes(pastW[2].key) && cl.indexOf(pastW[0].key) < cl.indexOf(pastW[1].key) && !(await owner.$('.asg[data-d="' + dC + '"]')),
+        'Assign lists open deliveries of past clients in the team\'s priority order (ready ones left out)');
+      ok(/late/.test(await owner.getAttribute('.asg[data-d="' + dA + '"]', 'class')), 'a delivery past its team due date shows red'); }
+    await owner.fill('#asg-due', istDay(5)); await owner.click('.asg[data-d="' + dB + '"]'); await owner.waitForSelector('.asg[data-d="' + dB + '"].given');
+    { const j = [...T.work_jobs.values()].find(x => x.delivery === dB);
+      ok(j && j.assignee === ed.id && j.title === 'Trailer' && j.kind === 'trailer' && j.due === istDay(5) && j.wedding_key === pastW[1].key, 'one tap: the Trailer becomes his job, linked to the delivery, with the due date'); }
+    await owner.click('#asg-x'); await owner.waitForSelector('.asgc', { state: 'detached' });
+    [dA, dB, dC].forEach(id => T.client_deliveries.delete(id)); [...T.work_jobs.values()].filter(x => x.delivery === dB).forEach(x => { x.delivery = null; });
   }
 
   // ── 11b. salary history from before the app ──

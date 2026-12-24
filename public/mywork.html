@@ -106,10 +106,13 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
   $('hi').textContent = 'Hi ' + person.name.split(' ')[0];
   c.from('employees').select('email').eq('email', me.email).maybeSingle().then(r => { if (r && r.data) $('nav-att').hidden = false; }).catch(() => {});
 
+  let prio = new Map();
   async function load() {
     pastList = null;
-    const [j, r] = await Promise.all([c.from('work_jobs').select('*').eq('assignee', person.id), c.from('work_reports').select('*').eq('person', person.id).gte('day', yesterday).order('at')]);
+    const [j, r, pr] = await Promise.all([c.from('work_jobs').select('*').eq('assignee', person.id), c.from('work_reports').select('*').eq('person', person.id).gte('day', yesterday).order('at'),
+      c.from('client_priority').select('wedding_key, rank')]);
     if (j.error) throw j.error;
+    prio = new Map(((!pr.error && pr.data) || []).map(y => [y.wedding_key, y.rank]));   // the team's client priority (075); none = old order
     jobs = j.data || []; todayReps = r.error ? [] : (r.data || []);
     const open = jobs.filter(x => W.OPEN.includes(x.status)), chg = open.filter(x => x.status === 'changes').length, late = open.filter(W.overdue).length;
     $('sub').textContent = person.code + ' · ' + open.length + ' open job' + (open.length === 1 ? '' : 's') + (chg ? ' · ' + chg + ' with changes asked' : '') + (late ? ' · ' + late + ' overdue' : '');
@@ -117,7 +120,9 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
     $('nav-rep').hidden = todayReps.some(r => r.day === today);
   }
   const order = ['changes', 'editing', 'todo', 'rendered', 'sent', 'paused', 'final'];
-  const myOpen = () => jobs.filter(x => W.OPEN.includes(x.status) || x.status === 'paused').sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || String(a.due || '9').localeCompare(String(b.due || '9')));
+  // the team's priority first (paused last), then changes asked / editing / to do, then the due date (24 Dec 2026, Ravi)
+  const rankOf = x => x.status === 'paused' ? 1e9 : prio.has(x.wedding_key) ? prio.get(x.wedding_key) : 1e8;
+  const myOpen = () => jobs.filter(x => W.OPEN.includes(x.status) || x.status === 'paused').sort((a, b) => rankOf(a) - rankOf(b) || order.indexOf(a.status) - order.indexOf(b.status) || String(a.due || '9').localeCompare(String(b.due || '9')));
 
   // ---------- my jobs ----------
   // 027: undo your own last status change (Start / Rendered tapped by mistake), within 24 hours
