@@ -41,7 +41,15 @@ ADD_BLOCK = r"""  -- bills and purchases first (by date), then the money
         else update public.sales_docs set status = 'cancelled', cancel_why = 'Cancelled in myBillBook' where id = ex.id;
              insert into mbb_report (what, detail) values ('Cancelled (as in myBillBook)', r.num || ' · ' || r.pname); end if;
       elsif not r.cancelled and ex.status <> 'cancelled' and abs(ex.total - round(r.amount)) > 1 then
-        insert into mbb_report (what, detail) values ('Total differs: app kept, check it', r.num || ' · ' || r.pname || ' · app ₹' || ex.total || ' / myBillBook ₹' || r.amount);
+        -- edited in myBillBook after it was brought over (25 Dec 2026: Faria ₹2,12,000 → ₹1,60,000): a bill this tool made
+        -- (one "As per myBillBook" line) follows myBillBook; a bill the team built in the app is only reported
+        if coalesce(ex.notes, '') like '%myBillBook%' and jsonb_array_length(ex.lines) = 1 and coalesce(ex.lines -> 0 ->> 'name', '') like 'As per myBillBook%'
+           and coalesce(ex.paid, 0) <= round(r.amount) then
+          update public.sales_docs set lines = jsonb_set(lines, '{0,rate}', to_jsonb(r.amount)) where id = ex.id;
+          insert into mbb_report (what, detail) values ('Total changed in myBillBook: updated', r.num || ' · ' || r.pname || ' · ₹' || ex.total || ' → ₹' || r.amount);
+        else
+          insert into mbb_report (what, detail) values ('Total differs: app kept, check it', r.num || ' · ' || r.pname || ' · app ₹' || ex.total || ' / myBillBook ₹' || r.amount);
+        end if;
       else insert into mbb_report (what, detail) values ('Already in the app', r.kind); end if;
       continue;
     end if;
@@ -210,6 +218,8 @@ __BODY__  -- entries the team typed ONLY in the app (more of that kind + party /
              from public.money_txns t where t.status = 'ok' and t.txn_date >= (select min(d) from mbb_rows) group by 1, 2, 3, 4, 5 loop
     for ex in select t.* from public.money_txns t where t.kind = k.kind and t.status = 'ok' and t.txn_date = k.d and t.amount = k.amount
                 and case when k.kind = 'expense' then lower(coalesce(t.category, '')) = k.cat else t.party is not distinct from k.pid end
+                and not exists (select 1 from mbb_rows m left join pmap pm on pm.name = m.pname where m.kind = t.kind and m.num = t.number and m.d = t.txn_date
+                                  and (t.kind = 'expense' or pm.id is not distinct from t.party))
               order by (coalesce(t.note, '') like '%myBillBook%'), t.created_at desc
               limit greatest(0, k.n - (select count(*) from mbb_rows m left join pmap pm on pm.name = m.pname where m.kind = k.kind and m.d = k.d and abs(m.amount - k.amount) < 0.01
                 and case when k.kind = 'expense' then lower(coalesce(nullif(left(m.pname, 60), ''), 'Other')) = k.cat else pm.id is not distinct from k.pid end)) loop
@@ -223,6 +233,7 @@ __BODY__  -- entries the team typed ONLY in the app (more of that kind + party /
   for k in select s.kind, s.doc_date d, round(s.total) amount, s.party pid, count(*) n from public.sales_docs s
              where s.kind in ('invoice', 'gst_invoice', 'purchase') and s.status <> 'cancelled' and s.doc_date >= (select min(d) from mbb_rows) group by 1, 2, 3, 4 loop
     for ex in select s.* from public.sales_docs s where s.kind = k.kind and s.party = k.pid and s.doc_date = k.d and round(s.total) = k.amount and s.status <> 'cancelled'
+                and not exists (select 1 from mbb_rows m join pmap pm on pm.name = m.pname where m.kind = s.kind and m.num = s.number and pm.id = s.party and not m.cancelled)
               order by (coalesce(s.notes, '') like '%myBillBook%'), s.created_at desc
               limit greatest(0, k.n - (select count(*) from mbb_rows m join pmap pm on pm.name = m.pname where m.kind = k.kind and pm.id = k.pid and m.d = k.d and abs(round(m.amount) - k.amount) <= 1 and not m.cancelled)) loop
       insert into app_only values (ex.id, null, null, ex.party, 0, case when ex.kind = 'purchase' then -ex.total else ex.total end) on conflict do nothing;
