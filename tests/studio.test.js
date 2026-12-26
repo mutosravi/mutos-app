@@ -1785,6 +1785,18 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     ok(!(await fam.$('[data-card="' + f0 + '"] input, [data-card="' + f0 + '"] textarea')) && /cannot be changed here/.test(await fam.textContent('[data-card="' + f0 + '"]')), 'a past function opens read-only: what they gave us, "call Muto\'s" for changes');
     const order = await fam.$$eval('#list > .sechead2', x => x.map(e => e.textContent));
     ok(order.indexOf('After the shoot') > -1 && order.indexOf('After the shoot') < order.indexOf('Your functions'), 'after the event: photos & films, payments and help come first, the functions below');
+    { // 27 Dec 2026 (Ravi): the couple's names can still be added after the event, under "After the shoot"
+      const keepC = JSON.stringify(T.client_itinerary.get(wed.key) ? (T.client_itinerary.get(wed.key).data || {}).couple || null : null);
+      const ids = await fam.$$eval('#list > .fn, #list > .sechead2', x => x.map(e => e.dataset.card || e.textContent));
+      ok(ids.includes('couple') && ids.indexOf('couple') > ids.indexOf('After the shoot') && ids.indexOf('couple') < ids.indexOf('Your functions'), 'all functions over: the couple card is still there, under "After the shoot"');
+      await fam.click('[data-open="couple"]'); await fam.fill('[data-k="couple"][data-f="bride"]', 'Kavya Rao'); await fam.fill('[data-k="couple"][data-f="groom"]', 'Arjun Mehta');
+      await fam.click('[data-card="couple"] [data-close]');
+      await fam.waitForFunction(() => /Kavya & Arjun/.test(document.getElementById('top').textContent));
+      await new Promise(r => setTimeout(r, 600));
+      const itc = (T.client_itinerary.get(wed.key) || {}).data || {};
+      ok(itc.couple && itc.couple.bride === 'Kavya Rao' && itc.couple.groom === 'Arjun Mehta', 'the names are saved after the event; the page is headed "Kavya & Arjun"');
+      if (itc) { if (keepC === 'null') delete itc.couple; else itc.couple = JSON.parse(keepC); }
+    }
     await fam.click('[data-open="pkg"]');
     ok(/MF\/SL\/26-27\/157/.test(await fam.textContent('#sec-bills')) && await fam.getAttribute('#sec-bills .bill-go', 'href') === '/bill.html?t=tok-157', 'their bill is listed with "Open ›" to see it');
     await fam.click('[data-open="help"]');

@@ -361,8 +361,10 @@
       (late ? '<div class="ans wait" style="margin:0"><b>Payment reminder:</b> ' + inr(bk.overdue) + ' is overdue. Please clear it or call Muto\'s if anything is unclear. Thank you!</div>' : '') +
       (submittedAt && !over ? '<div class="ans ok" style="margin:0">✓ Sent to Muto\'s on ' + esc(new Date(submittedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '. Changed something? Tap Send again and our team sees it at once.</div>' : '') + '</section>';
     const cp = ans.couple, cpOk = !!(cp.bride && cp.groom);
-    let h = !couple || over ? '' : fcard('couple', ' sec' + (cpOk ? ' done' : ''), '<span class="txt"><h2>The couple</h2><span class="meta">' + esc(cpOk ? cp.bride + ' & ' + cp.groom : CPL.hint) + '</span></span><span class="go' + (cpOk ? ' ok' : '') + '">' + (cpOk ? 'Edit' : 'Add') + '</span>',
+    // the couple's names can be added or fixed even after every function is over (27 Dec 2026, Ravi); then the card sits under "After the shoot"
+    const coupleH = !couple ? '' : fcard('couple', ' sec' + (cpOk ? ' done' : ''), '<span class="txt"><h2>The couple</h2><span class="meta">' + esc(cpOk ? cp.bride + ' & ' + cp.groom : CPL.hint) + '</span></span><span class="go' + (cpOk ? ' ok' : '') + '">' + (cpOk ? 'Edit' : 'Add') + '</span>',
       '<div class="grid">' + field('couple', cp, ['bride', CPL.b, 'text', 'e.g. Divya Bansal', 'wide']) + field('couple', cp, ['groom', CPL.g, 'text', 'e.g. Swastik Gupta', 'wide']) + '</div>' + doneBtn);
+    let h = over ? '' : coupleH;
     // the studio's view shows exactly what the family sees: only today's and tomorrow's teams (2 Dec 2026, Ravi: "showing team
     // details a day prior only"); the later ones are named in one line
     if (laterTeams.length) h = '<p class="meta" id="team-later" style="margin:12px 2px 0">Studio note: the client sees each function\'s team from the day before. Next: ' + esc(laterTeams[0].name) + ' (' + esc(dayName(laterTeams[0].date).split(',').slice(0, 2).join(',')) + '), from ' + esc(dayName(new Date(Date.parse(laterTeams[0].date + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10)).split(',').slice(0, 2).join(',')) + '.</p>' + h;
@@ -453,7 +455,7 @@
     // over: what comes after the shoot first, the functions (read-only) below; nothing for the day any more
     // a link the client can open (e.g. raw photos of a function already done) puts "After the shoot" on top even while other functions are coming (23 Dec 2026, Ravi)
     const linkReady = !!(after && after.deliveries.some(d => !d.hidden && d.link && !d.expired));
-    h += over ? afH + fnH : linkReady ? afH + fnH + dayH : fnH + dayH + afH;
+    h += over ? afH + coupleH + fnH : linkReady ? afH + fnH + dayH : fnH + dayH + afH;
     $('list').after($('more')); // keep the add button out of the list while it is rebuilt
     $('list').innerHTML = h;
     const slot = $('more-slot'); if (slot) slot.appendChild($('more'));
