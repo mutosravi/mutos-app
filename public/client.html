@@ -102,6 +102,8 @@
 .wpicks .wp { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--surface, #fff); box-shadow: var(--shadow); text-decoration: none; color: var(--ink); border: 2px solid transparent; }
 .wpicks .wp.on { border-color: var(--ink); }
 .wpicks .wp b { font-size: 15px; } .wpicks .wp small { font-size: 12px; color: var(--muted, #8a7a72); }
+.dl-team { margin: 10px 2px 4px; padding: 8px 10px; border-radius: 10px; background: #f3ece4; color: #6f5f63; font-size: 13px; }
+.dl.dl-hid { opacity: .55; }
 </style>
 <script src="/config.js"></script>
 <script src="/app-core.js"></script>
@@ -421,10 +423,13 @@
     if (after && after.deliveries.length) {
       // ready / uploading / delivered come first, whatever order they were added in (26 Dec 2026, Ravi); same order otherwise
       const RANK = { ready: 0, uploading: 1, delivered: 2 };
-      const D = after.deliveries.map((d, i) => [d, i]).sort((a, b) => ((RANK[a[0].status] ?? 3) - (RANK[b[0].status] ?? 3)) || a[1] - b[1]).map(x => x[0]), ready = D.filter(d => d.status === 'ready' || d.status === 'delivered').length, SW = { waiting: 'Not started', editing: 'Being edited', uploading: 'Uploading', ready: 'Ready', delivered: 'Delivered' };
+      // rows with "Client sees it" off reach only the studio's preview: shown apart, never counted (26 Dec 2026, Ravi: the studio saw
+      // 3 delivered services the client could not see)
+      const sorted = after.deliveries.map((d, i) => [d, i]).sort((a, b) => ((RANK[a[0].status] ?? 3) - (RANK[b[0].status] ?? 3)) || a[1] - b[1]).map(x => x[0]);
+      const D = sorted.filter(d => !d.hidden), Dh = sorted.filter(d => d.hidden), ready = D.filter(d => d.status === 'ready' || d.status === 'delivered').length, SW = { waiting: 'Not started', editing: 'Being edited', uploading: 'Uploading', ready: 'Ready', delivered: 'Delivered' };
       afH += '<div class="sechead2">After the shoot</div>' + fcard('deliv', ' sec', '<span class="txt"><h2>Your photos &amp; films</h2><span class="meta">' + (ready ? ready + ' of ' + D.length + ' ready' : D.length + ' on the way') + (after.open ? '' : ' · 🔒 links open at 90% paid') + '</span></span><span class="go' + (after.open && ready ? ' ok' : '') + '">' + (after.open && ready ? 'Open' : 'See') + '</span>',
         (after.open ? '' : '<div class="lock">🔒 Your download links open once 90% is paid' + (after.need ? ' (' + inr(after.need) + ' more)' : '') + '. Paid already? Tell us under <b>' + (bk ? 'Your package' : 'Your payments') + ' → We paid</b>.</div>') +
-        '<div class="dls">' + D.map(d => '<div class="dl"><div><b>' + esc(d.title) + '</b>' + (d.note ? '<div class="meta">' + esc(d.note) + '</div>' : '') + '</div><span class="dst ' + esc(d.status) + '">' + esc(SW[d.status] || d.status) + '</span>' +
+        '<div class="dls">' + D.concat(Dh).map((d, i) => (Dh.length && i === D.length ? '<div class="dl-team" id="dl-team">🔒 Team only · not on the client\'s page (' + Dh.length + ')</div>' : '') + '<div class="dl' + (d.hidden ? ' dl-hid' : '') + '"><div><b>' + esc(d.title) + '</b>' + (d.note ? '<div class="meta">' + esc(d.note) + '</div>' : '') + '</div><span class="dst ' + esc(d.status) + '">' + esc(SW[d.status] || d.status) + '</span>' +
           (d.expired && d.has_link ? '<span class="meta dl-lock dl-exp">This download link ended on ' + esc(expDay(d.expires_on)) + '. Call Muto\'s if you still need it.</span>'
             : d.link ? (/kwikpic/i.test(d.title) ? (d.code ? '<span class="dl-code">Code: <b>' + esc(d.code) + '</b></span>' : '') + '<span class="dl-acts"><a class="pillbtn dl-go" href="' + esc(d.link) + '" target="_blank" rel="noopener">Open ›</a><button type="button" class="pillbtn light dl-copy" data-copy="' + esc(kwikShare(d)) + '">' + (d.code ? 'Copy link + code' : 'Copy link') + '</button>' +
               '<a class="pillbtn light dl-wa" href="https://wa.me/?text=' + encodeURIComponent(kwikShare(d)) + '" target="_blank" rel="noopener">Share on WhatsApp</a></span>' : (window.MutosDownload && MutosDownload.driveLink(d.link)
@@ -447,7 +452,7 @@
     if (showHelp) afH += helpCard();
     // over: what comes after the shoot first, the functions (read-only) below; nothing for the day any more
     // a link the client can open (e.g. raw photos of a function already done) puts "After the shoot" on top even while other functions are coming (23 Dec 2026, Ravi)
-    const linkReady = !!(after && after.deliveries.some(d => d.link && !d.expired));
+    const linkReady = !!(after && after.deliveries.some(d => !d.hidden && d.link && !d.expired));
     h += over ? afH + fnH : linkReady ? afH + fnH + dayH : fnH + dayH + afH;
     $('list').after($('more')); // keep the add button out of the list while it is rebuilt
     $('list').innerHTML = h;

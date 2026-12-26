@@ -18,7 +18,7 @@ function handle(email, d) {
   if (d.fn === 'client_list') return { data: email === 'two@gmail.com' ? B : B.slice(0, 1).map(b => ({ token: b.token, title: b.title })), error: null };
   if (d.fn === 'client_after') return { data: { open: true, total: 100, paid: 100, deliveries: [
     { id: 'd1', title: 'Wedding trailer', status: 'waiting' }, { id: 'd2', title: 'Reel 1', status: 'editing' },
-    { id: 'd3', title: 'Raw JPGs', status: 'delivered' }, { id: 'd4', title: 'Edited photos', status: 'uploading' },
+    { id: 'd3', title: 'Raw JPGs', status: 'delivered' }, { id: 'd6', title: 'Album selection', status: 'delivered', hidden: true }, { id: 'd4', title: 'Edited photos', status: 'uploading' },
     { id: 'd5', title: 'Full Video (Haldi)', status: 'ready', link: 'https://example.com/x', has_link: true }] }, error: null };
   if (d.fn === 'client_get') { opened.push(d.args.p_token); return { data: { title: (B.find(b => b.token === d.args.p_token) || {}).title, functions: fnsOf(d.args.p_token), answers: {} }, error: null }; }
   return { data: null, error: null };
@@ -45,7 +45,7 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   ok(!(await one.$('#pick .wp')) && opened[0] === 't-old', 'a single booking: no cards, works as before (also without 078 dates)');
   { const q = await as('two@gmail.com'); await q.goto('http://localhost:8813/client.html'); await q.waitForSelector('.dls .dl', { state: 'attached' });
     const order = await q.$$eval('.dls .dl b', a => a.map(x => x.textContent));
-    ok(order.join('|') === 'Full Video (Haldi)|Edited photos|Raw JPGs|Wedding trailer|Reel 1', 'deliveries: ready, uploading, delivered first, then the rest in their order (' + order.join(', ') + ')'); }
+    ok(order.join('|') === 'Full Video (Haldi)|Edited photos|Raw JPGs|Wedding trailer|Reel 1|Album selection' && /Team only/.test(await q.textContent('#dl-team')) && /2 of 5 ready/.test(await q.textContent('[data-open="deliv"]')), 'deliveries: ready, uploading, delivered first, then the rest; a team-only row (studio preview) sits apart under "Team only" and is not counted (' + order.join(', ') + ')'); }
   ok(!p.errs.length && !one.errs.length, 'no page errors ' + p.errs.concat(one.errs).join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' failed' : 'all passed'); process.exit(fails ? 1 : 0);
