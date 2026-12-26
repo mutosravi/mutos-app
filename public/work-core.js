@@ -72,5 +72,9 @@
   async function notifyJobs(c) {
     try { const s = await c.auth.getSession(); const tok = s && s.data && s.data.session && s.data.session.access_token; if (tok) fetch('/api/notify-jobs', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }).catch(() => {}); } catch (e) {}
   }
-  window.MutosWork = { notifyJobs, KINDS, KIND, STATUS, OPEN, SKILLS, esc, todayIST, istDate, addDays, dayShort, dayLong, isPhoto, kindLabel, pill, overdue, jobName, progressText, bar, loadDocs, weddingsFrom, fnName, sheet, digits };
+  // tell the studio about work an editor just finished (080)
+  async function notifyReview(c) {
+    try { const s = await c.auth.getSession(); const tok = s && s.data && s.data.session && s.data.session.access_token; if (tok) fetch('/api/notify-review', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }).catch(() => {}); } catch (e) {}
+  }
+  window.MutosWork = { notifyReview, notifyJobs, KINDS, KIND, STATUS, OPEN, SKILLS, esc, todayIST, istDate, addDays, dayShort, dayLong, isPhoto, kindLabel, pill, overdue, jobName, progressText, bar, loadDocs, weddingsFrom, fnName, sheet, digits };
 })();

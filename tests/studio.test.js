@@ -529,8 +529,8 @@ function photoApi(q, s) {
     send({ error: 'Not found' }, 404);
   });
 }
-let jobPings = 0;
-const server = http.createServer((q, s) => { if (q.url === '/api/notify-jobs' && q.method === 'POST') { jobPings++; s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"people":0,"sent":0}'); return; } if (q.url.startsWith('/api/photos/') || q.url.startsWith('/api/deliver/') || q.url.startsWith('/api/dl/') || q.url.startsWith('/fake-google/')) return photoApi(q, s); let p = decodeURIComponent(q.url.split('?')[0]); if (p === '/') p = '/index.html'; const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); });
+let jobPings = 0, reviewPings = 0;
+const server = http.createServer((q, s) => { if (q.url === '/api/notify-review' && q.method === 'POST') { reviewPings++; s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"jobs":0,"sent":0}'); return; } if (q.url === '/api/notify-jobs' && q.method === 'POST') { jobPings++; s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"people":0,"sent":0}'); return; } if (q.url.startsWith('/api/photos/') || q.url.startsWith('/api/deliver/') || q.url.startsWith('/api/dl/') || q.url.startsWith('/fake-google/')) return photoApi(q, s); let p = decodeURIComponent(q.url.split('?')[0]); if (p === '/') p = '/index.html'; const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); });
 const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
 
 // open a client's page from the Clients list (18 Dec 2026: the buttons are tiles on the client's page)
@@ -1079,6 +1079,7 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await cr.click('.job[data-j="' + reel.id + '"] [data-hand]'); await cr.waitForSelector('#ho-link');
   await cr.fill('#ho-link', 'https://drive.google.com/reel-r2'); await cr.click('#ho-go'); await cr.waitForFunction(() => /Handed over/.test(document.getElementById('toast').textContent));
   ok(reel.status === 'rendered' && reel.progress === 100, 'editor hands it over (rendered, 100%)');
+  ok(reviewPings > 0, 'after a handover the editor\'s page asks the server to tell the admin and managers (' + reviewPings + ')');
   await owner.click('[data-job="' + reel.id + '"]'); await owner.waitForSelector('#fin');
   ok(/60%.*4 h/.test(await owner.textContent('#hist')) || /4 h/.test(await owner.textContent('#hist')), 'the job shows its report history');
   await owner.click('#fin'); await owner.waitForFunction(() => /Final/.test(document.getElementById('toast').textContent));

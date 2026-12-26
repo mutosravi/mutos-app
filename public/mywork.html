@@ -178,6 +178,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
         if (st) row.status = st;
         const { error } = await c.from('work_jobs').update(row).eq('id', j.id);
         if (error) { toast('Could not save: ' + error.message, true); return; }
+        if (st === 'rendered') W.notifyReview(c);
         await load(); renderJobs(); toast(st === 'rendered' ? 'Marked rendered. The studio will send it to the client.' : st ? 'Started.' : 'Saved.');
       };
       card.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => save(b.dataset.st)));

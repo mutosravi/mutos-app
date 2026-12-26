@@ -1,6 +1,6 @@
 // Evening reminder job: picks tomorrow's shoots, sends one encrypted notification per phone, cleans up dead sign-ups.
 // Run: node tests/reminders.test.mjs   (the encryption itself is checked against an independent decoder separately)
-import { runReminders, reminderFor, notifyDecisionApi, notifyDriveApi, notifyCardApi, notifyShootsApi, flushShootNotices, shootNoticeText, runLeadReminders, notifyJobsApi, flushJobNotices, jobNoticeText } from '../worker/index.js';
+import { runReminders, reminderFor, notifyDecisionApi, notifyDriveApi, notifyCardApi, notifyShootsApi, flushShootNotices, shootNoticeText, runLeadReminders, notifyJobsApi, flushJobNotices, jobNoticeText, notifyReviewApi, flushReviewNotices, reviewNoticeText } from '../worker/index.js';
 import { b64u } from '../worker/push.js';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const pad = n => String(n).padStart(2, '0');
@@ -199,6 +199,39 @@ ok(b.title === '2 shoots tomorrow' && b.body.includes('Please confirm'), 'two sh
   const t = jobNoticeText({ title: 'Reel 2', client: 'Sharma Wedding', due: ist(4) }, ist(0));
   ok(t.title === 'New job: Reel 2 · Sharma Wedding' && /^Due \d+ \w+ · Open My work/.test(t.body), 'words: "New job: Reel 2 · Sharma Wedding" · "Due 30 Dec · Open My work to start."');
   ok(/^Overdue since/.test(jobNoticeText({ title: 'X', due: ist(-2) }, ist(0)).body), 'a due date already past says so');
+}
+// work finished by editors (080): one message to the admin, co-admin and managers, marked sent
+{
+  const q = [
+    { id: 1, job: 'j1', kind: 'handover', title: 'Reel 2', client: 'Sharma Wedding', editor: 'Saif' },
+    { id: 2, job: 'j2', kind: 'rendered', title: 'album', client: 'Verma Wedding', editor: 'Imran' }];
+  const subsR = [Object.assign({ endpoint: 'https://push.test/own', person_key: 'email:o@x.com', fails: 0 }, await phone()), Object.assign({ endpoint: 'https://push.test/co', person_key: 'email:co@x.com', fails: 0 }, await phone()),
+    Object.assign({ endpoint: 'https://push.test/mg', person_key: 'email:m@x.com', fails: 0 }, await phone()), Object.assign({ endpoint: 'https://push.test/ed', person_key: 'email:e@x.com', fails: 0 }, await phone())];
+  const pushedR = [], bodiesR = [], marked = []; let who = 'e@x.com', queue = q.slice(0, 1);
+  const f7 = async (url, opt = {}) => {
+    const u = decodeURIComponent(String(url));
+    if (u.endsWith('/auth/v1/user')) return { ok: true, json: async () => ({ email: who }) };
+    if (u.startsWith('https://push.test/')) { pushedR.push(u); bodiesR.push(opt.body); return { status: 201 }; }
+    if (opt.method === 'PATCH') { if (u.includes('review_notices?')) marked.push({ u, b: JSON.parse(opt.body) }); return { ok: true }; }
+    const j = d => ({ ok: true, json: async () => d });
+    if (u.includes('/review_notices?')) return j(queue.filter(x => !marked.some(m => m.u.includes('"' + x.id + '"'))));
+    if (u.includes('/members?select=role&email')) return j(who === 'nobody@x.com' ? [] : [{ role: 'staff' }]);
+    if (u.includes('/members?select=email&role=')) return j(u.includes('"manager"') && u.includes('"coadmin"') && u.includes('"owner"') ? [{ email: 'o@x.com' }, { email: 'co@x.com' }, { email: 'm@x.com' }] : []);
+    if (u.includes('/push_subs?')) return j(subsR.filter(x => u.includes('"' + x.person_key + '"')));
+    return j([]);
+  };
+  const callR = () => notifyReviewApi(new Request('https://app.test/api/notify-review', { method: 'POST', headers: { Authorization: 'Bearer t' } }), Object.assign({ SUPABASE_PUBLISHABLE_KEY: 'pub' }, env), f7);
+  who = 'nobody@x.com'; ok((await callR()).status === 403, 'someone without a login cannot trigger review notices');
+  who = 'e@x.com'; let j = await (await callR()).json();
+  ok(j.jobs === 1 && pushedR.sort().join() === 'https://push.test/co,https://push.test/mg,https://push.test/own', 'an editor\'s handover reaches the admin, co-admin and manager phones (not the editor)');
+  ok(marked.length === 1 && marked[0].b.result === 'sent to 3 phone(s)', 'the queued notice is marked sent');
+  ok((await flushReviewNotices(Object.assign({ SUPABASE_PUBLISHABLE_KEY: 'pub' }, env), f7)).jobs === 0, 'nothing is sent twice');
+  let t = reviewNoticeText([q[0]]);
+  ok(t.title === 'Ready to check: Reel 2 · Sharma Wedding' && /^Handed over by Saif/.test(t.body) && t.url === '/board.html?need=review', 'handover words: "Ready to check: Reel 2 · Sharma Wedding" · "Handed over by Saif…", opens Ready to check');
+  t = reviewNoticeText([q[1]]);
+  ok(t.title === 'Rendered: album · Verma Wedding' && /^Imran marked it rendered/.test(t.body) && t.url === '/desk.html?tab=jobs', 'rendered words: "Rendered: … · Imran marked it rendered", opens Jobs');
+  t = reviewNoticeText(q);
+  ok(t.title === '2 jobs finished by editors' && /Saif, Imran/.test(t.body) && t.url === '/board.html?need=review', 'several at once: one message "2 jobs finished by editors (Saif, Imran)"');
 }
 // swaps and changes (019): the words on the phone
 {

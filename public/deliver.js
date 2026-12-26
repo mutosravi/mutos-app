@@ -65,6 +65,7 @@
     const { data, error } = await c.rpc('job_handover', { p_job: job, p_link: opts.link || null, p_upload: opts.upload || null, p_note: opts.note || null });
     if (error) throw new Error(/job_handover/.test(error.message) ? 'Run supabase/047_job_handover.sql in Supabase first.' : error.message);
     if (data && data.error) throw new Error(data.error);
+    try { if (window.MutosWork && window.MutosWork.notifyReview) window.MutosWork.notifyReview(c); } catch (e) {}
     return data;
   }
   async function peek(c, id) { return (await api(c, '/api/deliver/peek', { id })).url; }

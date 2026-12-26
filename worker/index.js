@@ -402,6 +402,47 @@ export async function notifyJobsApi(request, env, fetchFn = fetch) {
   return Response.json(await flushJobNotices(env, fetchFn));
 }
 
+// work finished by editors (080): one message to the admin, co-admin and managers for everything queued, marked sent.
+// Called by the editor's page right after a handover / "Rendered", and every 5 minutes (cron).
+export function reviewNoticeText(list) {
+  const name = n => [n.title, n.client].filter(Boolean).join(' · ') || 'a job';
+  const ready = list.filter(n => n.kind === 'handover');
+  if (list.length === 1) {
+    const n = list[0];
+    return n.kind === 'handover'
+      ? { title: 'Ready to check: ' + name(n), body: (n.editor ? 'Handed over by ' + n.editor + '. ' : '') + 'Watch it, then approve or ask for changes.', url: '/board.html?need=review' }
+      : { title: 'Rendered: ' + name(n), body: (n.editor ? n.editor + ' marked it rendered. ' : '') + 'Open the job to check it.', url: '/desk.html?tab=jobs' };
+  }
+  const editors = [...new Set(list.map(n => n.editor).filter(Boolean))];
+  return { title: list.length + ' jobs finished by editors', body: list.slice(0, 4).map(name).join(' · ') + (list.length > 4 ? ' …' : '') + (editors.length ? ' (' + editors.slice(0, 3).join(', ') + ')' : ''),
+    url: ready.length ? '/board.html?need=review' : '/desk.html?tab=jobs' };
+}
+export async function flushReviewNotices(env, fetchFn = fetch) {
+  const store = db(env, fetchFn);
+  let rows;
+  try { rows = await store.get('review_notices?select=*&sent_at=is.null&order=id.asc&limit=300'); } catch (e) { return { sent: 0, jobs: 0, note: 'run 080' }; }
+  if (!rows.length) return { sent: 0, jobs: 0 };
+  const list = [...new Map(rows.map(r => [r.job + ':' + r.kind, r])).values()];   // the same job told twice in a row: once
+  const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'coadmin', 'manager']))).map(m => m.email);
+  const keys = await phoneKeys(store, office, []);
+  const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
+  const msg = Object.assign(reviewNoticeText(list), { tag: 'review-' + rows[rows.length - 1].id });
+  const n = subs.length ? await deliver(env, store, subs, msg, fetchFn) : 0;
+  await store.patch('review_notices?id=' + inListQ(rows.map(x => x.id)), { sent_at: new Date().toISOString(), result: subs.length ? 'sent to ' + n + ' phone(s)' : 'notices not turned on' });
+  return { sent: n, jobs: list.length };
+}
+export async function notifyReviewApi(request, env, fetchFn = fetch) {
+  if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return Response.json({ sent: 0, note: 'Phone notifications are not set up.' });
+  const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!token) return Response.json({ error: 'Sign in first.' }, { status: 401 });
+  const u = await fetchFn(String(env.SUPABASE_URL).replace(/\/+$/, '') + '/auth/v1/user', { headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + token } });
+  if (!u.ok) return Response.json({ error: 'Sign in again.' }, { status: 401 });
+  const email = String((await u.json()).email || '').toLowerCase();
+  const [m] = await db(env, fetchFn).get('members?select=role&email=eq.' + encodeURIComponent(email));
+  if (!m) return Response.json({ error: 'Only the team sends these notices.' }, { status: 403 });   // it only sends what the database queued
+  return Response.json(await flushReviewNotices(env, fetchFn));
+}
+
 export async function backupApi(request, env, fetchFn = fetch) {
   const url = new URL(request.url);
   if (!env.SUPABASE_SECRET_KEY) return Response.json({ error: 'The server is missing SUPABASE_SECRET_KEY (Cloudflare → Settings → Variables and Secrets).' }, { status: 503 });
@@ -463,6 +504,9 @@ export default {
     if (url.pathname === '/api/notify-pay' && request.method === 'POST') {
       try { return await notifyPayApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
+    if (url.pathname === '/api/notify-review' && request.method === 'POST') {
+      try { return await notifyReviewApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
+    }
     if (url.pathname === '/api/notify-jobs' && request.method === 'POST') {
       try { return await notifyJobsApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
@@ -496,6 +540,7 @@ export default {
       if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return;
       ctx.waitUntil(forms.then(() => flushShootNotices(env)).then(r => { if (r.people) console.log('shoot notices', JSON.stringify(r)); }).catch(e => console.log('shoot notices failed', e)));
       ctx.waitUntil(flushJobNotices(env).then(r => { if (r.people) console.log('job notices', JSON.stringify(r)); }).catch(e => console.log('job notices failed', e)));
+      ctx.waitUntil(flushReviewNotices(env).then(r => { if (r.jobs) console.log('review notices', JSON.stringify(r)); }).catch(e => console.log('review notices failed', e)));
       return;
     }
     if (event.cron === BACKUP_CRON) {
