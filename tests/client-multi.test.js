@@ -16,6 +16,10 @@ function handle(email, d) {
   if (d.op === 'session') return email ? { email } : null;
   if (d.op !== 'rpc') return { data: [], error: null };
   if (d.fn === 'client_list') return { data: email === 'two@gmail.com' ? B : B.slice(0, 1).map(b => ({ token: b.token, title: b.title })), error: null };
+  if (d.fn === 'client_after') return { data: { open: true, total: 100, paid: 100, deliveries: [
+    { id: 'd1', title: 'Wedding trailer', status: 'waiting' }, { id: 'd2', title: 'Reel 1', status: 'editing' },
+    { id: 'd3', title: 'Raw JPGs', status: 'delivered' }, { id: 'd4', title: 'Edited photos', status: 'uploading' },
+    { id: 'd5', title: 'Full Video (Haldi)', status: 'ready', link: 'https://example.com/x', has_link: true }] }, error: null };
   if (d.fn === 'client_get') { opened.push(d.args.p_token); return { data: { title: (B.find(b => b.token === d.args.p_token) || {}).title, functions: fnsOf(d.args.p_token), answers: {} }, error: null }; }
   return { data: null, error: null };
 }
@@ -39,6 +43,9 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   const one = await as('one@gmail.com'); opened = [];
   await one.goto('http://localhost:8813/client.html'); await one.waitForFunction(() => document.querySelector('#list') && document.querySelector('#list').children.length > 0 || /function/i.test(document.body.textContent));
   ok(!(await one.$('#pick .wp')) && opened[0] === 't-old', 'a single booking: no cards, works as before (also without 078 dates)');
+  { const q = await as('two@gmail.com'); await q.goto('http://localhost:8813/client.html'); await q.waitForSelector('.dls .dl', { state: 'attached' });
+    const order = await q.$$eval('.dls .dl b', a => a.map(x => x.textContent));
+    ok(order.join('|') === 'Full Video (Haldi)|Edited photos|Raw JPGs|Wedding trailer|Reel 1', 'deliveries: ready, uploading, delivered first, then the rest in their order (' + order.join(', ') + ')'); }
   ok(!p.errs.length && !one.errs.length, 'no page errors ' + p.errs.concat(one.errs).join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' failed' : 'all passed'); process.exit(fails ? 1 : 0);
