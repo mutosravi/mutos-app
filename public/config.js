@@ -188,3 +188,55 @@ if (/\.workers\.dev$/i.test(location.hostname)) location.replace(window.MUTOS_CO
     if (r.volume) box.dispatchEvent(new CustomEvent('mutos-path', { bubbles: true, detail: { volume: r.volume, path: r.path } }));
   }, true);
 })();
+
+// Pull down to refresh (26 Dec 2026, Ravi: "stretching page downwards from the top in phone must refresh page as happens in other apps").
+// A Home Screen app has no pull-to-refresh of its own. Touch screens in the Home Screen app only (a browser tab has its own):
+// at the top of the page, with no window open and nothing being typed, pulling down shows a circle; letting go past the line
+// reloads through nav.js's safe reload (asks when something is typed, waits for saves, uploads / downloads) or location.reload().
+(function () {
+  const touch = matchMedia('(hover: none) and (pointer: coarse)').matches;
+  const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || window.MUTOS_TEST_STANDALONE;
+  if (!touch || !standalone || window !== window.top) return;
+  const LINE = 70, MAX = 110;
+  const OPEN = '.sheet-bg, .sb-modal-overlay, #att-profile, #photo-view, #mdl, #fp, #mutos-ctx, #mutos-signedout';
+  let el = null, y0 = 0, x0 = 0, pull = 0, on = false, busy = false;
+  const ui = () => {
+    if (el) return el;
+    el = document.createElement('div'); el.id = 'mutos-ptr'; el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<span>↻</span>';
+    const st = document.createElement('style');
+    st.textContent = '#mutos-ptr{position:fixed;left:50%;top:0;z-index:7000;top:env(safe-area-inset-top,0px);width:38px;height:38px;margin-left:-19px;border-radius:50%;background:#fff;box-shadow:0 2px 10px rgba(42,30,34,.18);display:flex;align-items:center;justify-content:center;color:#2a1e22;font-size:20px;opacity:0;transform:translateY(-48px);pointer-events:none;transition:none}' +
+      '#mutos-ptr.back{transition:transform .2s ease,opacity .2s ease}#mutos-ptr.ready{color:#9E4F62}#mutos-ptr.spin span{animation:mutosPtr .8s linear infinite}@keyframes mutosPtr{to{transform:rotate(360deg)}}';
+    document.head.appendChild(st); document.body.appendChild(el); return el;
+  };
+  const show = p => { const e = ui(), d = Math.min(p, MAX); e.classList.remove('back'); e.style.opacity = String(Math.min(1, d / LINE));
+    e.style.transform = 'translateY(' + (d - 30) + 'px)';
+    e.firstChild.style.transform = 'rotate(' + Math.round(d / LINE * 270) + 'deg)'; e.classList.toggle('ready', d >= LINE); };
+  const hide = () => { if (!el) return; el.classList.add('back'); el.classList.remove('ready', 'spin'); el.style.opacity = '0'; el.style.transform = 'translateY(-48px)'; };
+  const atTop = () => (document.scrollingElement || document.documentElement).scrollTop <= 0;
+  // a finger on a list that is itself scrolled down scrolls that list, not the page
+  const innerScrolled = t => { for (let n = t; n && n !== document.body && n.nodeType === 1; n = n.parentElement) { const o = getComputedStyle(n).overflowY; if ((o === 'auto' || o === 'scroll') && n.scrollTop > 0) return true; } return false; };
+  const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable); };
+  document.addEventListener('touchstart', e => {
+    on = false; pull = 0;
+    if (busy || e.touches.length !== 1 || !atTop() || typing() || document.querySelector(OPEN) || innerScrolled(e.target)) return;
+    on = true; y0 = e.touches[0].clientY; x0 = e.touches[0].clientX;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!on) return;
+    const dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
+    if (dy <= 0 || Math.abs(dx) > dy || !atTop()) { if (pull) hide(); pull = 0; if (dy < 0 || Math.abs(dx) > 12) on = false; return; }
+    pull = dy * 0.5; show(pull);
+    if (e.cancelable && pull > 4) e.preventDefault();   // no rubber band while the circle follows the finger
+  }, { passive: false });
+  const end = async () => {
+    if (!on) return; on = false;
+    if (pull < LINE) { pull = 0; hide(); return; }
+    pull = 0; busy = true; const e = ui(); e.classList.add('back', 'spin'); e.style.transform = 'translateY(' + (LINE - 20) + 'px)';
+    window.MUTOS_PTR_FIRED = (window.MUTOS_PTR_FIRED || 0) + 1;
+    try { if (window.MUTOS_NAV && window.MUTOS_NAV.reload) await window.MUTOS_NAV.reload(); else location.reload(); } catch (x) { location.reload(); }
+    setTimeout(() => { busy = false; hide(); }, 1200);   // a reload that was cancelled (confirm) puts the circle away
+  };
+  document.addEventListener('touchend', end, { passive: true });
+  document.addEventListener('touchcancel', () => { on = false; pull = 0; hide(); }, { passive: true });
+})();

@@ -224,7 +224,7 @@
   window.addEventListener('blur', closeMenu); window.addEventListener('scroll', closeMenu, true); window.addEventListener('resize', closeMenu);
 
   window.MUTOS_NAV = {
-    back, canBack, pages, isPhone, keep, linkOf,
+    back, canBack, pages, isPhone, keep, linkOf, reload,
     deskLeft(k) { try { sessionStorage.setItem(KEY, JSON.stringify({ k, at: Date.now() })); } catch (e) {} },
     deskBack() {
       try {
