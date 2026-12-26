@@ -661,7 +661,7 @@
   }
   function moneyPill(key) {
     if (sup()) return '';
-    const m = money(key); if (!m) return '';
+    const m = money(key); if (!m || !(Number(m.b.total) > 0)) return '';  // an empty package (no total) says nothing, never "Paid in full"
     if (m.overdue > 0) return '<span class="pill no" style="font-size:11px;white-space:nowrap">' + inr(m.overdue) + ' overdue' + '</span>';
     if (m.pending <= 0) return '<span class="pill ok" style="font-size:11px">Paid in full</span>';
     return '<span class="pill mute" style="font-size:11px;white-space:nowrap">' + inr(m.pending) + ' to come' + (m.next ? ' · next ' + dayName(m.next.due) : '') + '</span>';
