@@ -244,7 +244,7 @@
   }
   function editEmp(e, person) {
     const x = e || { start_time: '10:00', weekly_off: 0, paid_leave: 0, shoot_type: 'B', active: true, monthly_salary: '', joined: today };
-    if (!e && person) { x.name = person.name; x.email = person.email || ''; const pk = (person.crew_keys || []).find(k => feeds.some(f => f.person_key === k)); if (pk) x.person_key = pk; }
+    if (!e && person) { x.name = person.name; x.email = person.email || ''; if (person.joined) x.joined = person.joined; const pk = (person.crew_keys || []).find(k => feeds.some(f => f.person_key === k)); if (pk) x.person_key = pk; }
     const bg = document.createElement('div'); bg.className = 'sheet-bg';
     bg.innerHTML = '<div class="sheet" role="dialog" aria-modal="true"><h3>' + (e ? 'Edit ' + esc(e.name) : person ? 'Set up attendance · ' + esc(person.code + ' ' + person.name) : 'Add employee') + '</h3><div class="form-grid">' +
       '<label class="wide">Gmail they sign in with<input class="in" id="f-email" type="email" value="' + esc(x.email || '') + '"' + (e ? ' disabled' : '') + '></label>' +
@@ -272,6 +272,8 @@
       if (error) { toast(error.message, true); return; }
       // keep the People list's Gmail in step
       if (person && !person.email) await c.from('people').update({ email }).eq('id', person.id);
+      // one joining date (26 Dec 2026): the People list (Work desk) shows the same date
+      if (row.joined && (!e || e.joined !== row.joined)) await c.from('people').update({ joined: row.joined }).eq('email', email);
       // an office-only employee needs a login; crew already have one from the board
       const { data: m } = await c.from('members').select('email, role').eq('email', email).maybeSingle();
       if (!m && !row.person_key && !me.coadmin) { const r2 = await c.from('members').insert({ email, role: 'staff', display_name: row.name }); if (r2.error) toast('Saved, but the login was not made: ' + r2.error.message, true); }

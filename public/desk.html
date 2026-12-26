@@ -399,6 +399,15 @@
       let id = p && p.id;
       if (p) { const { error } = await c.from('people').update(row).eq('id', p.id); if (error) { toast('Could not save: ' + error.message, true); return; } }
       else { id = crypto.randomUUID(); const { error } = await c.from('people').insert(Object.assign({ id }, row)); if (error) { toast('Could not add: ' + error.message, true); return; } }
+      // one joining date (26 Dec 2026, Ravi: changed it here but attendance still said "Not joined"): attendance reads employees.joined
+      let joinNote = '';
+      if (owner && email && row.joined && (!p || p.joined !== row.joined)) {
+        const { data: er } = await c.from('employees').select('email, joined').eq('email', email).maybeSingle();
+        if (er && er.joined !== row.joined) {
+          const { error: ee } = await c.from('employees').update({ joined: row.joined }).eq('email', email);
+          if (ee) toast('Saved, but the attendance joining date was not changed: ' + ee.message, true); else joinNote = ' Attendance joining date changed too.';
+        }
+      }
       if (owner && g('#pa')) {
         const last4 = g('#pil').value.trim();
         if (last4 && !/^[0-9A-Za-z]{4}$/.test(last4)) { toast('Only the last 4 digits of the ID, please.', true); return; }
@@ -415,7 +424,7 @@
           if (!error) members.push({ email, role: 'staff' });
         }
       } else if (email && (!owner || me.coadmin)) note = ' Ask Ravi to give this Gmail a login if they are not on the crew list.';
-      bg.remove(); await load(); renderPeople(); toast((p ? 'Saved.' : 'Added as ' + ((people.find(o => o.id === id) || {}).code || 'new') + '.') + note);
+      bg.remove(); await load(); renderPeople(); toast((p ? 'Saved.' : 'Added as ' + ((people.find(o => o.id === id) || {}).code || 'new') + '.') + joinNote + note);
     });
   }
 

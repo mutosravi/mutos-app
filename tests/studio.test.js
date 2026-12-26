@@ -1147,6 +1147,13 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await owner.click('[data-setup="' + PP('Kuldeep').id + '"]'); await owner.waitForSelector('#f-email'); await owner.fill('#f-email', 'kuldeep.data@gmail.com'); await owner.fill('#f-sal', '15000'); await owner.click('#go'); await owner.waitForSelector('.sheet-bg', { state: 'detached' });
   ok(PP('Kuldeep').email === 'kuldeep.data@gmail.com' && T.employees.get('kuldeep.data@gmail.com'), 'a Gmail typed while setting up also goes on the People list');
   ok((await owner.textContent('#tab-people')).includes('M005'), 'set-up people show their employee code');
+  // one joining date (26 Dec 2026, Ravi): changing it on either People list changes the other, so "Not joined" follows
+  await owner.click('[data-edit="' + IMRAN + '"]'); await owner.waitForSelector('#f-join'); await owner.fill('#f-join', '2026-10-15'); await owner.click('#go'); await owner.waitForSelector('.sheet-bg', { state: 'detached' });
+  ok(PP('Imran').joined === '2026-10-15', 'Attendance → joining date also goes on the People list');
+  await owner.goto(B + '/desk.html?tab=people'); await owner.waitForSelector('[data-p="' + PP('Imran').id + '"]');
+  await owner.click('[data-p="' + PP('Imran').id + '"]'); await owner.waitForSelector('#pj'); await owner.fill('#pj', '2026-11-01'); await owner.click('#go'); await owner.waitForSelector('.sheet-bg', { state: 'detached' });
+  ok(T.employees.get(IMRAN).joined === '2026-11-01' && /Attendance joining date changed too/.test(await owner.textContent('#toast')), 'Work desk → People joining date changes the attendance one (days from then on are no longer "Not joined")');
+  await owner.goto(B + '/attendance.html?tab=people'); await owner.waitForSelector('[data-edit="' + IMRAN + '"]');
 
   // ── 10. drive register: give → accept, move data, find a wedding ──
   const DRV = n => [...T.drives.values()].find(d => d.name === n);
