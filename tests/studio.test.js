@@ -1931,7 +1931,32 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     { const j = [...T.work_jobs.values()].find(x => x.delivery === dB);
       ok(j && j.assignee === ed.id && j.title === 'Trailer' && j.kind === 'trailer' && j.due === istDay(5) && j.wedding_key === pastW[1].key, 'one tap: the Trailer becomes his job, linked to the delivery, with the due date'); }
     await owner.click('#asg-x'); await owner.waitForSelector('.asgc', { state: 'detached' });
-    [dA, dB, dC].forEach(id => T.client_deliveries.delete(id)); [...T.work_jobs.values()].filter(x => x.delivery === dB).forEach(x => { x.delivery = null; });
+    // assign from the Deliveries tab (26 Dec 2026): tap a task → pick an editor; or the client's "Assign" → tick tasks → one editor
+    const dD = crypto.randomUUID(), dE = crypto.randomUUID();
+    T.client_deliveries.set(dD, { id: dD, wedding_key: pastW[0].key, title: 'Reel 2', status: 'waiting', sort: 1 });
+    T.client_deliveries.set(dE, { id: dE, wedding_key: pastW[0].key, title: 'Full Video (Haldi)', status: 'waiting', sort: 2 });
+    await owner.click('.bnav .tab[data-tab="deliveries"]'); await owner.waitForSelector('#tab-deliveries [data-dv="all"]');
+    await owner.click('#tab-deliveries [data-dv="all"]'); await owner.waitForSelector('#tab-deliveries .dchip[data-d="' + dA + '"]');
+    ok(/\S/.test(await owner.textContent('#tab-deliveries .dchip[data-d="' + dB + '"] .dwho')), 'a task with a job shows who has it');
+    await owner.click('#tab-deliveries .dchip[data-d="' + dA + '"]'); await owner.waitForSelector('.dpe[data-pe="' + ed.id + '"]');
+    ok(await owner.$eval('#dago', b => b.disabled), 'Assign stays off until an editor is picked');
+    await owner.click('.dpe[data-pe="' + ed.id + '"]'); await owner.fill('#dad', istDay(4)); await owner.click('#dago');
+    await owner.waitForFunction(id => !document.querySelector('#dago') && document.querySelector('#tab-deliveries .dchip[data-d="' + id + '"] .dwho'), dA);
+    { const j = [...T.work_jobs.values()].find(x => x.delivery === dA);
+      ok(j && j.assignee === ed.id && j.title === 'Reel 1' && j.due === istDay(4) && j.wedding_key === pastW[0].key, 'Deliveries → a task → editor → Assign: the job is made, linked, with the editor due'); }
+    await owner.click('#tab-deliveries .dchip[data-d="' + dA + '"]'); await owner.waitForSelector('#djob');
+    ok(!(await owner.$('#dago')), 'a task that already has a job offers Open job, not Assign'); await owner.click('#dx');
+    await owner.click('#tab-deliveries [data-asgw="' + pastW[0].key + '"]'); await owner.waitForSelector('#dk-go');
+    { const listed = await owner.$$eval('.dtick input', x => x.map(i => i.value));
+      ok(listed.includes(dD) && listed.includes(dE) && !listed.includes(dA), 'the client\'s Assign lists only tasks with no job'); }
+    await owner.click('#dk-go'); await owner.waitForFunction(() => /Tick at least one/.test(document.getElementById('dk-err').textContent));
+    await owner.click('#dk-all'); await owner.click('#dk-go'); await owner.waitForFunction(() => /Pick an editor/.test(document.getElementById('dk-err').textContent));
+    ok(true, 'missing task or editor is named, nothing saved');
+    await owner.click('.dpe[data-pe="' + ed.id + '"]'); await owner.click('#dk-go'); await owner.waitForSelector('#dk-go', { state: 'detached' });
+    { const js = [...T.work_jobs.values()].filter(x => x.delivery === dD || x.delivery === dE);
+      ok(js.length === 2 && js.every(j => j.assignee === ed.id) && js.some(j => j.title === 'Full Video (Haldi)'), 'ticked tasks → one job each for the picked editor'); }
+    if (process.env.SHOTS) await owner.screenshot({ path: path.join(SHOTS, 'desk-deliveries-assign.png'), fullPage: true });
+    [dA, dB, dC, dD, dE].forEach(id => T.client_deliveries.delete(id)); [...T.work_jobs.values()].filter(x => [dA, dB, dD, dE].includes(x.delivery)).forEach(x => { x.delivery = null; });
   }
 
   // ── 11b. salary history from before the app ──
