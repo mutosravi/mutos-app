@@ -64,7 +64,7 @@
     const pri = await loadPri(c), jobs = x.jobs(), rows = pastRows(x, dels, pri);
     const free = d => !READY.includes(d.status) && !jobs.some(j => j.delivery === d.id);
     const groups = rows.map(r => ({ r, ds: r.ds.filter(free) })).filter(g => g.ds.length);
-    const open = jobs.filter(j => j.assignee === p.id && (W.OPEN.includes(j.status) || j.status === 'paused')).length;
+    const open = jobs.filter(j => j.assignee === p.id && inHandJ(j)).length;
     const bg = W.sheet('<h3>Assign to ' + esc(p.name) + '</h3><p class="sub">' + open + ' in hand · tap a task to give it to ' + esc(p.name.split(' ')[0]) + '</p>' +
       '<div class="form-grid"><label>Due date (optional)<input class="in" id="asg-due" type="date"></label><label>Search<input class="in" id="asg-q" type="search" placeholder="Client or task" data-nosuggest></label></div>' +
       '<div id="asg-list">' + (groups.length ? groups.map(g => '<div class="asgc" data-w="' + esc(g.r.w.key) + '"><div class="asgc-h"><span class="drank' + (g.r.ranked ? ' on' : '') + '">' + g.r.place + '</span><b>' + esc(g.r.w.title) + '</b><span class="meta">' + esc(W.dayShort(g.r.w.last)) + '</span></div>' +
@@ -88,6 +88,8 @@
     }));
   }
 
+  // in hand = work still with the editor (26 Dec 2026, Ravi: rendered and sent to client are not in hand)
+  const HAND = ['todo', 'editing', 'changes', 'paused'], inHandJ = j => HAND.includes(j.status);
   // editors who can take work: active people with an edit skill, or anyone who already has jobs
   function editorsOf(people, jobs) {
     return people.filter(p => p.active && ((p.skills || []).some(s => ['video', 'photo', 'album'].includes(s)) || jobs.some(j => j.assignee === p.id)));
@@ -98,7 +100,7 @@
   }
   // editor picker (26 Dec 2026, Ravi: assign from the Deliveries tab too): chips with how many jobs each has in hand
   function pickHtml(eds, jobs, W, esc) {
-    const inHand = p => jobs.filter(j => j.assignee === p.id && (W.OPEN.includes(j.status) || j.status === 'paused')).length;
+    const inHand = p => jobs.filter(j => j.assignee === p.id && inHandJ(j)).length;
     return eds.length ? '<div class="dpick" role="radiogroup" aria-label="Editor">' + eds.slice().sort((a, b) => a.name.localeCompare(b.name)).map(p =>
       '<button type="button" class="dpe" role="radio" aria-checked="false" data-pe="' + p.id + '">' + esc(p.name) + '<small>' + inHand(p) + ' in hand</small></button>').join('') + '</div>'
       : '<p class="meta">No editors yet. Add the Video edit, Photo edit or Album design skill in People.</p>';
@@ -148,23 +150,23 @@
     try { reps = await pageAll(() => c.from('work_reports').select('person, day, hours').gte('day', from).lte('day', to).order('id')); } catch (e) { reps = []; }
     const jobs = x.jobs(), people = x.people();
     const editorsList = editorsOf(people, jobs)
-      .concat(people.filter(p => !p.active && jobs.some(j => j.assignee === p.id && W.OPEN.includes(j.status))));
+      .concat(people.filter(p => !p.active && jobs.some(j => j.assignee === p.id && inHandJ(j))));
     const inM = ts => { const d = W.istDate(ts); return d >= from && d <= to; };
     const rows = editorsList.map(p => {
-      const mine = jobs.filter(j => j.assignee === p.id), open = mine.filter(j => W.OPEN.includes(j.status) || j.status === 'paused');
+      const mine = jobs.filter(j => j.assignee === p.id), open = mine.filter(inHandJ);
       const given = mine.filter(j => inM(j.created_at)), done = mine.filter(j => j.status === 'final' && j.done_at && inM(j.done_at));
       const pending = given.filter(j => j.status !== 'final'), late = open.filter(j => W.overdue(j));
       const hours = reps.filter(r => r.person === p.id).reduce((n, r) => n + Number(r.hours || 0), 0), days = new Set(reps.filter(r => r.person === p.id).map(r => r.day)).size;
       return { p, open, given, done, pending, late, hours: Math.round(hours * 10) / 10, days };
     });
     // columns (24 Dec 2026, Ravi: a table with clickable details); the header's title says what each number counts
-    const COLS = [['name', 'Editor', ''], ['open', 'In hand', 'Jobs he has now, not finished (any month)'], ['late', 'Overdue', 'Jobs in hand past their due date'],
+    const COLS = [['name', 'Editor', ''], ['open', 'In hand', 'To do, editing, changes asked or paused (any month). Rendered and sent to client are not counted'], ['late', 'Overdue', 'Jobs in hand past their due date'],
       ['given', 'Given', 'Jobs assigned to him this month'], ['done', 'Completed', 'Jobs he finished (Final) this month'],
       ['pending', 'Not completed', 'Jobs given this month and not finished yet'], ['hours', 'Hours', 'Hours in his daily work reports this month · days reported']].concat(x.sup ? [] : [['asg', '', '']]);
     const val = (k, col) => col === 'asg' ? 0 : col === 'name' ? k.p.name : col === 'hours' ? k.hours : k[col].length;
     rows.sort((a, b) => { const va = val(a, edSort.k), vb = val(b, edSort.k);
       return (edSort.k === 'name' ? String(va).localeCompare(String(vb)) : (vb - va)) * (edSort.up ? -1 : 1) || a.p.name.localeCompare(b.p.name); });
-    const order = ['changes', 'editing', 'todo', 'rendered', 'sent', 'paused'];
+    const order = ['changes', 'editing', 'todo', 'paused'];
     const jobRow = j => '<button type="button" class="edj" data-job="' + j.id + '"><span class="nm">' + esc(W.jobName(j)) + '</span><span class="meta">' + esc(j.wedding_title || '') +
       (j.due ? ' · ' + (W.overdue(j) ? '<span class="late">due ' + esc(W.dayShort(j.due)) + '</span>' : 'due ' + esc(W.dayShort(j.due))) : '') + '</span><span class="edj-r">' + W.bar(j) + W.pill(j.status) + '</span></button>';
     const group = (t, list, empty) => '<div class="edg"><h5>' + t + ' · ' + list.length + '</h5>' + (list.length ? list.map(jobRow).join('') : '<p class="meta">' + empty + '</p>') + '</div>';

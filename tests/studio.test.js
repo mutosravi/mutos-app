@@ -1904,6 +1904,14 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     const ed = PP('Hamza') || [...T.people.values()].find(p => p.active);
     await owner.click('#tab-editors tr.edr[data-ed="' + ed.id + '"]'); await owner.waitForSelector('#tab-editors tr.edx .eddet');
     ok(/In hand · \d+/.test(await owner.textContent('#tab-editors tr.edx')) && /Completed this month/.test(await owner.textContent('#tab-editors tr.edx')), 'tapping a row opens his jobs: in hand, completed this month, not completed');
+    // in hand leaves out rendered and sent to client (26 Dec 2026, Ravi)
+    { const ids = ['rendered', 'sent', 'editing'].map(st => { const id = crypto.randomUUID(); T.work_jobs.set(id, { id, wedding_key: pastW[0].key, wedding_title: pastW[0].title, kind: 'reel', title: 'Hand test ' + st, assignee: ed.id, status: st, progress: 50, count_done: 0, round: 1, event_ids: [] }); return id; });
+      const want = [...T.work_jobs.values()].filter(j => j.assignee === ed.id && ['todo', 'editing', 'changes', 'paused'].includes(j.status)).length;
+      await owner.goto(B + '/desk.html?tab=editors'); await owner.waitForSelector('#tab-editors tr.edr[data-ed="' + ed.id + '"]');
+      await owner.click('#tab-editors tr.edr[data-ed="' + ed.id + '"]'); await owner.waitForSelector('#tab-editors tr.edx .eddet');
+      const cell = await owner.$eval('#tab-editors tr.edr[data-ed="' + ed.id + '"] td:nth-child(2)', t => t.textContent.trim()), det = await owner.textContent('#tab-editors tr.edx');
+      ok(cell === String(want) && det.includes('In hand · ' + want) && det.includes('Hand test editing') && !/Hand test (rendered|sent)/.test(det.split('Completed this month')[0]), 'In hand counts to do / editing / changes / paused only: rendered and sent to client are left out (' + cell + ')');
+      ids.forEach(id => T.work_jobs.delete(id)); }
     await owner.click('#tab-editors th button[data-es="name"]'); await owner.waitForSelector('#tab-editors th button[data-es="name"].on');
     ok(true, 'columns sort when their heading is tapped');
     // priority: the team moves the 2nd client to the top
