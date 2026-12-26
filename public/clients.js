@@ -1161,7 +1161,7 @@
     const pill = (cls, t) => '<span class="pill ' + cls + '">' + esc(t) + '</span>';
     const pills = (mails.length ? pill('ok', 'Gmail added (' + mails.length + ')') : pill('no', 'No client Gmail')) +
       (l ? pill(s.cls === 'ok' ? 'ok' : s.cls === 'wait' ? 'wait' : 'mute', s.label) : '') +
-      (studio ? moneyPill(key) : '') + (studio && pend ? pill('wait', '₹ ' + pend + ' to check') : '') + (studio && newReq ? pill('wait', newReq + ' request' + (newReq > 1 ? 's' : '')) : '') +
+      (studio ? '<span id="cp-mpill">' + moneyPill(key) + '</span>' : '') + (studio && pend ? pill('wait', '₹ ' + pend + ' to check') : '') + (studio && newReq ? pill('wait', newReq + ' request' + (newReq > 1 ? 's' : '')) : '') +
       (next ? pill('mute', (() => { const n = next.name.replace(new RegExp('^' + w.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'), ''); return (n ? 'Next: ' + n : 'Next function') + (daysTo === 0 ? ' today' : daysTo === 1 ? ' tomorrow' : ' in ' + daysTo + ' days'); })()) : pill('mute', 'All functions over'));
     const sx = strays(w);
     const m = money(key);
@@ -1225,7 +1225,11 @@
     if (studio) {
       try { const c0 = await app.client(), r = await c0.rpc('client_money', { p_key: key });
         if (!r.error && r.data && !r.data.error && modal.isConnected) { const tot = Number(r.data.total) || 0, pd = Number(r.data.paid) || 0;
-          modal.querySelector('#cp-total').textContent = tot ? inr(tot) : 'No package or bills'; modal.querySelector('#cp-paid').textContent = tot ? inr(pd) + ' · ' + Math.round(pd * 100 / tot) + '%' : inr(pd); return; } } catch (e) {}
+          modal.querySelector('#cp-total').textContent = tot ? inr(tot) : 'No package or bills'; modal.querySelector('#cp-paid').textContent = tot ? inr(pd) + ' · ' + Math.round(pd * 100 / tot) + '%' : inr(pd);
+          // the pill follows the same money as the boxes (26 Dec 2026, Ravi: "Paid in full" from an old package while the bills say 9 %)
+          const mp = modal.querySelector('#cp-mpill'), od = m ? m.overdue : 0;
+          if (mp) mp.innerHTML = !tot ? '' : od > 0 ? '<span class="pill no">' + inr(od) + ' overdue</span>' : pd >= tot ? '<span class="pill ok">Paid in full</span>' : '<span class="pill mute">' + inr(tot - pd) + ' to come</span>';
+          return; } } catch (e) {}
       if (modal.isConnected) { if (!m) { modal.querySelector('#cp-total').textContent = 'No package'; modal.querySelector('#cp-paid').textContent = '—'; } else modal.querySelector('#cp-paid').textContent = inr(m.paid) + (Number(m.b.total) ? ' · ' + Math.round(m.paid * 100 / Number(m.b.total)) + '%' : ''); }
     }
   }
