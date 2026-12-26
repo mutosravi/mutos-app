@@ -241,6 +241,7 @@
         out.push(row);
       }
       const { error } = await c.from('work_jobs').insert(out);
+      if (!error) W.notifyJobs(c);
       if (error) { toast('Could not add: ' + error.message, true); return; }
       bg.remove(); await load(); f.view = 'open'; renderJobs();
       toast(out.length + ' job' + (out.length > 1 ? 's' : '') + ' added' + warn + '.');
@@ -271,6 +272,7 @@
       const row = Object.assign({ assignee: g('#ep').value || null, due: g('#ed').value || null, status: g('#es').value, drive: g('#edr').value.trim() || null, render_drive: g('#err').value.trim() || null, link: g('#el').value.trim() || null, note: g('#en').value.trim() || null },
         photo ? { count_done: num('#ec') || 0, count_total: num('#et') } : { progress: num('#eg', 100) || 0 }, extra || {});
       const { error } = await c.from('work_jobs').update(row).eq('id', j.id);
+      if (!error) W.notifyJobs(c);
       if (error) { toast('Could not save: ' + error.message, true); return false; }
       bg.remove(); await load(); renderJobs(); return true;
     };

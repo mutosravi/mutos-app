@@ -1,6 +1,6 @@
 // Evening reminder job: picks tomorrow's shoots, sends one encrypted notification per phone, cleans up dead sign-ups.
 // Run: node tests/reminders.test.mjs   (the encryption itself is checked against an independent decoder separately)
-import { runReminders, reminderFor, notifyDecisionApi, notifyDriveApi, notifyCardApi, notifyShootsApi, flushShootNotices, shootNoticeText, runLeadReminders } from '../worker/index.js';
+import { runReminders, reminderFor, notifyDecisionApi, notifyDriveApi, notifyCardApi, notifyShootsApi, flushShootNotices, shootNoticeText, runLeadReminders, notifyJobsApi, flushJobNotices, jobNoticeText } from '../worker/index.js';
 import { b64u } from '../worker/push.js';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const pad = n => String(n).padStart(2, '0');
@@ -164,6 +164,41 @@ ok(b.title === '2 shoots tomorrow' && b.body.includes('Please confirm'), 'two sh
   ok(marked.length === 3 && marked.some(m => m.b.result === 'notices not turned on'), 'all queued rows are marked sent (with the result)');
   const again = await flushShootNotices(Object.assign({ SUPABASE_PUBLISHABLE_KEY: 'pub' }, env), f5);
   ok(again.people === 0, 'nothing is sent twice');
+}
+// new jobs for editors (079): one message per editor, found by his People row (board keys + "email:" sign-up), marked sent
+{
+  const P1 = '11111111-1111-1111-1111-111111111111', P2 = '22222222-2222-2222-2222-222222222222', P3 = '33333333-3333-3333-3333-333333333333';
+  const q = [
+    { id: 1, job: 'j1', person: P1, title: 'Reel 2', client: 'Sharma Wedding', due: ist(4) },
+    { id: 2, job: 'j2', person: P2, title: 'Trailer', client: 'Verma Wedding', due: null },
+    { id: 3, job: 'j3', person: P2, title: 'Full Video (Haldi)', client: 'Verma Wedding', due: ist(9) },
+    { id: 4, job: 'j4', person: P3, title: 'Teaser', client: 'X' }];
+  const subsJ = [Object.assign({ endpoint: 'https://push.test/saif', person_key: 'email:saif@x.com', fails: 0 }, await phone()), Object.assign({ endpoint: 'https://push.test/imran', person_key: 'imran', fails: 0 }, await phone())];
+  const people = [{ id: P1, email: 'saif@x.com', crew_keys: [] }, { id: P2, email: null, crew_keys: ['imran'] }, { id: P3, email: 'nophone@x.com', crew_keys: [] }];
+  const pushedJ = [], marked = []; let who = 'o@x.com';
+  const f6 = async (url, opt = {}) => {
+    const u = decodeURIComponent(String(url));
+    if (u.endsWith('/auth/v1/user')) return { ok: true, json: async () => ({ email: who }) };
+    if (u.startsWith('https://push.test/')) { pushedJ.push(u); return { status: 201 }; }
+    if (opt.method === 'PATCH') { if (u.includes('job_notices?')) marked.push({ u, b: JSON.parse(opt.body) }); return { ok: true }; }
+    const j = d => ({ ok: true, json: async () => d });
+    if (u.includes('/job_notices?')) return j(q.filter(x => !marked.some(m => m.u.includes('"' + x.id + '"'))));
+    if (u.includes('/members?select=role')) return j(who === 'o@x.com' ? [{ role: 'manager' }] : [{ role: 'staff' }]);
+    if (u.includes('/people?') && u.includes('&id=')) return j(people.filter(p => u.includes('"' + p.id + '"')));
+    if (u.includes('/people?') && u.includes('&email=')) return j(people.filter(p => p.email && u.includes('"' + p.email + '"')));
+    if (u.includes('/push_subs?')) return j(subsJ.filter(x => u.includes('"' + x.person_key + '"')));
+    return j([]);
+  };
+  const callJ = tok => notifyJobsApi(new Request('https://app.test/api/notify-jobs', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }), Object.assign({ SUPABASE_PUBLISHABLE_KEY: 'pub' }, env), f6);
+  who = 'e@x.com'; ok((await callJ('t')).status === 403, 'an editor cannot trigger job notices');
+  ok((await notifyJobsApi(new Request('https://app.test/api/notify-jobs', { method: 'POST' }), Object.assign({ SUPABASE_PUBLISHABLE_KEY: 'pub' }, env), f6)).status === 401, 'no sign-in refused');
+  who = 'o@x.com'; const j = await (await callJ('t')).json();
+  ok(j.people === 3 && j.sent === 2 && pushedJ.sort().join() === 'https://push.test/imran,https://push.test/saif', 'one notice per editor (Imran gets one for his two new jobs, by his board key; Saif by his Gmail sign-up); nobody without a phone sign-up');
+  ok(marked.length === 3 && marked.some(m => m.b.result === 'notices not turned on'), 'all queued job notices are marked sent (with the result)');
+  ok((await flushJobNotices(Object.assign({ SUPABASE_PUBLISHABLE_KEY: 'pub' }, env), f6)).people === 0, 'no job notice is sent twice');
+  const t = jobNoticeText({ title: 'Reel 2', client: 'Sharma Wedding', due: ist(4) }, ist(0));
+  ok(t.title === 'New job: Reel 2 · Sharma Wedding' && /^Due \d+ \w+ · Open My work/.test(t.body), 'words: "New job: Reel 2 · Sharma Wedding" · "Due 30 Dec · Open My work to start."');
+  ok(/^Overdue since/.test(jobNoticeText({ title: 'X', due: ist(-2) }, ist(0)).body), 'a due date already past says so');
 }
 // swaps and changes (019): the words on the phone
 {

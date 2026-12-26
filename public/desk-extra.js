@@ -82,6 +82,7 @@
       const d = dels.find(y => y.id === b.dataset.d), w = rows.find(r => r.w.key === d.wedding_key).w;
       const row = jobRowFor(d, w, W, p, bg.querySelector('#asg-due').value);
       const { error } = await c.from('work_jobs').insert(row);
+      if (!error) W.notifyJobs(c);
       if (error) { b.disabled = false; x.toast('Could not assign: ' + error.message, true); return; }
       made++; b.classList.add('given'); b.innerHTML = '✓ ' + esc(d.title) + ' · ' + esc(p.name.split(' ')[0]);
       x.toast(d.title + ' → ' + p.name + '.');
@@ -132,6 +133,7 @@
       e.target.disabled = true; e.target.textContent = 'Assigning…';
       const due = bg.querySelector('#dk-due').value;
       const { error } = await c.from('work_jobs').insert(ids.map(id => jobRowFor(ds.find(d => d.id === id), w, W, p, due)));
+      if (!error) W.notifyJobs(c);
       if (error) { e.target.disabled = false; e.target.textContent = 'Assign'; return err('Could not assign: ' + error.message); }
       bg.remove(); x.toast(ids.length + (ids.length === 1 ? ' task' : ' tasks') + ' → ' + p.name + '.'); if (after) after();
     });
@@ -271,6 +273,7 @@
           if (!p) { er.textContent = 'Pick an editor.'; er.hidden = false; return; }
           go.disabled = true; go.textContent = 'Assigning…';
           const { error } = await c.from('work_jobs').insert(jobRowFor(d, w, W, p, bg.querySelector('#dad').value));
+          if (!error) W.notifyJobs(c);
           if (error) { go.disabled = false; go.textContent = 'Assign'; er.textContent = 'Could not assign: ' + error.message; er.hidden = false; return; }
           close(); x.toast(d.title + ' → ' + p.name + '.'); again();
         });

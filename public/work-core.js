@@ -68,5 +68,9 @@
     bg.addEventListener('click', e => { if (e.target === bg) bg.remove(); });
     return bg;
   }
-  window.MutosWork = { KINDS, KIND, STATUS, OPEN, SKILLS, esc, todayIST, istDate, addDays, dayShort, dayLong, isPhoto, kindLabel, pill, overdue, jobName, progressText, bar, loadDocs, weddingsFrom, fnName, sheet, digits };
+  // tell editors about jobs just given to them (079): the database queued the notices, this asks the server to send them now
+  async function notifyJobs(c) {
+    try { const s = await c.auth.getSession(); const tok = s && s.data && s.data.session && s.data.session.access_token; if (tok) fetch('/api/notify-jobs', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }).catch(() => {}); } catch (e) {}
+  }
+  window.MutosWork = { notifyJobs, KINDS, KIND, STATUS, OPEN, SKILLS, esc, todayIST, istDate, addDays, dayShort, dayLong, isPhoto, kindLabel, pill, overdue, jobName, progressText, bar, loadDocs, weddingsFrom, fnName, sheet, digits };
 })();

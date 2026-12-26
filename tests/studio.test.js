@@ -529,7 +529,8 @@ function photoApi(q, s) {
     send({ error: 'Not found' }, 404);
   });
 }
-const server = http.createServer((q, s) => { if (q.url.startsWith('/api/photos/') || q.url.startsWith('/api/deliver/') || q.url.startsWith('/api/dl/') || q.url.startsWith('/fake-google/')) return photoApi(q, s); let p = decodeURIComponent(q.url.split('?')[0]); if (p === '/') p = '/index.html'; const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); });
+let jobPings = 0;
+const server = http.createServer((q, s) => { if (q.url === '/api/notify-jobs' && q.method === 'POST') { jobPings++; s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"people":0,"sent":0}'); return; } if (q.url.startsWith('/api/photos/') || q.url.startsWith('/api/deliver/') || q.url.startsWith('/api/dl/') || q.url.startsWith('/fake-google/')) return photoApi(q, s); let p = decodeURIComponent(q.url.split('?')[0]); if (p === '/') p = '/index.html'; const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); });
 const MOCK = fs.readFileSync(path.join(__dirname, 'mock-supabase.js'), 'utf8');
 
 // open a client's page from the Clients list (18 Dec 2026: the buttons are tiles on the client's page)
@@ -1958,7 +1959,8 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     await owner.click('.dpe[data-pe="' + ed.id + '"]'); await owner.fill('#dad', istDay(4)); await owner.click('#dago');
     await owner.waitForFunction(id => !document.querySelector('#dago') && document.querySelector('#tab-deliveries .dchip[data-d="' + id + '"] .dwho'), dA);
     { const j = [...T.work_jobs.values()].find(x => x.delivery === dA);
-      ok(j && j.assignee === ed.id && j.title === 'Reel 1' && j.due === istDay(4) && j.wedding_key === pastW[0].key, 'Deliveries → a task → editor → Assign: the job is made, linked, with the editor due'); }
+      ok(j && j.assignee === ed.id && j.title === 'Reel 1' && j.due === istDay(4) && j.wedding_key === pastW[0].key, 'Deliveries → a task → editor → Assign: the job is made, linked, with the editor due');
+      await owner.waitForFunction(() => true); ok(jobPings > 0, 'after assigning, the desk asks the server to send the editor\'s notice (' + jobPings + ')'); }
     await owner.click('#tab-deliveries .dchip[data-d="' + dA + '"]'); await owner.waitForSelector('#djob');
     ok(!(await owner.$('#dago')), 'a task that already has a job offers Open job, not Assign'); await owner.click('#dx');
     await owner.click('#tab-deliveries [data-asgw="' + pastW[0].key + '"]'); await owner.waitForSelector('#dk-go');

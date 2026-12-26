@@ -364,6 +364,44 @@ export async function notifyShootsApi(request, env, fetchFn = fetch) {
   return Response.json(await flushShootNotices(env, fetchFn));
 }
 
+// new jobs for editors (079): the database queues one row per job given to an editor; this sends them, one message per editor,
+// and marks them sent. Called by the desk right after it assigns jobs, and every 5 minutes (cron).
+export function jobNoticeText(n, today) {
+  const name = [n.title, n.client].filter(Boolean).join(' · ') || 'a job';
+  const due = n.due ? (n.due < today ? 'overdue since ' : 'due ') + new Date(n.due + 'T12:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
+  return { title: 'New job: ' + name, body: [due && due[0].toUpperCase() + due.slice(1), 'Open My work to start.'].filter(Boolean).join(' · ') };
+}
+export async function flushJobNotices(env, fetchFn = fetch) {
+  const store = db(env, fetchFn), today = istDate(0);
+  let rows;
+  try { rows = await store.get('job_notices?select=*&sent_at=is.null&order=id.asc&limit=300'); } catch (e) { return { people: 0, sent: 0, note: 'run 079' }; }
+  if (!rows.length) return { people: 0, sent: 0 };
+  const byPerson = new Map(); rows.forEach(r => { if (!byPerson.has(r.person)) byPerson.set(r.person, []); byPerson.get(r.person).push(r); });
+  let sent = 0;
+  for (const [person, list] of byPerson) {
+    const items = [...new Map(list.map(r => [r.job, r])).values()];   // a job re-given twice in a row: once
+    const msg = items.length === 1 ? jobNoticeText(items[0], today)
+      : { title: items.length + ' new jobs for you', body: items.slice(0, 4).map(n => [n.title, n.client].filter(Boolean).join(' · ')).join(' · ') + (items.length > 4 ? ' …' : '') + '. Open My work to start.' };
+    const keys = await phoneKeys(store, [], [person]);
+    const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
+    const n = subs.length ? await deliver(env, store, subs, Object.assign(msg, { tag: 'jobs-' + person + '-' + list[list.length - 1].id, url: '/mywork.html' }), fetchFn) : 0;
+    sent += n;
+    await store.patch('job_notices?id=' + inListQ(list.map(x => x.id)), { sent_at: new Date().toISOString(), result: subs.length ? 'sent to ' + n + ' phone(s)' : 'notices not turned on' });
+  }
+  return { people: byPerson.size, sent };
+}
+export async function notifyJobsApi(request, env, fetchFn = fetch) {
+  if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return Response.json({ sent: 0, note: 'Phone notifications are not set up.' });
+  const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!token) return Response.json({ error: 'Sign in first.' }, { status: 401 });
+  const u = await fetchFn(String(env.SUPABASE_URL).replace(/\/+$/, '') + '/auth/v1/user', { headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + token } });
+  if (!u.ok) return Response.json({ error: 'Sign in again.' }, { status: 401 });
+  const email = String((await u.json()).email || '').toLowerCase();
+  const [m] = await db(env, fetchFn).get('members?select=role&email=eq.' + encodeURIComponent(email));
+  if (!m || !['owner', 'coadmin', 'manager', 'supervisor'].includes(m.role)) return Response.json({ error: 'Only the studio sends job notices.' }, { status: 403 });
+  return Response.json(await flushJobNotices(env, fetchFn));
+}
+
 export async function backupApi(request, env, fetchFn = fetch) {
   const url = new URL(request.url);
   if (!env.SUPABASE_SECRET_KEY) return Response.json({ error: 'The server is missing SUPABASE_SECRET_KEY (Cloudflare → Settings → Variables and Secrets).' }, { status: 503 });
@@ -425,6 +463,9 @@ export default {
     if (url.pathname === '/api/notify-pay' && request.method === 'POST') {
       try { return await notifyPayApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
+    if (url.pathname === '/api/notify-jobs' && request.method === 'POST') {
+      try { return await notifyJobsApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
+    }
     if (url.pathname === '/api/notify-shoots' && request.method === 'POST') {
       try { return await notifyShootsApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
@@ -454,6 +495,7 @@ export default {
       ctx.waitUntil(forms);
       if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return;
       ctx.waitUntil(forms.then(() => flushShootNotices(env)).then(r => { if (r.people) console.log('shoot notices', JSON.stringify(r)); }).catch(e => console.log('shoot notices failed', e)));
+      ctx.waitUntil(flushJobNotices(env).then(r => { if (r.people) console.log('job notices', JSON.stringify(r)); }).catch(e => console.log('job notices failed', e)));
       return;
     }
     if (event.cron === BACKUP_CRON) {
