@@ -690,7 +690,7 @@
       (old ? '<div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-top:6px"><input class="sb-field" id="py-amt" type="number" min="1" placeholder="Amount ₹"><input class="sb-field" id="py-date" type="date" value="' + todayIST() + '"><select class="sb-field" id="py-mode">' + ['UPI', 'Bank', 'Cash', 'Cheque', 'Other'].map(o => '<option>' + o + '</option>').join('') + '</select><button type="button" class="sb-btn-sm" id="py-add">Add</button></div><input class="sb-field" id="py-note" placeholder="Note (optional)" style="margin-top:4px">' : '<div class="sb-manage-sub">Save first, then add payments.</div>') +
       '</div>';
     const modal = api.makeModal(api.modalHead('Package & payments · ' + w.title, 'Only the admin and the manager see money. The client sees their package, what is paid and the next due date on their page.') + html +
-      '<div class="sb-modal-foot"><button type="button" class="secondary" id="bk-back">← Clients</button>' + (m && m.pending > 0 ? '<a class="sb-btn-sm wa" id="bk-wa" href="#" style="align-self:center">Payment reminder</a>' : '') + '<button type="button" id="bk-save">Save</button></div>', true);
+      '<div class="sb-modal-foot"><button type="button" class="secondary" id="bk-back">← Clients</button>' + (old ? '<button type="button" class="secondary" id="bk-del">Remove package</button>' : '') + (m && m.pending > 0 ? '<a class="sb-btn-sm wa" id="bk-wa" href="#" style="align-self:center">Payment reminder</a>' : '') + '<button type="button" id="bk-save">Save</button></div>', true);
     const q = sel => modal.querySelector(sel);
     const readRows = () => {
       x.items = [...modal.querySelectorAll('.bk-it')].map(r => ({ kind: r.querySelector('[data-f="kind"]').value, per: r.querySelector('[data-f="per"]').value, note: r.querySelector('[data-f="note"]').value.trim() || undefined }));
@@ -709,6 +709,14 @@
       readRows(); x.items = JSON.parse(JSON.stringify(p2.items || [])); if (Number(p2.price)) q('#bk-total').value = p2.price; redraw();
     });
     q('#bk-back').addEventListener('click', open);
+    // remove a package saved by mistake (26 Dec 2026, Ravi: "if anything is there, there must be an option to delete it")
+    if (q('#bk-del')) q('#bk-del').addEventListener('click', async () => {
+      if (pays.length) { api.toast('This package has ' + pays.length + ' payment' + (pays.length > 1 ? 's' : '') + ' in it, so it stays. Remove the payments first.'); return; }
+      if (!confirm('Remove the package of ' + w.title + '? Bills and payments in the Sales desk are not touched.')) return;
+      const c = await app.client(), { error } = await c.from('bookings').delete().eq('wedding_key', w.key);
+      if (error) { api.toast('Could not remove it: ' + error.message); return; }
+      bookings = bookings.filter(b => b.wedding_key !== w.key); api.toast('Package removed.'); open();
+    });
     q('#bk-save').addEventListener('click', async () => {
       readRows();
       const total = Number(q('#bk-total').value) || 0, planSum = x.plan.reduce((s2, p2) => s2 + p2.amount, 0);
