@@ -97,6 +97,11 @@
 .addrow { background: none; border: 1.5px dashed var(--line); border-radius: 14px; padding: 10px; width: 100%; margin-top: 10px; font: 600 13px var(--font-body); color: var(--ink); cursor: pointer; }
 .progress i { display: block; height: 100%; background: var(--rose); border-radius: 4px; transition: width .3s; }
 @media (max-width: 380px) { .fn .grid { grid-template-columns: 1fr; } }
+.wpicks { margin: 10px 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.wpicks .wp-h { grid-column: 1 / -1; margin: 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #8a7a72); }
+.wpicks .wp { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--surface, #fff); box-shadow: var(--shadow); text-decoration: none; color: var(--ink); border: 2px solid transparent; }
+.wpicks .wp.on { border-color: var(--ink); }
+.wpicks .wp b { font-size: 15px; } .wpicks .wp small { font-size: 12px; color: var(--muted, #8a7a72); }
 </style>
 <script src="/config.js"></script>
 <script src="/app-core.js"></script>
@@ -172,14 +177,25 @@
   if (le) { fail('Could not open your page (' + le.message + '). Try again in a minute.'); return; }
   let remembered = ''; try { remembered = sessionStorage.getItem('mutos-client-k') || ''; } catch (e) {}
   const want = wanted || remembered, list = mine || [];
-  const token = (list.find(w => w.token === want) || list[0] || {}).token || want;
+  // several bookings on one Gmail (26 Dec 2026): open the one with the next coming function, else the latest one (078 gives dates)
+  const best = () => { const up = list.filter(w => w.next).sort((a, b) => a.next.localeCompare(b.next)); if (up.length) return up[0];
+    const past = list.filter(w => w.last).sort((a, b) => b.last.localeCompare(a.last)); return past[0] || list[0]; };
+  const token = (list.find(w => w.token === want) || best() || {}).token || want;
   if (!token) {
     card('<h2>We could not find your booking</h2><p>You are signed in as <b>' + esc(email) + '</b>, but this Gmail is not on Muto\'s list yet. Send this Gmail to Muto\'s on WhatsApp, then tap Try again. Or sign in with the Gmail you gave us.</p>' +
       '<div class="pillrow"><button type="button" class="pillbtn" id="again">Try again</button><button type="button" class="pillbtn light" id="other">Another Gmail</button></div>');
     $('again').addEventListener('click', () => location.reload()); $('other').addEventListener('click', () => app.signOut());
     return;
   }
-  if (list.length > 1) $('pick').innerHTML = list.map(w => '<a href="/client.html?k=' + esc(w.token) + '" style="text-decoration:none"><span class="' + (w.token === token ? 'dark' : '') + '">' + esc(w.title) + '</span></a>').join('');
+  if (list.length > 1) {
+    const today0 = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+    const dd = d => new Date(d + 'T12:00:00').toLocaleDateString('en-IN', Object.assign({ day: 'numeric', month: 'short' }, d.slice(0, 4) !== today0.slice(0, 4) ? { year: 'numeric' } : {}));
+    const order = list.slice().sort((a, b) => (a.next ? 0 : 1) - (b.next ? 0 : 1) || (a.next ? a.next.localeCompare(b.next) : String(b.last || '').localeCompare(String(a.last || ''))));
+    $('pick').className = 'wpicks';
+    $('pick').innerHTML = '<p class="wp-h">Your bookings with Muto\'s</p>' + order.map(w => '<a class="wp' + (w.token === token ? ' on' : '') + '" href="/client.html?k=' + esc(w.token) + '"' + (w.token === token ? ' aria-current="page"' : '') + '>' +
+      '<b>' + esc(w.title) + '</b><small>' + (w.first ? esc(w.first === w.last ? dd(w.first) : dd(w.first) + ' – ' + dd(w.last)) : '') +
+      (w.next ? ' · Next ' + esc(dd(w.next)) : w.last ? ' · Over' : '') + '</small></a>').join('');
+  }
   const { data: got, error } = await c.rpc('client_get', { p_token: token });
   if (error || !got || got.error) {
     if (got && got.not_listed) { card('<h2>Not your booking?</h2><p>' + esc(got.error) + ' Sign in with the Gmail you gave Muto\'s.</p><button type="button" class="pillbtn light" id="other" style="width:100%">Use another Gmail</button>'); $('other').addEventListener('click', () => app.signOut()); }
