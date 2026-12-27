@@ -9,7 +9,7 @@ const OWNER = 'owner.test@gmail.com', STAFF = 'office.staff@gmail.com', ACC = 'a
 const OFFICE = { latitude: 26.8467, longitude: 80.9462 }, FAR = { latitude: 26.90, longitude: 81.00 }, CODE = '482913';
 const pad = n => String(n).padStart(2, '0');
 const istDay = (o = 0) => new Date(Date.now() + 330 * 60000 + o * 864e5).toISOString().slice(0, 10);
-const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests', 'salary_payments', 'after_defaults', 'client_priority'].forEach(t => { T[t] = new Map(); });
+const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests', 'salary_payments', 'after_defaults', 'client_priority', 'client_visits'].forEach(t => { T[t] = new Map(); });
 const BILLS = {}, BILLDOCS = {};
 T.bank_accounts.set('acc-hdfc', { id: 'acc-hdfc', name: 'HDFC Current', kind: 'bank', active: true, sort: 0 }); T.bank_accounts.set('acc-cash', { id: 'acc-cash', name: 'Cash', kind: 'cash', active: true, sort: 1 });
 const KEY = { client_priority: r => r.wedding_key, docs: r => r.collection + '/' + r.id, members: r => r.email, crew_feed: r => r.person_key, client_links: r => r.wedding_key, client_feed: r => r.wedding_key, client_itinerary: r => r.wedding_key, employees: r => r.email, att_settings: r => String(r.id), payroll_runs: r => r.month, payslips: r => r.month + '|' + r.email, crew_status: r => r.person_key + '|' + r.event_id, people_private: r => r.person, bookings: r => r.wedding_key, salary_history: r => r.person + '|' + r.month };
@@ -224,6 +224,14 @@ function rpc(fn, a, e) {
     if (p) p.phone = d; recs.forEach(r => { r.data = Object.assign({}, r.data, { phone: d }); });
     const id = String(T.phone_changes.size + 1); T.phone_changes.set(id, { id: +id, person: p ? p.id : null, name: p ? p.name : (recs[0] || { data: {} }).data.name, old_phone: old, new_phone: d, by_email: e, at: new Date().toISOString(), seen_at: null });
     return { data: { ok: true, phone: d, board: recs.length }, error: null };
+  }
+  // 081: the client opened the page (once per Gmail per 30 minutes; the studio's preview never counts)
+  if (fn === 'client_visit') {
+    const l = [...T.client_links.values()].find(x => x.token === a.p_token && x.active); if (!l || !l.emails.includes(e)) return { data: { ok: false }, error: null };
+    const last = [...T.client_visits.values()].filter(v => v.wedding_key === l.wedding_key && v.email === e).map(v => Date.parse(v.at)).sort().pop();
+    if (last && Date.now() - last < 30 * 60000) return { data: { ok: true, counted: false }, error: null };
+    const id = T.client_visits.size + 1; T.client_visits.set(String(id), { id, wedding_key: l.wedding_key, email: e, device: a.p_device || null, at: new Date().toISOString() });
+    return { data: { ok: true, counted: true }, error: null };
   }
   // 044: the family's bills + Muto's phone + their requests; asking for a service; the studio answering
   if (fn === 'client_bills' || fn === 'client_request') {
@@ -704,7 +712,16 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   ok((await owner.textContent('.sb-modal')).includes('New answers to check'), 'Clients shows new answers');
   // opened from Needs you: the families who sent details come first, under their own heading (3 Dec 2026, Ravi)
   ok(await owner.isVisible('#cl-fresh') && await owner.$eval('#cl-list .cl-row', (r, k) => r.classList.contains('cl-new') && r.dataset.cl === k, wed.key), 'Needs you → Clients: "Sent new details" on top with this family first');
-  await openCl(owner, wed.key); await owner.click('.cp-page [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal [data-apply="' + f0 + '"]');
+  await openCl(owner, wed.key);
+  { // page visits (081, 27 Dec 2026, Ravi: "Can i see login history of clients?")
+    const vs = [...T.client_visits.values()].filter(v => v.wedding_key === wed.key);
+    ok(vs.length === 1 && vs[0].email === FAM && vs[0].device, 'the client opening their page is recorded once (reloads within 30 minutes are not counted again), with the device');
+    await owner.waitForSelector('#cp-vbtn');
+    ok(/Opened just now · 1 visit/.test(await owner.textContent('#cp-vis')), 'the client\'s page says "Opened just now · 1 visit"');
+    await owner.click('#cp-vbtn');
+    ok(await owner.isVisible('#cp-vlist') && (await owner.textContent('#cp-vlist')).includes(FAM), 'tap it: who opened it and when');
+  }
+  await owner.click('.cp-page [data-see="' + wed.key + '"]'); await owner.waitForSelector('.sb-modal [data-apply="' + f0 + '"]');
   await owner.click('.sb-modal [data-apply="' + f0 + '"]');
   const ev0 = await owner.evaluate(id => window.__boardApi.state().events.find(e => e.id === id), f0);
   ok(ev0.location.includes('Taj Mahal Hotel') && ev0.mapLink === 'https://maps.app.goo.gl/abc123' && /From client: starts 19:30 · contact Rahul/.test(ev0.notes) && ev0.callTime === '19:00', 'Apply to board: venue, map and notes on the shoot; report time = start 7:30 pm − 30 min = 19:00');
@@ -1838,7 +1855,8 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await owner.click('#ca-back'); await owner.waitForSelector('.sb-modal [data-full="' + wed.key + '"]'); await owner.click('.sb-modal [data-full="' + wed.key + '"]'); await owner.waitForSelector('#fd-body');
   { const t = await owner.textContent('#fd-body');
     ok(/Akriti Sharma/.test(await owner.textContent('#fd-couple')) && /Rohan Verma/.test(await owner.textContent('#fd-couple')) && (await owner.$$('#fd-body .fd-fn')).length >= wed.events.length && /Rohit/.test(t) && /Dadi/.test(t) && /Money/.test(t) && !(await owner.$('#fd-body .cl-couple')),
-      'All details: the couple on top, every function with the board details and the family\'s answers, people to call, important people, money'); }
+      'All details: the couple on top, every function with the board details and the family\'s answers, people to call, important people, money');
+    ok((await owner.textContent('#fd-visits')).includes(FAM), 'All details: "Page visits" lists who opened the page and when'); }
   await owner.click('#fd-back'); await owner.waitForSelector('.cp-page #cp-tiles'); await owner.click('#cp-close');
   const evId = T.client_feed.get(wed.key).data.functions[0].id;
   T.crew_feed.set('hamza', { person_key: 'hamza', name: 'Hamza', data: { name: 'Hamza', shoots: [{ id: evId, date: istDay(1), day: 'Tomorrow', slot: 'Evening', shoot: 'Akriti Haldi', wedding: '', venue: 'Taj', role: 'Photo', gear: [], shared: [], team: [], notes: 'Bring the drone\nFrom client: starts 7:30 pm · Couple entry 8 pm' }] } });

@@ -905,6 +905,7 @@
   // people, reference photos, and (not for the supervisor) money, services and requests; buttons to Data, History, Package, After shoot.
   async function fullWin(w, back) {
     if (!w || sup()) return;   // admin and managers only (5 Dec 2026, Ravi)
+    cpCss();
     try { await load(); } catch (e) { api.toast('Could not load: ' + (e.message || e)); return; }
     const l = links.find(x => x.wedding_key === w.key), it = itin.find(x => x.wedding_key === w.key), a = (it && it.data) || {};
     const occ = OCC[w.occasion] || OCC.wedding, two = w.occasion === 'anniversary' ? ['Wife', 'Husband'] : ['Bride', 'Groom'];
@@ -947,6 +948,8 @@
         : '<div class="fd-none">No package or bills linked.</div>');
       const ds = dels.filter(d => d.wedding_key === w.key), DS = { waiting: 'Not started', editing: 'Being edited', ready: 'Ready', delivered: 'Delivered' };
       h += sec('Photos & films', ds.map(d => row(d.title, esc(DS[d.status] || d.status) + (d.link ? ' · <a href="' + esc(d.link) + '" target="_blank" rel="noopener">link</a> · <button type="button" class="x fd-cp" data-cplink="' + esc(d.link) + '" style="font:inherit;color:inherit;text-decoration:underline;background:none;border:0;padding:0;cursor:pointer">copy link</button>' : '') + (d.expires_on ? ' <i>(till ' + esc(dShort(d.expires_on)) + ')</i>' : ''))).join(''));
+      if (l) { const vs = await visitsOf(w.key);
+        if (vs) h += sec('Page visits', vs.length ? '<div id="fd-visits">' + visitRows(vs) + '</div>' : '<div class="fd-none">The client has not opened the page yet.</div>'); }
       const rs = reqs.filter(r => r.wedding_key === w.key);
       h += sec('Requests from the client', rs.map(r => row(dShort(String(r.at).slice(0, 10)), esc(r.what) + (r.note ? ' · ' + esc(r.note) : '') + ' <i>(' + esc(r.status) + (r.reply ? ': ' + esc(r.reply) : '') + ')</i>')).join(''));
     }
@@ -1095,6 +1098,8 @@
     '.cp-body{padding:12px 14px 18px;overflow-y:auto;flex:1;min-height:0}' +
     '.cp-hero{background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(90,50,60,.07);padding:14px 16px;display:flex;gap:14px;align-items:center}' +
     '.cp-av{width:52px;height:52px;border-radius:26px;background:#f4d9d0;display:flex;align-items:center;justify-content:center;font-size:24px;flex:0 0 auto}' +
+    '.cp-vis{margin-top:6px;font-size:12.5px}.cp-vbtn{font:inherit;font-size:12.5px;background:none;border:0;padding:0;color:var(--ink,#3b2a2e);cursor:pointer;font-weight:600}.cp-vnone{color:var(--muted,#6f5f63)}' +
+    '.cp-vlist{margin-top:6px;max-height:240px;overflow:auto;border-top:1px solid var(--line,#eadfdc)}.cp-vrow{display:flex;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line,#eadfdc);font-size:12.5px}.cp-vrow span{flex:0 0 120px;color:var(--muted,#6f5f63)}.cp-vrow b{font-weight:500;min-width:0;overflow-wrap:anywhere;flex:1}.cp-vrow i{font-style:normal;color:var(--muted,#6f5f63);white-space:nowrap}' +
     '.cp-hero h2{margin:0;font-size:19px;font-weight:800;line-height:1.25}.cp-meta{font-size:12.5px;color:var(--muted,#6f5f63);margin-top:2px}.cp-meta a{color:inherit}' +
     '.cp-pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.cp-pills .pill{font-size:11px}' +
     '.cp-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0 0}.cp-st{background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 2px 10px rgba(90,50,60,.07);min-width:0}.cp-st small{display:block;font-size:11px;color:var(--muted,#6f5f63)}.cp-st b{font-size:15px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
@@ -1138,6 +1143,24 @@
   const track = fn => function () { const a = arguments; if (cp) cp.again = () => fn.apply(null, a); return fn.apply(this, a); };
   afterWin = track(afterWin); booking = track(booking); gmails = track(gmails); fullWin = track(fullWin); dataWin = track(dataWin); histWin = track(histWin); answers = track(answers); renameWin = track(renameWin);
 
+  // when the client opened their page (081_client_visits.sql, 27 Dec 2026, Ravi: "Can i see login history of clients?")
+  async function visitsOf(key) {
+    try { const c0 = await app.client(), r = await c0.from('client_visits').select('email,device,at').eq('wedding_key', key).order('at', { ascending: false }).limit(200);
+      return r.error ? null : r.data || []; } catch (e) { return null; }
+  }
+  const agoText = t => { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 2 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : m < 2880 ? 'yesterday' : Math.round(m / 1440) + ' days ago'; };
+  const visitWhen = t => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const visitRows = vs => vs.map(v => '<div class="cp-vrow"><span>' + esc(visitWhen(v.at)) + '</span><b>' + esc(v.email) + '</b>' + (v.device ? '<i>' + esc(v.device) + '</i>' : '') + '</div>').join('');
+  async function visitsInto(el, key, mails) {
+    if (!el) return;
+    const vs = await visitsOf(key); if (!el.isConnected) return;
+    if (vs === null) { el.textContent = ''; return; }   // before 081
+    if (!vs.length) { el.innerHTML = '<span class="cp-vnone">' + (mails.length ? 'Not opened yet' : '') + '</span>'; return; }
+    const who = [...new Set(vs.map(v => v.email))];
+    el.innerHTML = '<button type="button" class="cp-vbtn" id="cp-vbtn" aria-expanded="false">👁 Opened ' + esc(agoText(vs[0].at)) + ' · ' + vs.length + (vs.length >= 200 ? '+' : '') + ' visit' + (vs.length > 1 ? 's' : '') + (who.length > 1 ? ' · ' + who.length + ' Gmails' : '') + ' ▾</button>' +
+      '<div class="cp-vlist" id="cp-vlist" hidden>' + visitRows(vs.slice(0, 50)) + (vs.length > 50 ? '<div class="cp-vnone">Latest 50 shown · all in All details</div>' : '') + '</div>';
+    el.querySelector('#cp-vbtn').addEventListener('click', e => { const ls = el.querySelector('#cp-vlist'); ls.hidden = !ls.hidden; e.currentTarget.setAttribute('aria-expanded', String(!ls.hidden)); });
+  }
   async function clientPage(key, opts) {
     if (!api) return;
     opts = opts || {};
@@ -1199,7 +1222,7 @@
       return '<div class="cp-fn' + (ev.date < today ? ' past' : '') + '" data-ev="' + esc(ev.id) + '"><div><b>' + esc(fnName(ev)) + '</b> · ' + esc(dayName(ev.date) + (ev.slot ? ' · ' + ev.slot : '')) + '</div><span>' + esc(ev.location ? ev.location.slice(0, 60) : ok ? 'Client gave the venue' : 'No venue yet') + '</span></div>'; }).join('');
     const html = '<div class="cp-body" id="cp-body"><div class="cp-hero"><div class="cp-av" aria-hidden="true">' + occ[1] + '</div><div style="min-width:0;flex:1"><h2 id="cp-title">' + esc(w.title) + '</h2>' +
       '<div class="cp-meta">' + esc(occ[0]) + (couple ? ' · ' + esc(couple) : '') + (w.phone ? ' · <a href="tel:' + esc(w.phone) + '">' + esc(w.phone) + '</a>' : '') + ' · ' + esc(dayName(w.first) + (w.last !== w.first ? ' – ' + dayName(w.last) : '') + ' · ' + w.events.length + ' function' + (w.events.length > 1 ? 's' : '')) + '</div>' +
-      '<div class="cp-pills">' + pills + '</div></div></div>' +
+      '<div class="cp-pills">' + pills + '</div>' + (studio && l ? '<div class="cp-vis" id="cp-vis"></div>' : '') + '</div></div>' +
       (sx.length ? '<div class="cp-stray">Same phone, but not under this client (the client will not see them): <b>' + esc(sx.map(e => e.name + ' (' + dayName(e.date) + ')').join(', ')) + '</b>' + (w.key.startsWith('w:') && studio ? ' <button type="button" class="sb-btn-sm" id="cp-join">Join them</button>' : '') + '</div>' : '') +
       stats + '<div class="cp-sec">Open</div><div class="cp-grid" id="cp-tiles">' + tiles + '</div>' +
       '<div class="cp-sec">Functions</div><div class="cp-fns">' + fns + '</div></div>';
@@ -1229,6 +1252,7 @@
       sx.forEach(e => { e.wedding = name; }); api.save(); if (window.MUTOS_APP && window.MUTOS_APP.changed) window.MUTOS_APP.changed(); api.renderBoard();
       api.toast(sx.length + ' function' + (sx.length > 1 ? 's' : '') + ' joined to ' + name + '.'); clientPage(key);
     });
+    if (studio && l) visitsInto(modal.querySelector('#cp-vis'), key, mails);
     // the money boxes also count the client's bills in the Sales desk (client_money, 043)
     if (studio) {
       try { const c0 = await app.client(), r = await c0.rpc('client_money', { p_key: key });

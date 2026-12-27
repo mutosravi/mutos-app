@@ -207,6 +207,10 @@
   try { sessionStorage.removeItem('mutos-client-k'); } catch (e) {}
   // studio_edit (012): owner, manager or supervisor opened it; they may edit it for the family, but only the family "sends" it
   const studio = !!got.studio_edit, preview = !!got.preview && !studio, bk = got.booking || null, late = !!(bk && bk.overdue > 0);
+  // the studio sees when the client opened the page (081_client_visits.sql, 27 Dec 2026); never for the studio's own preview, fine before 081
+  if (!studio && !preview) { const ua = navigator.userAgent || '', dev = (/iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Macintosh/.test(ua) ? (navigator.maxTouchPoints > 1 ? 'iPad' : 'Mac') : /Windows/.test(ua) ? 'Windows' : 'Computer') +
+      ((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone ? ' · app' : '');
+    try { Promise.resolve(c.rpc('client_visit', { p_token: token, p_device: dev })).catch(() => {}); } catch (e) {} }
   const inr = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
   const KL = { reel: 'Reel', teaser: 'Teaser', trailer: 'Trailer', highlight: 'Highlight film', full: 'Full film', top: 'Top selected photos', lr: 'Edited photos', album_sel: 'Album photo selection', album: 'Album', other: 'Other' };
 
