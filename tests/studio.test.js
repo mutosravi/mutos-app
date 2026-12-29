@@ -436,6 +436,15 @@ function rpc(fn, a, e) {
     if (!String(a.p_why || '').trim()) return { data: { error: 'Write why you are removing it.' }, error: null };
     r.cancelled_at = new Date().toISOString(); r.cancel_why = a.p_why; return { data: { ok: true }, error: null };
   }
+  if (fn === 'change_gmail') { // same as 083_change_gmail.sql (real admin only; attendance, taps, login follow)
+    if (!isOwner(e)) return { data: { error: 'Only the admin can change a Gmail.' }, error: null };
+    const o = String(a.p_old).trim().toLowerCase(), n = String(a.p_new).trim().toLowerCase();
+    if (T.employees.get(n)) return { data: { error: n + ' is already on the attendance list. Remove that entry first.' }, error: null };
+    const emp = T.employees.get(o); if (emp) { T.employees.delete(o); T.employees.set(n, Object.assign(emp, { email: n })); }
+    for (const r of T.att_punch.values()) if (r.email === o) r.email = n;
+    const mo = T.members.get(o); if (mo) { T.members.delete(n); T.members.delete(o); T.members.set(n, Object.assign(mo, { email: n })); }
+    return { data: { ok: true, moved: {} }, error: null };
+  }
   if (fn === 'att_fix_day') { // same as 064_att_fix_day.sql (owner only, reason, by_fix punches replace earlier corrections, '' removes)
     if (!staff(e)) return { data: { error: 'Only the admin or a manager can correct attendance.' }, error: null }; // 065
     if (!isOwner(e) && a.p_email === e) return { data: { error: 'You cannot correct your own attendance. Ask Ravi.' }, error: null };
@@ -1172,6 +1181,14 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await owner.goto(B + '/desk.html?tab=people'); await owner.waitForSelector('[data-p="' + PP('Imran').id + '"]');
   await owner.click('[data-p="' + PP('Imran').id + '"]'); await owner.waitForSelector('#pj'); await owner.fill('#pj', '2026-11-01'); await owner.click('#go'); await owner.waitForSelector('.sheet-bg', { state: 'detached' });
   ok(T.employees.get(IMRAN).joined === '2026-11-01' && /Attendance joining date changed too/.test(await owner.textContent('#toast')), 'Work desk → People joining date changes the attendance one (days from then on are no longer "Not joined")');
+  { // 29 Dec 2026 (083): a changed Gmail on People moves attendance and the login too (Vaseem stayed on the old Gmail)
+    const NEWM = 'imran.new@gmail.com';
+    const edit = async v => { await owner.click('[data-p="' + PP('Imran').id + '"]'); await owner.waitForSelector('#pe'); await owner.fill('#pe', v); await owner.click('#go'); await owner.waitForSelector('.sheet-bg', { state: 'detached' }); };
+    await edit(NEWM);
+    ok(PP('Imran').email === NEWM && T.employees.get(NEWM) && !T.employees.get(IMRAN) && (T.members.get(NEWM) || {}).role === 'staff' && !T.members.get(IMRAN) && /Attendance, salary and login moved/.test(await owner.textContent('#toast')), 'People: a new Gmail moves attendance and the login to it');
+    await edit(IMRAN);
+    ok(T.employees.get(IMRAN) && !T.employees.get(NEWM) && T.members.get(IMRAN) && !T.members.get(NEWM), 'People: changing it back moves them back');
+  }
   await owner.goto(B + '/attendance.html?tab=people'); await owner.waitForSelector('[data-edit="' + IMRAN + '"]');
 
   // ── 10. drive register: give → accept, move data, find a wedding ──

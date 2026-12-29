@@ -401,6 +401,17 @@
       let id = p && p.id;
       if (p) { const { error } = await c.from('people').update(row).eq('id', p.id); if (error) { toast('Could not save: ' + error.message, true); return; } }
       else { id = crypto.randomUUID(); const { error } = await c.from('people').insert(Object.assign({ id }, row)); if (error) { toast('Could not add: ' + error.message, true); return; } }
+      // a changed Gmail moves attendance, salary and the login too (083; 29 Dec 2026, Ravi: Vaseem's attendance stayed on the old Gmail)
+      let mailNote = '';
+      if (p && p.email && email && p.email !== email && owner) {
+        if (me.coadmin) mailNote = ' Ask Ravi to move the attendance and login to the new Gmail.';
+        else {
+          const { data: cg, error: ce } = await c.rpc('change_gmail', { p_old: p.email, p_new: email });
+          if (ce) toast('Saved on People, but attendance and login are still on ' + p.email + ': ' + (/change_gmail/.test(ce.message) ? 'run supabase/083_change_gmail.sql first, then save again' : ce.message), true);
+          else if (cg && cg.error) toast('Saved on People, but attendance and login are still on ' + p.email + ': ' + cg.error, true);
+          else { mailNote = ' Attendance, salary and login moved to the new Gmail.'; members = []; }
+        }
+      }
       // one joining date (26 Dec 2026, Ravi: changed it here but attendance still said "Not joined"): attendance reads employees.joined
       let joinNote = '';
       if (owner && email && row.joined && (!p || p.joined !== row.joined)) {
@@ -426,7 +437,7 @@
           if (!error) members.push({ email, role: 'staff' });
         }
       } else if (email && (!owner || me.coadmin)) note = ' Ask Ravi to give this Gmail a login if they are not on the crew list.';
-      bg.remove(); await load(); renderPeople(); toast((p ? 'Saved.' : 'Added as ' + ((people.find(o => o.id === id) || {}).code || 'new') + '.') + joinNote + note);
+      bg.remove(); await load(); renderPeople(); toast((p ? 'Saved.' : 'Added as ' + ((people.find(o => o.id === id) || {}).code || 'new') + '.') + mailNote + joinNote + note, !!(mailNote && me.coadmin));
     });
   }
 
