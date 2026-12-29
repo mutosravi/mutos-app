@@ -45,3 +45,8 @@ set request.jwt.claims = '{"email":"new@x.com"}';
 select pg_temp.check((select count(*) from employees) = 1, 'Vaseem sees his attendance with the new Gmail');
 set request.jwt.claims = '{"email":"o@x.com"}';
 select pg_temp.check(change_gmail('new@x.com', 'sv@x.com') ->> 'error' like '%already has its own login (supervisor)%', 'a Gmail with another login is refused');
+-- from the SQL editor (no sign-in at all), as Ravi runs it
+reset role;
+select set_config('request.jwt.claims', '', false);
+select pg_temp.check(change_gmail('new@x.com', 'newer@x.com') ->> 'ok' = 'true', 'the SQL editor (no sign-in) moves it too, requests included');
+select pg_temp.check((select count(*) from att_requests where email = 'newer@x.com') = 1 and (select count(*) from employees where email = 'newer@x.com') = 1, 'requests and attendance moved from the SQL editor');
