@@ -1,6 +1,6 @@
 // Evening reminder job: picks tomorrow's shoots, sends one encrypted notification per phone, cleans up dead sign-ups.
 // Run: node tests/reminders.test.mjs   (the encryption itself is checked against an independent decoder separately)
-import { runReminders, reminderFor, notifyDecisionApi, notifyDriveApi, notifyCardApi, notifyShootsApi, flushShootNotices, shootNoticeText, runLeadReminders, notifyJobsApi, flushJobNotices, jobNoticeText, notifyReviewApi, flushReviewNotices, reviewNoticeText } from '../worker/index.js';
+import { runReminders, reminderFor, notifyDecisionApi, notifyDriveApi, notifyCardApi, notifyShootsApi, flushShootNotices, shootNoticeText, runLeadReminders, notifyJobsApi, flushJobNotices, jobNoticeText, notifyReviewApi, flushReviewNotices, reviewNoticeText, leadNoticeText, flushLeadNotices } from '../worker/index.js';
 import { b64u } from '../worker/push.js';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const pad = n => String(n).padStart(2, '0');
@@ -268,5 +268,13 @@ ok(b.title === '2 shoots tomorrow' && b.body.includes('Please confirm'), 'two sh
   ok(m && m.title === '1 enquiry to follow up tomorrow' && m.body === 'Tomorrow: Kapoor (send the booklet) · Overdue: Bansal', 'manager: "1 enquiry to follow up tomorrow · Tomorrow: Kapoor (send the booklet) · Overdue: Bansal"');
   ok(o && /Rao/.test(o.body), 'an enquiry nobody was given goes to the admin');
   ok(t0 < t1, 'dates in India time');
+}
+{ // new enquiries from the public lead page (082)
+  let t = leadNoticeText([{ lead: 'L1', name: 'Priya', summary: 'Standard · Wedding, Haldi', total: 233500 }]);
+  ok(t.title === 'New enquiry: Priya' && t.body === 'Standard · Wedding, Haldi · ₹2,33,500 + GST (estimate)' && t.url === '/sales.html?lead=L1', 'lead notice: "New enquiry: Priya · Standard · Wedding, Haldi · ₹2,33,500 + GST (estimate)", opens the lead');
+  t = leadNoticeText([{ lead: 'a', name: 'Priya' }, { lead: 'b', name: 'Rohan' }]);
+  ok(t.title === '2 new enquiries from the website' && /Priya, Rohan/.test(t.body) && t.url === '/sales.html?tab=leads', 'several enquiries: one message, opens Leads');
+  const r = await flushLeadNotices({}, async () => { throw new Error('no call'); });
+  ok(r.sent === 0, 'without the notification keys nothing is called');
 }
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED'); process.exit(fails ? 1 : 0);

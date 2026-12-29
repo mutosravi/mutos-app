@@ -1429,7 +1429,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     const list = leads.filter(l => inView(l) && (!q || (l.name + ' ' + (l.phone || '') + ' ' + (l.city || '') + ' ' + (l.source_note || '') + ' ' + (l.functions || []).map(f => f.event + ' ' + (f.place || '')).join(' ')).toLowerCase().includes(q)))
       .sort((a, b) => lf.view === 'today' || lf.view === 'open' ? (a.next_follow || '9').localeCompare(b.next_follow || '9') || (b.created_at || '').localeCompare(a.created_at || '') : (b.created_at || '').localeCompare(a.created_at || ''));
     const month = today.slice(0, 8) + '01', mNew = leads.filter(l => (l.created_at || '').slice(0, 10) >= month).length, mBooked = leads.filter(l => l.status === 'booked' && (l.updated_at || '').slice(0, 10) >= month).length;
-    el.innerHTML = head('Leads') + '<div class="qbtns"><button type="button" class="pillbtn" id="ld-new">＋ Enquiry</button><button type="button" class="pillbtn light" id="ld-nums">Numbers</button></div>' +
+    el.innerHTML = head('Leads') + '<div class="qbtns"><button type="button" class="pillbtn" id="ld-new">＋ Enquiry</button><button type="button" class="pillbtn light" id="ld-nums">Numbers</button><button type="button" class="pillbtn light" id="ld-page">Lead page link</button></div>' +
       '<p class="meta">This month: ' + mNew + ' new enquir' + (mNew === 1 ? 'y' : 'ies') + ' · ' + mBooked + ' booked</p>' +
       '<div class="tools"><div class="chips" id="ld-views">' + views.map(([k, t, n]) => '<button type="button" class="chip-b' + (lf.view === k ? ' on' : '') + '" data-lv="' + k + '">' + t + '<b>' + n + '</b></button>').join('') + '</div></div>' +
       '<div class="tools"><input class="in" id="ld-q" type="search" placeholder="Search name, phone, city, venue" value="' + esc(lf.q) + '" style="flex:1;min-width:170px"></div>' +
@@ -1437,6 +1437,11 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     el.querySelectorAll('[data-lv]').forEach(b => b.addEventListener('click', () => { lf.view = b.dataset.lv; renderLeads(); }));
     $('ld-q').addEventListener('input', e => { lf.q = e.target.value; clearTimeout(renderLeads.t); renderLeads.t = setTimeout(() => { renderLeads(); const i = $('ld-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
     $('ld-new').addEventListener('click', () => editLead());
+    // the public lead page (082): copy its link to send to a new enquiry (WhatsApp, Instagram bio…)
+    $('ld-page').addEventListener('click', async () => {
+      const url = location.origin + '/studio';
+      try { await navigator.clipboard.writeText(url); toast('Copied: ' + url); } catch (e) { window.open(url, '_blank', 'noopener'); }
+    });
     $('ld-nums').addEventListener('click', leadNumbers);
     wire(el);
   }
@@ -1516,6 +1521,9 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       (strayQ.length ? '<div class="lq-stray" id="lv-stray"><div class="lq-h">Quotations for this client, not linked to this enquiry</div>' + strayQ.map(d => '<div class="lq-row"><button type="button" class="x" data-doc="' + d.id + '">' + esc(d.number) + '</button><span class="meta">' + esc(S.day(d.doc_date)) + ' · ' + inr(d.total) + ' · ' + esc(docState(d)[0]) + '</span><button type="button" class="mb-btn sm" data-qlink="' + d.id + '">Link</button></div>').join('') + '</div>' : '') +
       (others.length ? '<p class="meta">Also: ' + others.map(d => esc(S.KIND[d.kind]) + ' <button type="button" class="x" data-doc="' + d.id + '">' + esc(d.number) + '</button>').join(', ') + '</p>' : '') +
       (p && p.name ? '<p class="meta">Party: <button type="button" class="x" data-party="' + p.id + '">' + esc(p.name) + '</button></p>' : '') +
+      (l.estimate && Array.isArray(l.estimate.lines) && l.estimate.lines.length ? '<h4>Estimate from the website</h4><div class="lst" id="lv-est">' +
+        l.estimate.lines.map(x => '<div class="lrow" style="cursor:default"><span class="nm">' + esc(x.name) + '</span><span class="meta">' + inr(x.amount) + (x.club ? ' − ' + inr(x.club) + ' clubbed' : '') + '</span></div>').join('') +
+        '<div class="lrow" style="cursor:default"><span class="nm"><b>' + esc((l.estimate.tier === 'premium' ? 'Premium' : 'Standard')) + ' · estimate</b></span><span class="meta"><b>' + inr(l.estimate.total) + '</b> + GST</span></div></div>' : '') +
       '<h4>Functions</h4>' + (dated.length ? '<div class="lst">' + dated.map(f => '<div class="lrow" style="cursor:default"><span class="nm">' + esc(f.event || 'Function') + '</span><span class="meta">' + (f.date ? esc(S.day(f.date)) : 'date not fixed') + (f.slot ? ' · ' + esc(f.slot) : '') + '</span><span class="meta">' + esc(f.place || '') + '</span><span>' + (l.status === 'booked' ? '' : dayLoad(f.date, l.id, l.wedding_key)) + '</span></div>').join('') + '</div>' : '<p class="meta">None written yet.</p>') +
       (l.notes ? '<h4>Notes</h4><p style="white-space:pre-wrap;margin:0">' + esc(l.notes) + '</p>' : '') +
       (isOpenLead(l) ? '<h4>Next follow-up</h4><p class="meta" id="lv-fnow">' + (l.next_follow ? (followTxt(l) || esc(S.day(l.next_follow))) + (l.next_note ? ' · ' + esc(l.next_note) : '') + ' · ' + esc(whoName(l.assigned_to)) : 'None set') + '</p>' + followChips +

@@ -443,6 +443,32 @@ export async function notifyReviewApi(request, env, fetchFn = fetch) {
   return Response.json(await flushReviewNotices(env, fetchFn));
 }
 
+// new enquiries from the public lead page (082): one message to the admin, co-admin and managers for everything queued.
+// The page pings /api/notify-lead after a send (no sign-in: it only sends what the database queued); the 5-minute cron catches the rest.
+const inr = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
+export function leadNoticeText(list) {
+  if (list.length === 1) {
+    const n = list[0];
+    return { title: 'New enquiry: ' + (n.name || 'website'), body: [n.summary, n.total != null ? inr(n.total) + ' + GST (estimate)' : ''].filter(Boolean).join(' · '), url: '/sales.html?lead=' + n.lead };
+  }
+  return { title: list.length + ' new enquiries from the website', body: list.slice(0, 4).map(n => n.name).join(', ') + (list.length > 4 ? ' …' : ''), url: '/sales.html?tab=leads' };
+}
+export async function flushLeadNotices(env, fetchFn = fetch) {
+  if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return { sent: 0, leads: 0 };
+  const store = db(env, fetchFn);
+  let rows;
+  try { rows = await store.get('lead_notices?select=*&sent_at=is.null&order=id.asc&limit=200'); } catch (e) { return { sent: 0, leads: 0, note: 'run 082' }; }
+  if (!rows.length) return { sent: 0, leads: 0 };
+  const list = [...new Map(rows.map(r => [r.lead, r])).values()];   // the same lead twice: once, with its newest estimate
+  const office = (await store.get('members?select=email&role=' + inListQ(['owner', 'coadmin', 'manager']))).map(m => m.email);
+  const keys = await phoneKeys(store, office, []);
+  const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
+  const msg = Object.assign(leadNoticeText(list), { tag: 'lead-' + rows[rows.length - 1].id });
+  const n = subs.length ? await deliver(env, store, subs, msg, fetchFn) : 0;
+  await store.patch('lead_notices?id=' + inListQ(rows.map(x => x.id)), { sent_at: new Date().toISOString(), result: subs.length ? 'sent to ' + n + ' phone(s)' : 'notices not turned on' });
+  return { sent: n, leads: list.length };
+}
+
 export async function backupApi(request, env, fetchFn = fetch) {
   const url = new URL(request.url);
   if (!env.SUPABASE_SECRET_KEY) return Response.json({ error: 'The server is missing SUPABASE_SECRET_KEY (Cloudflare → Settings → Variables and Secrets).' }, { status: 503 });
@@ -504,6 +530,9 @@ export default {
     if (url.pathname === '/api/notify-pay' && request.method === 'POST') {
       try { return await notifyPayApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
+    if (url.pathname === '/api/notify-lead' && request.method === 'POST') {
+      try { return Response.json(await flushLeadNotices(env)); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
+    }
     if (url.pathname === '/api/notify-review' && request.method === 'POST') {
       try { return await notifyReviewApi(request, env); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
@@ -540,6 +569,7 @@ export default {
       if (!env.SUPABASE_SECRET_KEY || !env.VAPID_PRIVATE_KEY) return;
       ctx.waitUntil(forms.then(() => flushShootNotices(env)).then(r => { if (r.people) console.log('shoot notices', JSON.stringify(r)); }).catch(e => console.log('shoot notices failed', e)));
       ctx.waitUntil(flushJobNotices(env).then(r => { if (r.people) console.log('job notices', JSON.stringify(r)); }).catch(e => console.log('job notices failed', e)));
+      ctx.waitUntil(flushLeadNotices(env).then(r => { if (r.leads) console.log('lead notices', JSON.stringify(r)); }).catch(e => console.log('lead notices failed', e)));
       ctx.waitUntil(flushReviewNotices(env).then(r => { if (r.jobs) console.log('review notices', JSON.stringify(r)); }).catch(e => console.log('review notices failed', e)));
       return;
     }
