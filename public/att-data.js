@@ -15,14 +15,15 @@
     const from = month + '-01', to = lastDay(month), prev = shiftMonth(month, -1) + '-28';
     const q = (t, f) => { let x = c.from(t).select('*'); if (f) x = f(x); return x; };
     const only = x => emails && emails.length === 1 ? x.eq('email', emails[0]) : x;
-    const [pu, ho, rq, st] = await Promise.all([
+    const [pu, ho, rq, st, mk] = await Promise.all([
       q('att_punch', x => only(x.gte('day', from).lte('day', to)).order('at', { ascending: true }).range(0, 9999)),
       q('holidays', x => x.gte('day', from).lte('day', to)),
       q('att_requests', x => only(x).order('created_at', { ascending: false })),
-      q('att_settings', x => x.eq('id', 1).maybeSingle())
+      q('att_settings', x => x.eq('id', 1).maybeSingle()),
+      q('att_marks', x => only(x.gte('day', from).lte('day', to)).range(0, 9999)) // 084 (cancelled ones are skipped in payroll.js); without it, no marks
     ]);
     [pu, ho, rq].forEach(r => { if (r.error) throw r.error; });
-    return { month, punches: pu.data || [], holidays: ho.data || [], requests: rq.data || [], settings: st.data || {}, prevFrom: prev };
+    return { month, punches: pu.data || [], holidays: ho.data || [], requests: rq.data || [], settings: st.data || {}, marks: (mk && !mk.error && mk.data) || [], prevFrom: prev };
   }
   // shoot days from the crew pages (person_key → [{date, slot}])
   async function loadShoots(c, keys) {
@@ -36,7 +37,7 @@
     return window.MutosPay.monthCalc({
       emp, month: d.month, upto: opts && opts.upto, today: todayIST(), settings: d.settings,
       punches: d.punches.filter(mine), holidays: d.holidays, shoots: shoots || [],
-      leaves: d.requests.filter(r => mine(r) && r.kind === 'leave'), advances: d.requests.filter(r => mine(r) && r.kind === 'advance')
+      marks: (d.marks || []).filter(mine), leaves: d.requests.filter(r => mine(r) && r.kind === 'leave'), advances: d.requests.filter(r => mine(r) && r.kind === 'advance')
     });
   }
   // location for check-in

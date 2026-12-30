@@ -50,7 +50,8 @@
     const canGive = d => d.status === 'in_use' && (opts.staff || (d.holder && d.holder === opts.me) || (!d.holder && opts.keeper));
     // drive details: only the studio (owner, manager). Data on a drive: the studio or whoever has it.
     // A drive keeper only hands over and receives (Ravi, 11 Nov 2026; 016_keeper_handover_only.sql)
-    const canEdit = d => opts.staff || (d.holder && d.holder === opts.me);
+    const canEdit = d => opts.staff || (d.holder && d.holder === opts.me); // may ADD data (holder too)
+    const canChange = d => !!opts.staff; // change / move / copy / rename / delete what is already there (30 Dec 2026, Ravi: holders only add)
 
     const pageAll = async mk => { const out = []; for (let from = 0; from < 200000; from += 1000) { const r = await mk().order('id').range(from, from + 999); if (r.error) return from ? { data: out } : r; out.push(...(r.data || [])); if (!r.data || r.data.length < 1000) break; } return { data: out }; };   // Supabase sends at most 1000 rows per read
     async function load() {
@@ -246,7 +247,7 @@
       const free = d.free_label ? d.free_label + ' free' : cap ? gbText(Math.max(0, cap - used)) + ' free' : '';
       const where = d.status !== 'in_use' ? STATUS[d.status] || d.status : holderText(d).replace('In the office', 'Office');
       const bg = W.sheet('<div class="dh"><div class="dh-row"><h3 class="dh-t" id="dtitle">💽 ' + esc(d.name) + '</h3>' +
-          (edit ? '<button type="button" class="dh-txt" id="dsel">Select</button>' : '') +
+          (edit && canChange(d) ? '<button type="button" class="dh-txt" id="dsel">Select</button>' : '') +
           '<button type="button" class="dh-ic" id="dmore" aria-label="More options">⋯</button><button type="button" class="dh-ic dh-x" id="dclose" aria-label="Close">✕</button></div>' +
           '<div class="dh-info" id="dinfo"></div>' +
           (pm && forMe(pm) ? '<div class="ans wait dh-pend"><span>' + esc(d.name) + ' handed to you' + (pm.note ? ' · ' + esc(pm.note) : '') + '</span><button type="button" class="pillbtn light" id="dno">Not received</button><button type="button" class="pillbtn" id="dyes">I have it ✓</button></div>'
@@ -551,7 +552,7 @@
     function openFolder(it, d, parent) {
       if (!it) return;
       drvCss();
-      const f = filesOf(it), cp = copiesOf(it), ks = cardsIn(it), edit = canEdit(d) && d.status === 'in_use';
+      const f = filesOf(it), cp = copiesOf(it), ks = cardsIn(it), edit = canChange(d) && d.status === 'in_use';
       const ST = { empty: ['ok', 'Free'], hold: ['no', 'Hold · not copied'], single: ['wait', 'Single copy'], copied: ['ok', 'Copied ✓'] };
       const segs = pathOf(it).split('/'), crumb = (label, P, last) => '<button type="button" class="x" data-go="' + esc(P) + '"' + (last ? ' style="font-weight:700"' : '') + '>' + esc(label) + '</button>';
       const crumbs = '<div class="dcrumbs fo-crumbs" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:6px 0 0;font-size:13.5px">💽 ' + crumb(d.name, '', false) +

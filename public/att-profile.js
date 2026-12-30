@@ -81,7 +81,8 @@
         '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">' + Object.entries(A().STATUS).filter(([k]) => used.has(k)).map(([, s]) => '<span style="font-size:11px;border-radius:999px;padding:3px 9px;background:' + s[1] + ';color:' + s[2] + '">' + esc(s[0]) + '</span>').join('') + '</div>' +
         '<div id="ap-day" style="margin-top:12px">' + (r ? '<div class="card" style="background:var(--surface);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow)"><b>' + esc(r.day + ' · ' + (r.label || '')) + '</b>' + (r.note ? '<div class="sub" style="font-size:12.5px">' + esc(r.note) + '</div>' : '') +
           (taps.length ? '<div style="margin-top:6px;font-size:13.5px;line-height:1.7">' + taps.map(p => esc(KIND[p.kind] || p.kind) + ' <b>' + esc(P().fmtT(P().istMin(p.at))) + '</b>' + (p.by_fix ? ' <span class="pill mute" style="font-size:11px">corrected</span>' : '') + (p.flag ? ' <span class="pill mute" style="font-size:11px">' + esc(String(p.flag).replace(/_/g, ' ')) + '</span>' : '')).join('<br>') + '</div>' : '<div class="sub" style="font-size:12.5px">No taps this day.</div>') +
-          (o.owner && sel <= today ? '<button type="button" class="chip" id="ap-fix" style="margin-top:8px">✎ Correct this day</button>' : '') + '</div>' : '<p class="sub">Tap a day to see the check-in, lunch and check-out times.</p>') + '</div>' +
+          (r.marked || r.relief ? '<div class="ans ok" id="ap-markinfo" style="margin:8px 0 0;font-size:13px">' + (r.marked ? 'Marked by <b>' + esc(r.marked.by) + '</b> (was ' + esc(r.marked.was || '—') + ')' : 'Relief by <b>' + esc(r.relief.by) + '</b>') + ' · ' + esc((r.marked || r.relief).why) + '</div>' : '') +
+          (o.owner && sel <= today ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"><button type="button" class="chip" id="ap-fix">✎ Correct times</button>' + (r.status !== 'before' ? '<button type="button" class="chip" id="ap-mark">◐ Mark day</button>' : '') + '</div>' : '') + '</div>' : '<p class="sub">Tap a day to see the check-in, lunch and check-out times.</p>') + '</div>' +
         '<div class="sechead" style="margin-top:18px"><h2>Habits · last 3 months</h2></div><div id="ap-habits"><p class="sub">Loading…</p></div>' +
         '<div class="sechead" style="margin-top:18px"><h2>Requests</h2></div><div id="ap-req">' + reqHtml() + '</div>' +
         '<div class="sechead" style="margin-top:18px"><h2>Payslips</h2></div><div id="ap-slips"><p class="sub">Loading…</p></div>' +
@@ -90,6 +91,7 @@
       box.querySelector('#ap-prev').addEventListener('click', () => { month = A().shiftMonth(month, -1); sel = null; load(); });
       box.querySelector('#ap-next').addEventListener('click', () => { if (month < A().monthOf(today)) { month = A().shiftMonth(month, 1); sel = null; load(); } });
       if (box.querySelector('#ap-fix')) box.querySelector('#ap-fix').addEventListener('click', fixForm);
+      if (box.querySelector('#ap-mark')) box.querySelector('#ap-mark').addEventListener('click', markForm);
       if (box.querySelector('#ap-pay')) box.querySelector('#ap-pay').addEventListener('click', () => payForm());
       box.querySelectorAll('#ap-cal [data-d]').forEach(b => b.addEventListener('click', () => { sel = b.dataset.d; fixing = false; redraw(); box.querySelector('#ap-day').scrollIntoView({ block: 'nearest' }); }));
     }
@@ -230,6 +232,44 @@
         if (msg) return err(msg);
         fixing = false; await load(); if (o.onFix) o.onFix(sel);
         const t = box.querySelector('#ap-day'); if (t) t.insertAdjacentHTML('afterbegin', '<div class="ans ok" style="margin:0 0 8px">✓ Corrected. It is in the attendance log with your name and reason.</div>');
+      });
+    }
+
+    // 084 (30 Dec 2026, Ravi): mark a day present / half / absent / on shoot / paid leave, or give relief (keeps what it was, paid full)
+    function markForm() {
+      const el = box.querySelector('#ap-day'), r = sel && calc.days.find(x => x.date === sel); if (!el || !r) return;
+      const mk = (d.marks || []).find(m => m.email === emp.email && m.day === sel && !m.cancelled_at);
+      const canRelief = !mk && ['late', 'half', 'short', 'missing', 'shoot_office'].includes(r.status) && (r.status === 'late' || r.pay < 1);
+      const OPTS = [['present', 'Present'], ['half', 'Half day'], ['absent', 'Absent'], ['shoot', 'On shoot'], ['leave', 'Paid leave']].filter(([k]) => !(mk && mk.set_status === k));
+      let pick = null;
+      el.innerHTML = '<div class="card" id="ap-markform" style="background:var(--surface);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow)"><b>' + esc(dn(sel)) + '</b>' +
+        '<div class="sub" style="font-size:12.5px;margin:2px 0 8px">Now: ' + esc(r.label || '') + '</div>' +
+        '<div id="apm-opts" role="radiogroup" style="display:flex;flex-wrap:wrap;gap:6px">' +
+          OPTS.map(([k, l]) => '<button type="button" class="chip" role="radio" aria-checked="false" data-mk="' + k + '">' + esc(l) + '</button>').join('') +
+          (canRelief ? '<button type="button" class="chip" role="radio" aria-checked="false" data-mk="relief">✓ Relief</button>' : '') +
+          (mk ? '<button type="button" class="chip" role="radio" aria-checked="false" data-mk="clear">↺ Back to normal</button>' : '') + '</div>' +
+        '<p class="sub" id="apm-hint" style="font-size:12px;margin:8px 0 0" hidden></p>' +
+        '<input class="in" id="apm-why" placeholder="Why?" maxlength="200" style="width:100%;margin-top:8px">' +
+        '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn primary small" id="apm-go">Save</button><button type="button" class="chip" id="apm-x">Cancel</button></div>' +
+        '<p class="err" id="apm-err" hidden></p></div>';
+      const err = m => { const x = el.querySelector('#apm-err'); x.textContent = m; x.hidden = !m; };
+      const HINT = { relief: 'Stays "' + (r.label || '') + '", paid as a full day, late not counted.', clear: 'Back to what the check-ins say.', leave: 'Uses paid leave; unpaid if none is left.' };
+      el.querySelectorAll('[data-mk]').forEach(b => b.addEventListener('click', () => {
+        pick = b.dataset.mk; err('');
+        el.querySelectorAll('[data-mk]').forEach(x => { const on = x === b; x.setAttribute('aria-checked', on); x.style.background = on ? 'var(--ink)' : ''; x.style.color = on ? '#fff' : ''; });
+        const h = el.querySelector('#apm-hint'); h.textContent = HINT[pick] || ''; h.hidden = !HINT[pick];
+      }));
+      el.querySelector('#apm-x').addEventListener('click', () => redraw());
+      el.querySelector('#apm-go').addEventListener('click', async () => {
+        if (!pick) return err('Pick what this day should be.');
+        const why = el.querySelector('#apm-why').value.trim(); if (!why) { el.querySelector('#apm-why').focus(); return err('Write why.'); }
+        const btn = el.querySelector('#apm-go'); btn.disabled = true; btn.textContent = 'Saving…';
+        const { data: res, error } = await c.rpc('att_mark_day', { p_email: emp.email, p_day: sel, p_status: ['relief', 'clear'].includes(pick) ? null : pick, p_relief: pick === 'relief', p_why: why });
+        btn.disabled = false; btn.textContent = 'Save';
+        const msg = error ? (/att_mark_day|does not exist|schema cache/i.test(error.message) ? 'Run 084_att_day_marks.sql in Supabase first.' : error.message) : res && res.error;
+        if (msg) return err(msg);
+        await load(); if (o.onFix) o.onFix(sel);
+        const t = box.querySelector('#ap-day'); if (t) t.insertAdjacentHTML('afterbegin', '<div class="ans ok" style="margin:0 0 8px">✓ Saved. It is in the attendance log with your name and reason.</div>');
       });
     }
 

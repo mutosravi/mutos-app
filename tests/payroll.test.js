@@ -92,5 +92,29 @@ ok(r.days.length === days.indexOf(d3) + 1 && day(r, d3).status === 'open', 'this
   x = P.monthCalc({ emp, month, punches: fixIn, upto: d2 });
   ok(day(x, d2).inAt === '10:00 am' && day(x, d2).pay === 1, 'a corrected check-in also wins over the tapped one');
 }
+// ── marked by hand / relief (084; 30 Dec 2026, Ravi) ──
+{
+  const pp = [...punches(d1, ['in', '10:30'], ['out', '18:50']), ...punches(d2, ['in', '10:30'], ['out', '18:50']), ...punches(d3, ['in', '10:30'], ['out', '18:50']),
+    ...punches(d4, ['in', '12:00'], ['out', '19:00']), ...punches(d5, ['in', '10:00'], ['out', '19:00'])];
+  let x = P.monthCalc({ emp, month, punches: pp, upto: d6 });
+  ok(x.lates === 3 && x.lateCut === 0.5 && day(x, d6).status === 'absent', 'before marks: 3 lates = ½ day cut, d6 absent');
+  const marks = [
+    { day: d1, relief: true, by_name: 'Tushar', why: 'traffic jam' },
+    { day: d4, relief: true, by_name: 'Ravi', why: 'doctor' },
+    { day: d5, set_status: 'half', by_name: 'Ravi', why: 'left for personal work' },
+    { day: d6, set_status: 'shoot', by_name: 'Ravi', why: 'was on a shoot' },
+    { day: d2, set_status: 'present', by_name: 'Old', why: 'cancelled one', cancelled_at: '2026-12-01' }
+  ];
+  x = P.monthCalc({ emp, month, punches: pp, upto: d6, marks });
+  ok(day(x, d1).status === 'late' && /relieved by Tushar/.test(day(x, d1).label) && day(x, d1).relief, 'relief: still shows Late, "relieved by Tushar"');
+  ok(x.lates === 2 && x.lateCut === 0, 'a relieved late is not counted: 2 lates, no cut');
+  ok(day(x, d4).status === 'half' && day(x, d4).pay === 1 && /relieved by Ravi/.test(day(x, d4).label), 'relief on a half day: still "Half day", paid full');
+  ok(day(x, d5).status === 'half' && day(x, d5).pay === 0.5 && /marked by Ravi/.test(day(x, d5).label) && /Was: Present/.test(day(x, d5).note), 'marked half day: paid ½, says what it was');
+  ok(day(x, d6).status === 'shoot' && day(x, d6).pay === 0 && /marked by Ravi/.test(day(x, d6).label), 'absent marked "on shoot" (Type B: unpaid office day)');
+  ok(day(x, d2).status === 'late' && !day(x, d2).marked, 'a cancelled mark does nothing');
+  ok(x.lines.some(l => l[0] === 'Days marked by hand' && l[1] === 2) && x.lines.some(l => /relief/.test(l[0]) && l[1] === 2), 'payslip lists marked and relieved days');
+  const y = P.monthCalc({ emp, month, punches: [], upto: d2, marks: [{ day: d1, set_status: 'leave', by_name: 'R', why: 'x' }, { day: d2, set_status: 'leave', by_name: 'R', why: 'y' }] });
+  ok(day(y, d1).status === 'leave_paid' && day(y, d1).pay === 1 && day(y, d2).status === 'leave' && day(y, d2).pay === 0, 'marked leave uses paid leave, then unpaid');
+}
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

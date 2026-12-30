@@ -9,7 +9,7 @@ const OWNER = 'owner.test@gmail.com', STAFF = 'office.staff@gmail.com', ACC = 'a
 const OFFICE = { latitude: 26.8467, longitude: 80.9462 }, FAR = { latitude: 26.90, longitude: 81.00 }, CODE = '482913';
 const pad = n => String(n).padStart(2, '0');
 const istDay = (o = 0) => new Date(Date.now() + 330 * 60000 + o * 864e5).toISOString().slice(0, 10);
-const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests', 'salary_payments', 'after_defaults', 'client_priority', 'client_visits'].forEach(t => { T[t] = new Map(); });
+const T = {}; ['docs', 'members', 'crew_feed', 'crew_away', 'crew_status', 'gear_feed', 'gear_log', 'push_subs', 'client_links', 'client_feed', 'client_itinerary', 'employees', 'att_settings', 'att_punch', 'att_requests', 'holidays', 'payroll_runs', 'payslips', 'att_log', 'people', 'people_private', 'work_jobs', 'work_reports', 'drives', 'drive_items', 'drive_moves', 'drive_log', 'packages', 'bookings', 'booking_payments', 'salary_history', 'client_deliveries', 'client_pay_claims', 'phone_changes', 'team_photos', 'bank_accounts', 'money_txns', 'client_requests', 'salary_payments', 'after_defaults', 'client_priority', 'client_visits', 'att_marks'].forEach(t => { T[t] = new Map(); });
 const BILLS = {}, BILLDOCS = {};
 T.bank_accounts.set('acc-hdfc', { id: 'acc-hdfc', name: 'HDFC Current', kind: 'bank', active: true, sort: 0 }); T.bank_accounts.set('acc-cash', { id: 'acc-cash', name: 'Cash', kind: 'cash', active: true, sort: 1 });
 const KEY = { client_priority: r => r.wedding_key, docs: r => r.collection + '/' + r.id, members: r => r.email, crew_feed: r => r.person_key, client_links: r => r.wedding_key, client_feed: r => r.wedding_key, client_itinerary: r => r.wedding_key, employees: r => r.email, att_settings: r => String(r.id), payroll_runs: r => r.month, payslips: r => r.month + '|' + r.email, crew_status: r => r.person_key + '|' + r.event_id, people_private: r => r.person, bookings: r => r.wedding_key, salary_history: r => r.person + '|' + r.month };
@@ -29,7 +29,7 @@ function canSee(t, r, e) {
   if (t === 'docs' || t.startsWith('client_') || t === 'gear_feed') return staff(e) || (t === 'gear_feed' && role(e) === 'gear');
   if (t === 'members') return r.email === e || isOwner(e);
   if (t === 'crew_feed') return staff(e) || role(e) === 'accountant' || r.person_key === pkOf(e);
-  if (['employees', 'att_punch', 'att_requests', 'payslips', 'salary_payments'].includes(t)) return r.email === e || payroll(e);
+  if (['employees', 'att_punch', 'att_requests', 'payslips', 'salary_payments', 'att_marks'].includes(t)) return r.email === e || payroll(e);
   if (t === 'payroll_runs' || t === 'att_log') return payroll(e);
   if (t === 'att_settings' || t === 'holidays') return true;
   if (t === 'team_photos') return staff(e) || r.by_email === e || r.status === 'approved';
@@ -52,6 +52,7 @@ function canWrite(t, r, e) {
   if (t === 'holidays') return staff(e); // 065
   if (['employees', 'att_settings', 'payslips', 'att_punch'].includes(t)) return isOwner(e);
   if (t === 'payroll_runs') return payroll(e);
+  if (t === 'att_marks') return false; // 084: only through att_mark_day
   if (t === 'salary_payments') return false; // 066: only through salary_paid_add / salary_paid_cancel
   if (t === 'att_requests') return true;
   if (t === 'people') return staff(e);
@@ -444,6 +445,16 @@ function rpc(fn, a, e) {
     for (const r of T.att_punch.values()) if (r.email === o) r.email = n;
     const mo = T.members.get(o); if (mo) { T.members.delete(n); T.members.delete(o); T.members.set(n, Object.assign(mo, { email: n })); }
     return { data: { ok: true, moved: {} }, error: null };
+  }
+  if (fn === 'att_mark_day') { // same as 084_att_day_marks.sql
+    if (!staff(e)) return { data: { error: 'Only the admin or a manager can mark attendance.' }, error: null };
+    if (!String(a.p_why || '').trim()) return { data: { error: 'Write why.' }, error: null };
+    const act = [...T.att_marks.values()].find(m => m.email === a.p_email && m.day === a.p_day && !m.cancelled_at);
+    if (!a.p_status && !a.p_relief && !act) return { data: { error: 'This day has no mark to remove.' }, error: null };
+    if (act) act.cancelled_at = new Date().toISOString();
+    if (a.p_status || a.p_relief) { const id = crypto.randomUUID(); T.att_marks.set(id, { id, email: a.p_email, day: a.p_day, set_status: a.p_status || null, relief: !!a.p_relief, why: a.p_why, by_email: e, by_name: 'Ravi', created_at: new Date().toISOString(), cancelled_at: null }); }
+    const id2 = 'l' + Date.now(); T.att_log.set(id2, { id: id2, by_email: e, what: 'Attendance marked: ' + a.p_why });
+    return { data: { ok: true }, error: null };
   }
   if (fn === 'att_fix_day') { // same as 064_att_fix_day.sql (owner only, reason, by_fix punches replace earlier corrections, '' removes)
     if (!staff(e)) return { data: { error: 'Only the admin or a manager can correct attendance.' }, error: null }; // 065
@@ -850,6 +861,17 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
       const same = await owner.textContent('#apf-err');
       ok(!/Nothing changed/.test(same) && /already saved/.test(same) && /Check-out 7:30 PM/.test(same) && /Check-in 10:02 AM/.test(same), 'saving the times already on record names them instead of "Nothing changed": ' + same);
       await owner.click('#apf-x');
+    }
+    { // 30 Dec 2026 (084): mark a day by hand (half day…) or give relief; the day says who did it
+      await owner.click('#ap-mark'); await owner.waitForSelector('#ap-markform');
+      await owner.click('#apm-go'); ok(/Pick what this day/.test(await owner.textContent('#apm-err')), 'Mark day: says to pick first');
+      await owner.click('#apm-opts [data-mk="half"]'); await owner.click('#apm-go'); ok(/Write why/.test(await owner.textContent('#apm-err')), 'Mark day: a reason is required');
+      await owner.fill('#apm-why', 'left early, personal work'); await owner.click('#apm-go');
+      await owner.waitForFunction(() => /marked by Ravi/.test((document.getElementById('ap-day') || {}).textContent || ''));
+      ok(/Half day · marked by Ravi/.test(await owner.textContent('#ap-day')) && /was Present/.test(await owner.textContent('#ap-markinfo')), 'marked half day: the day says "Half day · marked by Ravi (was Present…)"');
+      await owner.click('#ap-mark'); await owner.click('#apm-opts [data-mk="clear"]'); await owner.fill('#apm-why', 'my mistake'); await owner.click('#apm-go');
+      await owner.waitForFunction(() => !/marked by/.test((document.getElementById('ap-day') || {}).textContent || '') && /Saved/.test((document.getElementById('ap-day') || {}).textContent || ''));
+      ok(!/marked by/.test(await owner.textContent('#ap-day')), 'Back to normal: the day is as the check-ins say again');
     }
     await owner.click('#ap-close'); await owner.click('#td-today'); await owner.waitForFunction(() => /^Today$/.test(document.querySelector('#tab-today h1').textContent));
   }
@@ -1446,15 +1468,21 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await cr.click('[data-yes]'); await cr.waitForFunction(() => /now your responsibility/.test(document.getElementById('toast').textContent));
   ok(DRV('M 1').holder === PP('Hamza').id && [...T.drive_log.values()].some(l => l.what.includes('Hamza accepted M 1 from the office')), 'Hamza accepts: M 1 is his responsibility, and the history says so');
   await cr.click('.chip-b[data-dv="mine"]'); await cr.click('[data-d="' + DRV('M 1').id + '"]'); await cr.waitForSelector('.dsub[data-cd="Client 59"]'); await cr.click('.dsub[data-cd="Client 59"]'); await cr.click('.dsub[data-cd="Client 59/Haldi"]'); await cr.waitForSelector('[data-fo="' + raw.id + '"]');
-  ok(!!(await cr.$('#dsel')), 'an editor holding the drive gets Select');
-  if (SHOTS) { await cr.click('#dsel'); await cr.click('[data-fo="' + raw.id + '"]'); await cr.click('#dmore'); await cr.waitForSelector('.dmenu'); await cr.screenshot({ path: path.join(SHOTS, 'drive-phone.png') }); await cr.keyboard.press('Escape'); await cr.click('#dsel'); }
-  await cr.click('[data-fo="' + raw.id + '"]'); await cr.waitForSelector('#fmore'); await fmenu(cr, 'copy'); await cr.waitForSelector('#xf-drive');
-  ok(await cr.$$eval('#xf-drive option', o => o.length) === 1 && !(await cr.$('.dmenu [data-m="nobk"]')), '… Copy offers only his own drive (a copy to another drive is a backup: admin or manager)');
-  await cr.click('#xf-x'); await fmenu(cr, 'move'); await cr.waitForSelector('#xf-drive'); await cr.selectOption('#xf-drive', DRV('M 5').id); await cr.click('#xf-go');
-  await cr.waitForFunction(() => /Moved to M 5/.test(document.getElementById('toast').textContent));
+  // 30 Dec 2026 (085, Ravi): whoever holds a drive only ADDS data; changing, copying, moving or deleting what is there = admin / manager
+  ok(!(await cr.$('#dsel')), 'a holder gets no Select (no copy, move, rename or delete)');
+  await cr.click('#dmore'); const hm = await cr.$$eval('.dmenu [data-m]', b => b.map(x => x.dataset.m)); await cr.keyboard.press('Escape');
+  ok(hm.includes('add') && hm.includes('newfolder'), '… but ⋯ still has New folder and Add data here');
+  await cr.click('[data-fo="' + raw.id + '"]'); await cr.waitForSelector('#fmore'); await cr.click('#fmore');
+  const fm = await cr.$$eval('.dmenu [data-m]', b => b.map(x => x.dataset.m)); await cr.keyboard.press('Escape');
+  ok(!fm.some(k => ['edit', 'copy', 'move', 'rename', 'delete'].includes(k)), 'a line already on his drive is view only for him: ' + fm.join(', '));
+  { // the office moves it instead (same result the later checks use)
+    const id = crypto.randomUUID(); T.drive_items.set(id, Object.assign({}, raw, { id, drive: DRV('M 5').id, from_item: raw.id, removed_at: null, removed_why: null, moved_to: null }));
+    Object.assign(raw, { removed_at: new Date().toISOString(), removed_why: 'moved', moved_to: id });
+  }
+  await cr.goto(B + '/mywork.html?tab=drives'); await cr.waitForSelector('.chip-b[data-dv="mine"]');
   const onM5 = [...T.drive_items.values()].find(i => i.drive === DRV('M 5').id && !i.removed_at);
-  ok(raw.removed_why === 'moved' && raw.moved_to === onM5.id && onM5.title === 'Client 59 · Haldi' && onM5.path === 'Client 59/Haldi', 'Hamza moves the Haldi raw to M 5 (same folder); M 1 keeps it in its history');
-  await cr.waitForSelector('#dclose', { state: 'attached' }); await dclose(cr);
+  ok(raw.removed_why === 'moved' && raw.moved_to === onM5.id && onM5.title === 'Client 59 · Haldi' && onM5.path === 'Client 59/Haldi', 'the Haldi raw is on M 5 (moved by the office); M 1 keeps it in its history');
+  await cr.click('.chip-b[data-dv="mine"]');
   await cr.click('[data-d="' + DRV('M 1').id + '"]'); await cr.waitForSelector('#dmore'); await dmenu(cr, 'give'); await cr.selectOption('#gto', 'office'); await cr.click('#ggo');
   await cr.waitForFunction(() => /Waiting for a drive keeper/.test(document.getElementById('toast').textContent));
   ok(handle(OWNER, { op: 'rpc', fn: 'drive_give', args: { p_drive: DRV('M 5').id, p_to: PP('Saif').id } }).data.ok, 'the partner/owner can give out an office drive too');

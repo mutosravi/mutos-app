@@ -42,6 +42,8 @@
     const hol = d => (o.holidays || []).find(h => h.day === d && (!h.only_for || h.only_for.includes(emp.email)));
     const leaveOn = d => (o.leaves || []).find(l => l.status === 'approved' && l.day <= d && (l.day_to || l.day) >= d);
     const isOff = d => new Date(d + 'T00:00:00Z').getUTCDay() === Number(emp.weekly_off);
+    // 084 (30 Dec 2026, Ravi): a day marked by hand (present / half / absent / shoot / leave) or given relief (paid full, late not counted)
+    const markOn = d => (o.marks || []).filter(m => m.day === d && !m.cancelled_at && (!m.email || m.email === emp.email)).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
     const workingDays = all.filter(d => !isOff(d)).length;
     const daily = workingDays ? Number(emp.monthly_salary || 0) / workingDays : 0;
     let leaveLeft = Number(emp.paid_leave || 0), lates = 0;
@@ -96,6 +98,28 @@
       } else if (d === today) { row.status = 'today'; row.label = 'Not checked in yet'; }
       else { row.status = 'absent'; row.label = 'Absent'; }
       if (od && od.inMin != null && !row.inAt) { row.inAt = fmtT(od.inMin); if (od.outMin != null) row.outAt = fmtT(od.outMin); }
+      const mk = markOn(d);
+      if (mk && row.status !== 'before') {
+        const was = row.label, wasLate = row.status === 'late';
+        if (mk.set_status) {
+          const st = mk.set_status;
+          if (st === 'present') { row.status = 'present'; row.pay = 1; row.label = 'Present'; }
+          else if (st === 'half') { row.status = 'half'; row.pay = 0.5; row.label = 'Half day'; }
+          else if (st === 'absent') { row.status = 'absent'; row.pay = 0; row.label = 'Absent'; }
+          else if (st === 'shoot') { row.status = typeA ? 'shoot_paid' : 'shoot'; row.pay = typeA ? 1 : 0; row.label = typeA ? 'On shoot (paid office day)' : 'On shoot (unpaid office day)'; }
+          else if (st === 'leave') { const paid = Math.min(1, leaveLeft); leaveLeft -= paid; row.status = paid ? 'leave_paid' : 'leave'; row.pay = paid; row.label = paid ? 'Paid leave' : 'Unpaid leave (no paid leave left)'; }
+          if (wasLate) lates--;
+          row.label += ' · marked by ' + mk.by_name; row.marked = { by: mk.by_name, why: mk.why, was };
+          row.note = 'Was: ' + (was || '—') + ' · Why: ' + mk.why;
+        } else if (mk.relief && ['late', 'half', 'short', 'missing', 'shoot_office'].includes(row.status) && row.pay < 1) {
+          row.pay = 1; if (wasLate) lates--;
+          row.label = (row.label || '') + ' · relieved by ' + mk.by_name; row.relief = { by: mk.by_name, why: mk.why };
+          row.note = (row.note ? row.note + ' · ' : '') + 'Paid as a full day · Why: ' + mk.why;
+        } else if (mk.relief && row.status === 'late') {
+          lates--; row.label = (row.label || '') + ' · relieved by ' + mk.by_name; row.relief = { by: mk.by_name, why: mk.why };
+          row.note = (row.note ? row.note + ' · ' : '') + 'Late not counted · Why: ' + mk.why;
+        }
+      }
       days.push(row);
     });
     const lateCut = Math.floor(lates / RULES.latesPerHalf) * 0.5;
@@ -117,6 +141,9 @@
     pd('Present (full days)', 'present'); pd('Late days', 'late'); pd('Half days', 'half'); pd('Short days (paid by hours)', 'short');
     pd('Paid leave', 'leave_paid'); pd('Unpaid leave', 'leave'); pd('Holidays (paid)', 'holiday'); pd('Worked on holiday (holiday + day)', 'holiday_work');
     pd('Shoot days, paid office days', 'shoot_paid'); pd(typeA ? 'Office + shoot days (paid office days)' : 'Office + shoot days (office hours paid)', 'shoot_office'); pd('Shoot days, unpaid office days', 'shoot'); pd('Absent', 'absent'); pd('No check-out (not paid until fixed)', 'missing');
+    const nMarked = days.filter(r => r.marked).length, nRelief = days.filter(r => r.relief).length;
+    if (nMarked) lines.push(['Days marked by hand', nMarked]);
+    if (nRelief) lines.push(['Days given relief (paid full, late not counted)', nRelief]);
     if (lates) lines.push(['Late marks', lates + (lateCut ? ' → ' + lateCut + ' day cut' : ' (3 = ½ day cut)')]);
     lines.push(['Paid days', round2(paidDays)]);
     lines.push(['Salary for paid days', inr(gross)]);
