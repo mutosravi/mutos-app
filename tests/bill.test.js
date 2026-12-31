@@ -557,6 +557,26 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
     ok(vb.paid.i1 && tx && tx.amount === 1000 && tx.account === 'acc1', 'ticking Paid records a Payment Out of ₹1,000 from HDFC Current against the purchase bill');
     const after = await p.evaluate(() => window.__boardApi.billItems(['vendor:Lens House']).lines.length);
     ok(after === 0, 'nothing of Lens House is left to bill (the day before "Rent from" stays out)');
+    // 31 Dec 2026 (Ravi: "I am not getting option to edit rental bill or add any other date"): add a day, set an amount, change, take off
+    await p.evaluate(d => { const st = window.__boardApi.state(); st.events.push(window.__boardApi.cleanEvent({ id: 'vq-ev', name: 'Lens Shoot', date: d, slot: 'Evening', eventType: 'short', assignments: [{ memberId: st.shooters[0].id, gearIds: ['vq1'] }], assistantIds: [] })); window.__boardApi.save({ quiet: true }); }, '2026-12-20');
+    await p.click('#pb-back'); await p.waitForSelector('.bl-vrow[data-v="Lens House"] .bl-prof'); await p.click('.bl-vrow[data-v="Lens House"] .bl-prof'); await p.waitForSelector('#pb-unb');
+    ok(/20 Dec/.test(await p.textContent('#pb-unb')) && /Test Lens/.test(await p.textContent('#pb-unb')), 'gear used on a shoot but not booked is listed: "Used on shoots, not on the bill"');
+    await p.click('.pb-unb-add[data-d="2026-12-20"]'); await p.waitForSelector('.pb-rent[data-rk="r:2026-12-20|vq1"]');
+    ok(await p.evaluate(() => window.__boardApi.state().equipment.find(e => e.id === 'vq1').booked.includes('2026-12-20')), 'Add to bill: the day is marked booked in Rentals and is on the bill (₹1,000)');
+    await p.click('#pb-radd'); await p.fill('#pb-rd', '2026-12-22'); await p.fill('#pb-ra', '1500'); await p.click('#pb-rsave');
+    await p.waitForSelector('.pb-rent[data-rk="r:2026-12-22|vq1"]');
+    ok(/1,500/.test(await p.locator('[data-ramt="r:2026-12-22|vq1"]').innerText()) && /set by hand/.test(await p.locator('[data-ramt="r:2026-12-22|vq1"]').innerText()), '＋ Add rent day: another date with an amount set by hand (₹1,500)');
+    await p.click('#pb-radd'); await p.fill('#pb-rd', '2026-12-22'); await p.click('#pb-rsave');
+    ok(/already on/.test(await p.textContent('#pb-rerr')), 'adding the same day twice says it is already on the bill');
+    await p.click('#pb-rcancel');
+    await p.selectOption('.pb-ract[data-d="2026-12-20"][data-g="vq1"]', 'set'); await p.fill('.pb-rsetin', '800'); await p.click('.pb-rsetok');
+    await p.waitForFunction(() => /800/.test((document.querySelector('[data-ramt="r:2026-12-20|vq1"]') || {}).textContent || ''));
+    ok(await p.evaluate(() => window.__boardApi.state().equipment.find(e => e.id === 'vq1').rentAmt['2026-12-20']) === 800, '⋯ Set amount by hand: ₹800 for that day');
+    await p.selectOption('.pb-ract[data-d="2026-12-22"][data-g="vq1"]', 'off');
+    await p.waitForSelector('.pb-rent[data-rk="r:2026-12-22|vq1"]', { state: 'detached' });
+    ok(!(await p.evaluate(() => window.__boardApi.state().equipment.find(e => e.id === 'vq1').booked.includes('2026-12-22'))), '⋯ Not taken: the day leaves the bill and Rentals');
+    const lt = await p.evaluate(() => window.__boardApi.billItems(['vendor:Lens House']).total);
+    ok(lt === 800, 'Lens House not billed now: ₹800 (' + lt + ')');
     // link the gimbal vendor away from the shooter → a vendor bill of its own
     await p.click('#pb-back'); await p.waitForSelector('select.bl-vlink');
     await p.selectOption('select.bl-vlink[data-v="' + ids.nb + '"]', '-'); await sleep(300);

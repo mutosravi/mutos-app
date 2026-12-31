@@ -823,7 +823,9 @@ body.mh-view-board #mutos-home { display: none; }
     if (Number(g.qty) > 1) o.qty = Math.floor(Number(g.qty));
     if (Array.isArray(g.off)) { const off = g.off.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.d)).map(x => Object.assign({ d: x.d }, Number(x.n) >= 1 ? { n: Math.floor(Number(x.n)) } : {}, x.why ? { why: String(x.why).slice(0, 120) } : {})); if (off.length) o.off = off.sort((a, b) => a.d.localeCompare(b.d)); } // dates the item can't be used
     if (g.vendor) { o.vendor = String(g.vendor); if (g.vendorPhone) o.vendorPhone = String(g.vendorPhone); if (Number(g.rentRate) > 0) o.rentRate = Math.round(Number(g.rentRate)); if (Array.isArray(g.booked) && g.booked.length) o.booked = [...new Set(g.booked)].sort();
-      if (o.booked && o.qty && g.bookedQty && typeof g.bookedQty === 'object') { const q = {}; o.booked.forEach(d => { const n = Math.floor(Number(g.bookedQty[d])); if (n >= 1 && n < o.qty) q[d] = n; }); if (Object.keys(q).length) o.bookedQty = q; } }
+      if (o.booked && o.qty && g.bookedQty && typeof g.bookedQty === 'object') { const q = {}; o.booked.forEach(d => { const n = Math.floor(Number(g.bookedQty[d])); if (n >= 1 && n < o.qty) q[d] = n; }); if (Object.keys(q).length) o.bookedQty = q; }
+      // 31 Dec 2026 (vendor bills): a rent day's amount set by hand in Billing & payouts: rentAmt[date] (only for booked dates)
+      if (o.booked && g.rentAmt && typeof g.rentAmt === 'object') { const ra = {}; o.booked.forEach(d => { const n = Number(g.rentAmt[d]); if (g.rentAmt[d] !== '' && g.rentAmt[d] != null && n >= 0) ra[d] = Math.round(n * 100) / 100; }); if (Object.keys(ra).length) o.rentAmt = ra; } }
     return o;
   }
   // ---- vendor rentals: gear with a vendor is rented; "booked" holds the dates you have booked it for ----
@@ -4012,7 +4014,7 @@ body.mh-view-board #mutos-home { display: none; }
     if (pages.size) allVendors().forEach(v => { const p = vendorPerson(v); if (p && pages.has(p)) out.add(v); });
     return [...out];
   }
-  function rentRow(l) { return { k: 'r:' + l.d + '|' + l.eq.id, kind: 'rent', date: l.d, shoot: vendorItemName(l.eq) + (l.u > 1 ? ' ×' + l.u : ''), slot: '', role: 'Gear rent · ' + l.v, v: l.v, u: l.u, rate: l.r || null, amt: l.amt }; }
+  function rentRow(l) { return { k: 'r:' + l.d + '|' + l.eq.id, kind: 'rent', date: l.d, gid: l.eq.id, shoot: vendorItemName(l.eq) + (l.u > 1 ? ' ×' + l.u : ''), slot: '', role: 'Gear rent · ' + l.v, v: l.v, u: l.u, rate: l.r || null, amt: l.amt, manual: l.manual ? 1 : 0 }; }
   // rent counts from the first rental day of this person's first bill (rent before that was settled outside the app)
   function rentFromOf(keys) { const ds = billsOf(keys).filter(b => ['approved', 'pending'].includes(b.status) && b.rent_from).map(b => b.rent_from).sort(); return ds[0] || ''; }
   // not on an approved bill yet, up to a day (default today): new items, and corrections of billed ones whose amount changed or that are gone
@@ -4120,7 +4122,8 @@ body.mh-view-board #mutos-home { display: none; }
     const waiting = bills.find(b => b.status === 'pending'), done = bills.filter(b => b.status === 'approved'), gone = bills.filter(b => b.status === 'cancelled'), due = done.reduce((n, b) => n + dueOf(b), 0);
     const row = l => {
       if (l.kind === 'shoot') { const x = xs.get(l.k); return '<tr><td>' + escapeHtml(formatDate(l.date)) + '</td><td>' + escapeHtml(l.shoot) + '<div class="sb-manage-sub">' + escapeHtml(l.role) + '</div></td><td>' + (x ? typeSwitch(x) : '') + '</td><td class="num" data-amtcell="' + escapeHtml(l.k) + '">' + (l.rate == null ? '—' : money(l.amt)) + (l.manual ? '<div class="sb-manage-sub">set by hand</div>' : '') + '</td><td class="num">' + (x ? reviewMenu(x, key) : '') + '</td></tr>'; }
-      if (l.kind === 'rent') return '<tr class="pb-rent"><td>' + escapeHtml(formatDate(l.date)) + '</td><td>' + escapeHtml(l.shoot) + '<div class="sb-manage-sub">' + escapeHtml(l.role) + '</div></td><td>Gear rent</td><td class="num">' + (l.rate ? money(l.amt) + '<div class="sb-manage-sub">' + (l.u > 1 ? l.u + ' × ' : '') + money(l.rate) + '/day</div>' : '<span style="color:var(--warn-ink)">rent not set</span>') + '</td><td></td></tr>';
+      if (l.kind === 'rent') return '<tr class="pb-rent" data-rk="' + escapeHtml(l.k) + '"><td>' + escapeHtml(formatDate(l.date)) + '</td><td>' + escapeHtml(l.shoot) + '<div class="sb-manage-sub">' + escapeHtml(l.role) + '</div></td><td>Gear rent</td><td class="num" data-ramt="' + escapeHtml(l.k) + '">' + (l.rate || l.manual ? money(l.amt) + '<div class="sb-manage-sub">' + (l.manual ? 'set by hand' : (l.u > 1 ? l.u + ' × ' : '') + money(l.rate) + '/day') + '</div>' : '<span style="color:var(--warn-ink)">rent not set</span>') + '</td>' +
+        '<td><select class="sb-field pb-ract" data-g="' + escapeHtml(l.gid) + '" data-d="' + l.date + '" aria-label="Change this rent day" style="width:auto;min-height:30px;padding:2px 6px"><option value="">⋯</option><option value="set">Set amount by hand</option>' + (l.manual ? '<option value="rate">Back to rent per day</option>' : '') + (gearQty(l.gid) > 1 ? '<option value="units">Change units</option>' : '') + '<option value="off">Not taken (remove day)</option></select></td></tr>';
       if (l.kind === 'exp') return '<tr class="pb-exp"><td>' + escapeHtml(formatDate(l.date)) + '</td><td>' + escapeHtml(l.shoot) + '<div class="sb-manage-sub">Expense' + (l.ev && state.events.find(e => e.id === l.ev) ? ' · ' + escapeHtml(state.events.find(e => e.id === l.ev).name) : '') + '</div></td><td>Expense</td><td class="num">' + money(l.amt) + '</td><td class="num"><button type="button" class="sb-mini-btn pb-xdel" data-x="' + escapeHtml(l.xid) + '" aria-label="Remove expense">✕</button></td></tr>';
       return '<tr class="pb-adj"><td>' + escapeHtml(formatDate(l.date)) + '</td><td>' + escapeHtml(l.shoot) + '<div class="sb-manage-sub">' + (l.gone ? 'On an earlier bill, now taken off' : 'Billed ' + money(l.was) + ', now ' + money(l.now)) + '</div></td><td>Correction</td><td class="num">' + signed(l.amt) + '</td><td></td></tr>';
     };
@@ -4128,12 +4131,26 @@ body.mh-view-board #mutos-home { display: none; }
     const waitBox = waiting ? (() => { const now = billItems(keys, waiting.upto); return '<div class="pb-box" id="pb-wait"><h4>Bill asked up to ' + escapeHtml(formatDate(waiting.upto)) + '</h4><div class="sb-manage-sub">' + escapeHtml(waiting.made_by || '') + ' · ' + escapeHtml(formatDate(String(waiting.made_at).slice(0, 10))) + (waiting.asked_total != null ? ' · asked ' + money(waiting.asked_total) : '') + ' · now ' + money(now.total) + (now.missing ? ' · <b style="color:var(--danger)">rates missing</b>' : '') + (waiting.note ? ' · “' + escapeHtml(waiting.note) + '”' : '') + '</div>' +
       '<div class="sb-btn-row" style="margin-top:8px"><button type="button" class="sb-btn-sm" id="pb-wok"' + (now.missing || !now.lines.length ? ' disabled' : '') + '>Approve ' + money(now.total) + '</button><button type="button" class="sb-btn-sm secondary" id="pb-wno">Decline</button></div>' +
       '<div id="pb-wnof" hidden style="margin-top:6px;display:flex;gap:6px"><input class="sb-field" id="pb-wwhy" maxlength="300" placeholder="Why (the team member sees it)"><button type="button" class="sb-btn-sm" id="pb-wsend">Decline</button></div></div>'; })() : '';
+    // rent days: add a day (also gear used on a shoot but never marked booked), change one, take one off (31 Dec 2026, Ravi)
+    const myVend = vendorsOfKeys(keys), myGear = state.equipment.filter(eq => eq.vendor && myVend.includes(eq.vendor)).sort((a, b) => a.vendor.localeCompare(b.vendor) || a.name.localeCompare(b.name));
+    const unb = myVend.flatMap(v => rentalBill(v, rentFromOf(keys) || '0000-01-01', t).unbooked);
+    function rentAddHtml() {
+      if (!myGear.length) return '';
+      return '<div id="pb-radd-wrap" style="margin-top:8px">' +
+        (unb.length ? '<div class="pb-box" id="pb-unb"><h4>Used on shoots, not on the bill</h4>' + unb.map(u => '<div style="display:flex;gap:8px;align-items:center;padding:3px 0"><span style="flex:1">' + escapeHtml(formatDate(u.d) + ' · ' + u.eq.name + (u.u > 1 ? ' ×' + u.u : '')) + '</span><button type="button" class="sb-mini-btn pb-unb-add" data-g="' + escapeHtml(u.eq.id) + '" data-d="' + u.d + '" data-u="' + u.u + '">Add to bill</button></div>').join('') + '</div>' : '') +
+        '<button type="button" class="sb-btn-sm secondary" id="pb-radd">＋ Add rent day</button>' +
+        '<div id="pb-rform" hidden style="margin-top:8px"><div class="sb-two"><div><label class="sb-edit-label" for="pb-rd">Date</label><input type="date" class="sb-field" id="pb-rd" max="' + t + '" value="' + t + '"></div><div><label class="sb-edit-label" for="pb-rg">Item</label><select class="sb-field" id="pb-rg">' +
+          myGear.map(eq => '<option value="' + escapeHtml(eq.id) + '">' + escapeHtml(eq.name + (myVend.length > 1 ? ' · ' + eq.vendor : '') + (eq.rentRate ? ' · ' + money(eq.rentRate) + '/day' : ' · no rent set')) + '</option>').join('') + '</select></div></div>' +
+        '<div class="sb-two"><div><label class="sb-edit-label" for="pb-ru">Units</label><input type="number" min="1" inputmode="numeric" class="sb-field" id="pb-ru" value="1"></div><div><label class="sb-edit-label" for="pb-ra">Amount ₹ (empty = by rent per day)</label><input type="number" min="0" inputmode="numeric" class="sb-field" id="pb-ra"></div></div>' +
+        '<div class="sb-btn-row"><button type="button" class="sb-btn-sm" id="pb-rsave">Add to bill</button><button type="button" class="sb-btn-sm secondary" id="pb-rcancel">Cancel</button></div><p class="sb-modal-sub" id="pb-rerr" style="color:var(--danger)"></p></div></div>';
+    }
     const html = css + '<div class="sb-edit-form">' + waitBox +
       '<div class="sb-table-wrap"><table class="sb-table"><thead><tr><th>Date</th><th>Not billed yet</th><th>Type</th><th class="num">Amount</th><th class="num"><span style="position:absolute;left:-9999px">Correct</span></th></tr></thead><tbody>' +
       (it.lines.length ? it.lines.map(row).join('') : '<tr><td colspan="5" class="sb-modal-empty">Nothing waiting to be billed.</td></tr>') +
       '<tr class="sum"><td colspan="3">Not billed yet (till today)</td><td class="num">' + money(it.total) + '</td><td></td></tr></tbody></table></div>' +
       (it.noRent.length ? '<p class="sb-modal-sub" id="pb-norent" style="color:var(--warn-ink)">No rent per day for ' + escapeHtml(it.noRent.join(', ')) + ': set it in Manage gear → edit.</p>' : '') +
       (it.missing > it.lines.filter(l => l.kind === 'rent' && !l.rate).length ? '<p class="sb-modal-sub" style="color:var(--warn-ink)">Some shoots have no rate yet: set them in Billing & payouts.</p>' : '') +
+      rentAddHtml() +
       '<div id="pb-xadd-wrap" style="margin-top:8px"><button type="button" class="sb-btn-sm secondary" id="pb-xadd">＋ Add expense</button>' +
       '<div id="pb-xform" hidden style="margin-top:8px"><div class="sb-two"><div><label class="sb-edit-label" for="pb-xd">Date</label><input type="date" class="sb-field" id="pb-xd" max="' + t + '" value="' + t + '"></div><div><label class="sb-edit-label" for="pb-xw">For</label><select class="sb-field" id="pb-xw">' + Object.keys(EXP_WHAT).map(k => '<option value="' + k + '">' + EXP_WHAT[k] + '</option>').join('') + '</select></div></div>' +
       '<div class="sb-two"><div><label class="sb-edit-label" for="pb-xa">Amount ₹</label><input type="number" min="1" inputmode="numeric" class="sb-field" id="pb-xa"></div><div><label class="sb-edit-label" for="pb-xn">Note</label><input class="sb-field" id="pb-xn" maxlength="300"></div></div>' +
@@ -4172,6 +4189,53 @@ body.mh-view-board #mutos-home { display: none; }
       const res = billApply({ kind, person_key: key, name, event_id: sel.dataset.ev, other_key: other || '', other_name: other ? displayName(other) : '' }, false);
       if (res.err) { toast(res.err); sel.value = ''; return; }
       saveData({ quiet: true }); toast(res.text + '.'); again();
+    }));
+    // rent days
+    const billedDay = (gid, d) => billsOf(keys).some(b => b.status === 'approved' && (b.lines || []).some(l => l.k === 'r:' + d + '|' + gid && l.kind === 'rent'));
+    const addRentDay = (gid, d, units, amt) => {
+      const eq = findEquip(gid); if (!eq) return 'Item not found.';
+      if (!d) return 'Pick the date.'; if (d > t) return 'Only days already gone.';
+      if ((eq.booked || []).includes(d)) return eq.name + ' is already on ' + formatDate(d) + '. Use ⋯ on that line to change it.';
+      const q = gearQty(eq.id), n = Math.max(1, Math.floor(Number(units) || 1)); if (n > q) return 'You have ' + q + ' of ' + eq.name + '.';
+      markBooked(eq, d, n);
+      if (amt != null) eq.rentAmt = Object.assign({}, eq.rentAmt || {}, { [d]: amt });
+      if (!eq.rentRate && amt == null) return 'ok-norent';
+      return '';
+    };
+    modal.querySelectorAll('.pb-unb-add').forEach(btn => btn.addEventListener('click', () => {
+      const r = addRentDay(btn.dataset.g, btn.dataset.d, btn.dataset.u, null); if (r && r !== 'ok-norent') { toast(r); return; }
+      saveData({ quiet: true }); toast('Added to the bill' + (r ? ': set its rent per day (Manage gear → edit).' : '.')); again();
+    }));
+    { const rf = modal.querySelector('#pb-rform');
+      if (rf) {
+        modal.querySelector('#pb-radd').addEventListener('click', () => { rf.hidden = false; modal.querySelector('#pb-rd').focus(); });
+        modal.querySelector('#pb-rcancel').addEventListener('click', () => { rf.hidden = true; });
+        modal.querySelector('#pb-rsave').addEventListener('click', () => {
+          const err = modal.querySelector('#pb-rerr'), av = modal.querySelector('#pb-ra').value.trim(), amt = av === '' ? null : num(av);
+          if (av !== '' && !(amt >= 0)) { err.textContent = 'Type the amount (0 or more), or leave it empty.'; return; }
+          const r = addRentDay(modal.querySelector('#pb-rg').value, modal.querySelector('#pb-rd').value, modal.querySelector('#pb-ru').value, amt);
+          if (r && r !== 'ok-norent') { err.textContent = r; return; }
+          saveData({ quiet: true }); toast('Rent day added' + (r ? ': set its rent per day (Manage gear → edit) or an amount.' : '.')); again();
+        });
+      } }
+    modal.querySelectorAll('select.pb-ract').forEach(sel => sel.addEventListener('change', () => {
+      const v = sel.value, eq = findEquip(sel.dataset.g), d = sel.dataset.d; sel.value = ''; if (!v || !eq) return;
+      if (v === 'off') {
+        if (!confirm('Take ' + eq.name + ' on ' + formatDate(d) + ' off the bill? It is also unmarked as booked in Rentals.' + (billedDay(eq.id, d) ? ' It was on an approved bill, so the next bill gets a minus correction.' : ''))) return;
+        unmarkBooked(eq, d); if (eq.rentAmt) { delete eq.rentAmt[d]; if (!Object.keys(eq.rentAmt).length) delete eq.rentAmt; }
+        saveData({ quiet: true }); toast('Taken off the bill.'); again(); return;
+      }
+      if (v === 'rate') { if (eq.rentAmt) { delete eq.rentAmt[d]; if (!Object.keys(eq.rentAmt).length) delete eq.rentAmt; } saveData({ quiet: true }); toast('By rent per day again.'); again(); return; }
+      const cell = modal.querySelector('[data-ramt="r:' + d + '|' + eq.id + '"]'); if (!cell) return;
+      const units = v === 'units', cur = units ? bookedUnits(eq, d) : (eq.rentAmt && eq.rentAmt[d] != null ? eq.rentAmt[d] : bookedUnits(eq, d) * (eq.rentRate || 0));
+      cell.innerHTML = '<span style="display:inline-flex;gap:4px;align-items:center"><input type="number" min="' + (units ? 1 : 0) + '"' + (units ? ' max="' + gearQty(eq.id) + '"' : '') + ' inputmode="numeric" class="sb-field pb-rsetin" style="width:88px;text-align:right" value="' + cur + '" aria-label="' + (units ? 'Units' : 'Amount') + ' for this day"><button type="button" class="sb-mini-btn pb-rsetok">✓</button></span>';
+      const inp = cell.querySelector('input'), go = () => {
+        const n = num(inp.value);
+        if (units) { const q = gearQty(eq.id); if (!(n >= 1) || n > q) { toast('Units: 1 to ' + q + '.'); inp.focus(); return; } eq.bookedQty = Object.assign({}, eq.bookedQty || {}); if (n >= q) delete eq.bookedQty[d]; else eq.bookedQty[d] = Math.floor(n); if (!Object.keys(eq.bookedQty).length) delete eq.bookedQty; }
+        else { if (inp.value.trim() === '' || !(n >= 0)) { toast('Type the amount (0 or more).'); inp.focus(); return; } eq.rentAmt = Object.assign({}, eq.rentAmt || {}, { [d]: n }); }
+        saveData({ quiet: true }); toast(eq.name + ' · ' + formatDate(d) + ': ' + (units ? Math.floor(n) + ' unit' + (n > 1 ? 's' : '') : money(n) + ' set by hand') + '.'); again(); };
+      inp.focus(); inp.select(); cell.querySelector('.pb-rsetok').addEventListener('click', go);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') { e.stopPropagation(); again(); } });
     }));
     modal.querySelectorAll('.pb-xdel').forEach(btn => btn.addEventListener('click', () => {
       if (!confirm('Remove this expense from ' + name + '\'s bill?')) return;
@@ -4406,7 +4470,7 @@ body.mh-view-board #mutos-home { display: none; }
     const items = state.equipment.filter(eq => eq.vendor && (!vendor || eq.vendor === vendor));
     const lines = [], noRate = new Set(), unbooked = [];
     items.forEach(eq => {
-      (eq.booked || []).filter(d => d >= from && d <= to).forEach(d => { const u = bookedUnits(eq, d), r = eq.rentRate || 0; if (!r) noRate.add(eq.name); lines.push({ v: eq.vendor, d, eq, u, r, amt: u * r }); });
+      (eq.booked || []).filter(d => d >= from && d <= to).forEach(d => { const u = bookedUnits(eq, d), r = eq.rentRate || 0, man = eq.rentAmt && eq.rentAmt[d] != null ? Number(eq.rentAmt[d]) : null; if (!r && man == null) noRate.add(eq.name); lines.push({ v: eq.vendor, d, eq, u, r: man != null ? (r || man) : r, amt: man != null ? man : u * r, manual: man != null }); });
       // used on a shoot on a day it was not (fully) booked: the vendor may still charge for it
       const days = new Set(); state.events.forEach(ev => { if (isActive(ev) && ev.date >= from && ev.date <= to && allGearIds(ev).includes(eq.id)) days.add(ev.date); });
       days.forEach(d => { const need = unitsNeededOn(eq.id, d), b = bookedUnits(eq, d); if (need > b) unbooked.push({ v: eq.vendor, d, eq, u: need - b }); });
