@@ -38,7 +38,7 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
     const today = window.__boardApi.todayStr();
     for (const ev of st.events) { if (ev.date < today) continue; const a = ev.assignments.find(x => x.memberId && x.gearIds.length); if (!a) continue;
       const other = st.events.find(o => o.id !== ev.id && o.date === ev.date && o.assignments.some(x => x.memberId));
-      if (other) { const gid = a.gearIds[0]; const eq = st.equipment.find(e => e.id === gid); return { ev: ev.id, evName: ev.name, date: ev.date, gid, gname: eq.name, other: other.id }; } }
+      if (other) { const gid = a.gearIds.find(g => { const e = st.equipment.find(x => x.id === g); return e && !/^self$/i.test(e.name); }); if (!gid) continue; /* 'Self' = own kit placeholder, never greyed */ const eq = st.equipment.find(e => e.id === gid); return { ev: ev.id, evName: ev.name, date: ev.date, gid, gname: eq.name, other: other.id }; } }
     return null; });
   ok(!!pick, 'found a shoot with gear and another shoot that day: ' + (pick && pick.gname + ' on ' + pick.date));
   // mark it not available through Manage gear

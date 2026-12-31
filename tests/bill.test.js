@@ -11,7 +11,7 @@ bk.events.forEach(e => docs.set('events/' + e.id, { collection: 'events', id: e.
 bk.shooters.forEach(e => docs.set('shooters/' + e.id, { collection: 'shooters', id: e.id, data: e }));
 (bk.assistants || []).forEach(e => docs.set('assistants/' + e.id, { collection: 'assistants', id: e.id, data: e }));
 (bk.equipment || []).forEach(e => docs.set('gear/' + e.id, { collection: 'gear', id: e.id, data: e }));
-const members = new Map([[OWNER, { email: OWNER, role: 'owner' }]]), crewFeed = new Map(), billReqs = new Map(), crewBills = new Map(), payBills = new Map(), rpcs = [];
+const members = new Map([[OWNER, { email: OWNER, role: 'owner' }]]), crewFeed = new Map(), billReqs = new Map(), crewBills = new Map(), payBills = new Map(), rpcs = [], purchases = new Map(), payOuts = new Map(), bankAccts = new Map([['acc1', { id: 'acc1', name: 'HDFC Current', active: true }]]);
 const RATE_KEYS = ['rateShort', 'rateFull', 'rateShortKit', 'rateFullKit'];
 const money = who => { const m = members.get(who); return !!m && (m.role === 'owner' || m.role === 'coadmin'); };
 async function handle(d, who = OWNER) {
@@ -39,23 +39,29 @@ async function handle(d, who = OWNER) {
       if ([...payBills.values()].some(b => b.person_key === k && b.status === 'pending')) return { data: { error: 'A bill is already waiting for Muto\'s. Wait for it, or withdraw it first.' }, error: null };
       const w = [...billReqs.values()].filter(r => r.person_key === k && r.status === 'pending' && r.kind !== 'accept').length;
       if (!money(who) && w) return { data: { error: w + ' correction request' + (w === 1 ? ' is' : 's are') + ' still waiting. Make the bill after Muto\'s answers, or withdraw them.' }, error: null };
-      const id = 'pb' + (payBills.size + 1); payBills.set(id, { id, person_key: k, name: d.args.p_name, upto: d.args.p_upto, asked_total: d.args.p_total, note: d.args.p_note, status: 'pending', lines: [], paid: {}, made_by: who, made_at: new Date().toISOString() }); return { data: { ok: true, id }, error: null }; }
+      if (/^vendor:/.test(k) && !money(who)) return { data: { error: 'You can only make your own bill.' }, error: null };
+      const id = 'pb' + (payBills.size + 1); payBills.set(id, { id, person_key: k, name: d.args.p_name, upto: d.args.p_upto, asked_total: d.args.p_total, note: d.args.p_note, rent_from: d.args.p_rent_from || null, one_part: /^vendor:/.test(k), status: 'pending', lines: [], paid: {}, paid_txns: {}, made_by: who, made_at: new Date().toISOString() }); return { data: { ok: true, id }, error: null }; }
     if (d.fn === 'pay_bill_withdraw') { const b = payBills.get(d.args.p_id); if (!b || b.status !== 'pending') return { data: { error: 'Muto\'s already answered this bill.' }, error: null }; b.status = 'withdrawn'; return { data: { ok: true }, error: null }; }
     if (d.fn === 'pay_bill_decide') { if (!money(who)) return { data: { error: 'Only the admin approves bills.' }, error: null }; const b = payBills.get(d.args.p_id); if (!b || b.status !== 'pending') return { data: { error: 'Already decided.' }, error: null };
       if (!d.args.p_approve) { if (!String(d.args.p_why || '').trim()) return { data: { error: 'Write why it is declined.' }, error: null }; Object.assign(b, { status: 'declined', why: d.args.p_why, decided_at: new Date().toISOString() }); return { data: { ok: true }, error: null }; }
       if (!Array.isArray(d.args.p_lines) || !d.args.p_lines.length) return { data: { error: 'Nothing to bill up to this date.' }, error: null };
       const no = [...payBills.values()].filter(x => x.person_key === b.person_key && x.no).length + 1;
-      Object.assign(b, { status: 'approved', no, lines: d.args.p_lines, total: d.args.p_total, decided_at: new Date().toISOString() }); return { data: { ok: true, no }, error: null }; }
+      const rent = d.args.p_rent || null, doc = rent && rent.total > 0 ? 'pur' + (purchases.size + 1) : null; if (doc) purchases.set(doc, { id: doc, vendor: rent.vendor, total: rent.total, lines: rent.lines, status: 'open' });   // 086
+      Object.assign(b, { status: 'approved', no, lines: d.args.p_lines, total: d.args.p_total, rent_total: rent ? rent.total : 0, purchase_doc: doc, decided_at: new Date().toISOString() }); return { data: { ok: true, no, purchase: doc }, error: null }; }
     if (d.fn === 'pay_bill_cancel') { if (!money(who)) return { data: { error: 'Only the admin can cancel a bill.' }, error: null }; const b = payBills.get(d.args.p_id);   // 077
       if (!String(d.args.p_why || '').trim()) return { data: { error: 'Write why the bill is cancelled.' }, error: null };
       if (!b || b.status !== 'approved') return { data: { error: 'Only an approved bill can be cancelled.' }, error: null };
       if (Object.keys(b.paid || {}).length) return { data: { error: 'Part of this bill is marked paid, so it stays.' }, error: null };
       Object.assign(b, { status: 'cancelled', cancel_why: d.args.p_why, cancelled_at: new Date().toISOString() }); return { data: { ok: true, no: b.no }, error: null }; }
     if (d.fn === 'pay_bill_paid') { if (!money(who)) return { data: { error: 'Only the admin marks bills paid.' }, error: null }; const b = payBills.get(d.args.p_id);
+      if (b.one_part && d.args.p_part !== 'i1') return { data: { error: 'A vendor bill is paid in full at once.' }, error: null };
+      const share = b.one_part ? b.rent_total : d.args.p_part === 'i1' ? Math.round(b.rent_total * 0.5) : d.args.p_part === 'i2' ? Math.round(b.rent_total * 0.25) : b.rent_total - Math.round(b.rent_total * 0.5) - Math.round(b.rent_total * 0.25);
+      if (d.args.p_paid && b.purchase_doc && share > 0) { if (!d.args.p_account) return { data: { error: 'Pick the account the rent was paid from (Sales desk).' }, error: null }; const tx = 'out' + (payOuts.size + 1); payOuts.set(tx, { id: tx, amount: share, account: d.args.p_account, doc: b.purchase_doc, status: 'ok' }); b.paid_txns = Object.assign({}, b.paid_txns, { [d.args.p_part]: tx }); }
+      if (!d.args.p_paid && (b.paid_txns || {})[d.args.p_part]) { payOuts.get(b.paid_txns[d.args.p_part]).status = 'cancelled'; b.paid_txns = Object.assign({}, b.paid_txns); delete b.paid_txns[d.args.p_part]; }
       if (d.args.p_paid) b.paid = Object.assign({}, b.paid, { [d.args.p_part]: { on: new Date().toISOString().slice(0, 10) } }); else { b.paid = Object.assign({}, b.paid); delete b.paid[d.args.p_part]; } return { data: { ok: true }, error: null }; }
     return { data: null, error: null };
   }
-  const t = d.table === 'docs' ? docs : d.table === 'members' ? members : d.table === 'crew_feed' ? crewFeed : d.table === 'bill_requests' ? billReqs : d.table === 'crew_bills' ? crewBills : d.table === 'pay_bills' ? payBills : new Map();
+  const t = d.table === 'docs' ? docs : d.table === 'members' ? members : d.table === 'crew_feed' ? crewFeed : d.table === 'bill_requests' ? billReqs : d.table === 'crew_bills' ? crewBills : d.table === 'pay_bills' ? payBills : d.table === 'bank_accounts' ? bankAccts : new Map();
   // the 070 rules: rates + payouts only for admin / co-admin; rates never stay on a person record; bills only admin / co-admin / himself
   if (d.table === 'docs' && !money(who)) {
     if (d.op === 'select') d.filters.push(['nin', 'collection', ['rates', 'seasons']]);
@@ -519,6 +525,44 @@ const server = http.createServer((q, s) => { let p = q.url.split('?')[0]; if (p 
     await hp.waitForSelector('[data-need="billreq"]', { timeout: 30000 }).catch(() => null);
     const t = await hp.locator('[data-need="billreq"]').count() ? await hp.locator('[data-need="billreq"]').first().innerText() : '';
     ok(/Bills to approve/.test(t) && /\b2[0-9]\b/.test(t), 'Needs you: "Bills to approve" with the count on a fresh studio page (' + t.replace(/\n/g, ' ') + ')'); await hp.close(); }
+  // 086 (31 Dec 2026, Ravi): rental vendors in Billing & payouts: a vendor of his own (one bill, paid in full) and a vendor who is a shooter (rent on his bill)
+  { const dv1 = '2026-12-10', dv2 = '2026-12-11';
+    await p.evaluate(([nb, d1, d2]) => { const A = window.__boardApi, st = A.state();
+      st.equipment.push({ id: 'vq1', name: 'Test Lens', category: 'Lens', vendor: 'Lens House', rentRate: 1000, booked: [d1, d2], qty: 1 });
+      st.equipment.push({ id: 'vq2', name: 'Test Gimbal', category: 'Gimbal', vendor: nb, rentRate: 500, booked: [d1], qty: 1 });
+      st.equipment.push({ id: 'vq3', name: 'Test Light', category: 'Light', vendor: 'Glow Rentals', booked: [d1], qty: 1 });
+      A.save({ quiet: true }); }, [ids.nb, dv1, dv2]);
+    await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+    await p.evaluate(() => window.__boardApi.openBilling()); await p.waitForSelector('#bl-vendors');
+    const vt = await p.locator('.bl-vrow[data-v="Lens House"]').innerText();
+    ok(/2,000/.test(vt), 'Billing & payouts lists rental vendors: Lens House not billed ₹2,000 (' + vt.replace(/\s+/g, ' ') + ')');
+    const gt = await p.locator('.bl-vrow[data-v="' + ids.nb + '"]').innerText();
+    ok(new RegExp('with ' + ids.nb.split(' ')[0]).test(gt) && /same name/.test(gt), 'a vendor with a shooter\'s name goes on his bill (' + gt.replace(/\s+/g, ' ') + ')');
+    ok(/rent not set/.test(await p.locator('.bl-vrow[data-v="Glow Rentals"]').innerText()), 'a vendor item without rent per day says "rent not set"');
+    const fb = await feed(ids.kb);
+    ok(fb.unbilled.some(l => l.kind === 'rent' && l.amt === 500 && /Gear rent/.test(l.role)), 'the shooter-vendor\'s own bill page has the gear rent line');
+    // the vendor's own bill: first bill asks "Rent from", made and approved, purchase bill made, paid in full from an account
+    await p.click('.bl-vrow[data-v="Lens House"] .bl-prof'); await p.waitForSelector('#pb-make');
+    ok(/Vendor bill · Lens House/.test(await p.locator('.sb-modal').last().innerText()) && await p.locator('.pb-rent').count() === 2, 'Lens House: a vendor bill with its 2 rental days');
+    await p.fill('#pb-rfrom', dv2); await p.dispatchEvent('#pb-rfrom', 'change');
+    ok(/1 lines · ₹1,000/.test(await p.textContent('#pb-uptot')), '"Rent from" leaves out the rent before it (1 line, ₹1,000)');
+    await p.click('#pb-make');
+    let vb; for (let i = 0; i < 40 && !(vb = [...payBills.values()].find(x => x.person_key === 'vendor:Lens House' && x.status === 'approved')); i++) await sleep(150);
+    ok(vb && vb.total === 1000 && vb.one_part && vb.rent_from === dv2 && vb.purchase_doc && purchases.get(vb.purchase_doc).total === 1000 && purchases.get(vb.purchase_doc).vendor === 'Lens House', 'vendor bill approved: ₹1,000, rent from ' + dv2 + ', purchase bill made for Lens House');
+    await p.waitForSelector('[data-bill="' + vb.id + '"] .pb-paid');
+    ok(await p.locator('[data-bill="' + vb.id + '"] .pb-paid').count() === 1 && /Full · ₹1,000/.test(await p.locator('[data-bill="' + vb.id + '"] .pb-parts').innerText()), 'a vendor bill is paid in one part (Full)');
+    await p.click('[data-bill="' + vb.id + '"] .pb-paid');
+    for (let i = 0; i < 30 && !(vb.paid || {}).i1; i++) await sleep(150);
+    const tx = [...payOuts.values()].find(x => x.doc === vb.purchase_doc);
+    ok(vb.paid.i1 && tx && tx.amount === 1000 && tx.account === 'acc1', 'ticking Paid records a Payment Out of ₹1,000 from HDFC Current against the purchase bill');
+    const after = await p.evaluate(() => window.__boardApi.billItems(['vendor:Lens House']).lines.length);
+    ok(after === 0, 'nothing of Lens House is left to bill (the day before "Rent from" stays out)');
+    // link the gimbal vendor away from the shooter → a vendor bill of its own
+    await p.click('#pb-back'); await p.waitForSelector('select.bl-vlink');
+    await p.selectOption('select.bl-vlink[data-v="' + ids.nb + '"]', '-'); await sleep(300);
+    const fb2 = await feed(ids.kb);
+    ok(!fb2.unbilled.some(l => l.kind === 'rent') && /1,000|500/.test(await p.locator('.bl-vrow[data-v="' + ids.nb + '"]').innerText()), '"Own vendor bill": the rent leaves the shooter\'s bill and shows on the vendor row');
+  }
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   await b.close(); server.close();
   console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

@@ -1470,10 +1470,11 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await cr.click('.chip-b[data-dv="mine"]'); await cr.click('[data-d="' + DRV('M 1').id + '"]'); await cr.waitForSelector('.dsub[data-cd="Client 59"]'); await cr.click('.dsub[data-cd="Client 59"]'); await cr.click('.dsub[data-cd="Client 59/Haldi"]'); await cr.waitForSelector('[data-fo="' + raw.id + '"]');
   // 30 Dec 2026 (085, Ravi): whoever holds a drive only ADDS data; changing, copying, moving or deleting what is there = admin / manager
   ok(!(await cr.$('#dsel')), 'a holder gets no Select (no copy, move, rename or delete)');
-  await cr.click('#dmore'); const hm = await cr.$$eval('.dmenu [data-m]', b => b.map(x => x.dataset.m)); await cr.keyboard.press('Escape');
+  const shut = async () => { for (let i = 0; i < 10 && await cr.$('.dmenu'); i++) { await cr.keyboard.press('Escape'); await cr.waitForTimeout(150); } };
+  await cr.click('#dmore'); await cr.waitForSelector('.dmenu [data-m]'); const hm = await cr.$$eval('.dmenu [data-m]', b => b.map(x => x.dataset.m)); await shut();
   ok(hm.includes('add') && hm.includes('newfolder'), '… but ⋯ still has New folder and Add data here');
   await cr.click('[data-fo="' + raw.id + '"]'); await cr.waitForSelector('#fmore'); await cr.click('#fmore');
-  const fm = await cr.$$eval('.dmenu [data-m]', b => b.map(x => x.dataset.m)); await cr.keyboard.press('Escape');
+  await cr.waitForSelector('.dmenu').catch(() => null); const fm = await cr.$$eval('.dmenu [data-m]', b => b.map(x => x.dataset.m)); await shut();
   ok(!fm.some(k => ['edit', 'copy', 'move', 'rename', 'delete'].includes(k)), 'a line already on his drive is view only for him: ' + fm.join(', '));
   { // the office moves it instead (same result the later checks use)
     const id = crypto.randomUUID(); T.drive_items.set(id, Object.assign({}, raw, { id, drive: DRV('M 5').id, from_item: raw.id, removed_at: null, removed_why: null, moved_to: null }));

@@ -14,7 +14,7 @@ window.MutosBill = function (o) {
   const billsOf = () => (o.getBills && o.getBills()) || [];
   const partsOf = b => [0.5, 0.25, 0.25].map((sh, n) => ({ i: 'i' + (n + 1), pct: sh * 100, amt: n < 2 ? Math.round(b.total * sh) : Math.round(b.total) - Math.round(b.total * 0.5) - Math.round(b.total * 0.25), paid: !!(b.paid || {})['i' + (n + 1)] }));
   const dueOf = b => b.status === 'approved' ? partsOf(b).filter(x => !x.paid).reduce((n, x) => n + x.amt, 0) : 0;
-  const lineType = l => l.kind === 'shoot' ? (/^full/.test(l.type || '') ? 'Full' : 'Short') + (/\+(\d+)/.test(l.type || '') ? ' + ' + l.type.split('+')[1] + ' short' : '') : l.kind === 'exp' ? 'Expense · ' + (l.type || '') : 'Correction';
+  const lineType = l => l.kind === 'rent' ? 'Gear rent' : l.kind === 'shoot' ? (/^full/.test(l.type || '') ? 'Full' : 'Short') + (/\+(\d+)/.test(l.type || '') ? ' + ' + l.type.split('+')[1] + ' short' : '') : l.kind === 'exp' ? 'Expense · ' + (l.type || '') : 'Correction';
   function sheet(html) {
     const bg = document.createElement('div'); bg.className = 'sheet-bg';
     bg.innerHTML = '<div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
@@ -57,6 +57,7 @@ window.MutosBill = function (o) {
       bills.filter(b => b.status === 'cancelled' && (!done[0] || b.cancelled_at > done[0].made_at)).slice(0, 1).map(b => '<div class="bwait no"><div><b>Bill ' + b.no + ' cancelled</b><small>Muto\'s: ' + esc(b.cancel_why || '') + ' · its shoots are back in "not billed yet"</small></div></div>').join('');
     $('bl-rows').innerHTML = rows.map(r => {
       const amt = (r.kind === 'shoot' && r.rate == null) ? '—' : (r.amt < 0 ? '−' + inr(-r.amt) : inr(r.amt));
+      if (r.kind === 'rent') return '<div class="brow bexp brent" data-brow="' + esc(r.k) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>Gear rent' + (r.rate ? ' · ' + (r.u > 1 ? r.u + ' × ' : '') + inr(r.rate) + '/day' : ' · rent not set yet') + '</span></div><div class="ba">' + amt + '</div><span class="bm" aria-hidden="true"></span></div>';
       if (r.kind === 'exp') return '<div class="brow bexp" data-brow="' + esc(r.k) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>Expense</span></div><div class="ba">' + amt + '</div><span class="bm" aria-hidden="true"></span></div>';
       if (r.kind === 'adj') return '<div class="brow badj" data-brow="' + esc(r.k) + '"><div class="bd">' + esc(dayName(r.date)) + '</div><div class="bn"><b>' + esc(r.shoot) + '</b><span>' + (r.gone ? 'Billed before, now taken off' : 'Billed ' + inr(r.was) + ', now ' + inr(r.now)) + '</span></div><div class="ba">' + amt + '</div><span class="bm" aria-hidden="true"></span></div>';
       const rq = pend.filter(q => q.event_id === r.id);
@@ -94,7 +95,7 @@ window.MutosBill = function (o) {
     const q = s => bg.querySelector(s);
     const pick = () => { const d = q('#mb-d').value || t; return rows.filter(r => r.date <= d); };
     const draw = () => { const l = pick(), tot = l.reduce((n, r) => n + (r.amt || 0), 0), miss = l.some(r => r.kind === 'shoot' && r.rate == null);
-      q('#mb-sum').innerHTML = l.length ? '<div class="bline"><span>' + l.filter(r => r.kind === 'shoot').length + ' shoots' + (l.some(r => r.kind === 'exp') ? ' · ' + l.filter(r => r.kind === 'exp').length + ' expenses' : '') + (l.some(r => r.kind === 'adj') ? ' · ' + l.filter(r => r.kind === 'adj').length + ' corrections' : '') + '</span><b>' + inr(tot) + '</b></div><small class="sub">Paid in 3 parts: 50% · 25% · 25%</small>' + (miss ? '<small class="sub">Some rates are not set yet: Muto\'s fills them before approving.</small>' : '') : '<p class="empty">Nothing to bill up to this date.</p>';
+      q('#mb-sum').innerHTML = l.length ? '<div class="bline"><span>' + l.filter(r => r.kind === 'shoot').length + ' shoots' + (l.some(r => r.kind === 'exp') ? ' · ' + l.filter(r => r.kind === 'exp').length + ' expenses' : '') + (l.some(r => r.kind === 'rent') ? ' · ' + l.filter(r => r.kind === 'rent').length + ' gear rent days' : '') + (l.some(r => r.kind === 'adj') ? ' · ' + l.filter(r => r.kind === 'adj').length + ' corrections' : '') + '</span><b>' + inr(tot) + '</b></div><small class="sub">Paid in 3 parts: 50% · 25% · 25%</small>' + (miss ? '<small class="sub">Some rates are not set yet: Muto\'s fills them before approving.</small>' : '') : '<p class="empty">Nothing to bill up to this date.</p>';
       return { l, tot }; };
     q('#mb-d').addEventListener('change', draw); draw();
     q('#mb-go').addEventListener('click', async () => {
