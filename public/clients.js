@@ -2,7 +2,7 @@
 // time, venue, address, contact and notes (public/client.html). The board keeps their function list up to date (client_feed).
 (function () {
   const app = window.mutosApp;
-  let api = null, links = [], itin = [], applied = [], lastSig = new Map(), bookings = [], payments = [], packages = [], claims = [], dels = [], accounts = [], reqs = [], reviewJobs = [], peopleList = [];
+  let api = null, links = [], itin = [], applied = [], lastSig = new Map(), bookings = [], payments = [], packages = [], claims = [], dels = [], accounts = [], reqs = [], reqJobs = [], reviewJobs = [], peopleList = [];
   const sup = () => window.__mutosRole === 'supervisor'; // supervisor: Gmails, WhatsApp, answers, editing the form; no money
   const inr = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
   const KIND_LABELS = [['reel', 'Reel'], ['teaser', 'Teaser'], ['trailer', 'Trailer'], ['highlight', 'Highlight film'], ['full', 'Full film'], ['top', 'Top selection'], ['lr', 'LR edit'], ['album_sel', 'Album selection'], ['album', 'Album design'], ['other', 'Other']];
@@ -79,7 +79,11 @@
     links = l.data || []; itin = i.error ? [] : (i.data || []);
     applied = g.error ? [] : (g.data || []);
     bookings = b.error ? [] : (b.data || []); payments = p.error ? [] : (p.data || []); packages = k.error ? [] : (k.data || []);
-    if (studio) { claims = x.error ? [] : (x.data || []); dels = d.error ? [] : (d.data || []); accounts = a.error ? [] : (a.data || []); reqs = rq.error ? [] : (rq.data || []); reviewJobs = rv.error ? [] : (rv.data || []); peopleList = pp.error ? [] : (pp.data || []); }
+    if (studio) { claims = x.error ? [] : (x.data || []); dels = d.error ? [] : (d.data || []); accounts = a.error ? [] : (a.data || []); reqs = rq.error ? [] : (rq.data || []); reviewJobs = rv.error ? [] : (rv.data || []); peopleList = pp.error ? [] : (pp.data || []);
+      // the jobs of clients with requests, so a request can go to that job's editor (087)
+      const keys = [...new Set(reqs.filter(r => r.status === 'new' || r.status === 'seen' || r.job).map(r => r.wedding_key))].slice(0, 150);
+      const jr = keys.length ? await safe(c.from('work_jobs').select('id, wedding_key, title, kind, status, assignee, round, delivery').in('wedding_key', keys).limit(1000)) : null;
+      reqJobs = jr && !jr.error ? (jr.data || []) : []; }
   }
   const ACC_KEY = 'mutos-pay-account';
   const lastAcc = () => { try { return localStorage.getItem(ACC_KEY) || ''; } catch (e) { return ''; } };
@@ -250,9 +254,35 @@
     '<b>' + esc(r.what) + '</b> <span class="pill ' + (r.status === 'done' ? 'ok' : r.status === 'declined' ? 'no' : 'wait') + '" style="font-size:11px">' + esc(RQW[r.status] || r.status) + '</span>' +
     (r.note ? '<br><span class="sb-manage-sub">' + esc(r.note) + '</span>' : '') + (r.reply ? '<br><span class="sb-manage-sub">You answered: ' + esc(r.reply) + '</span>' : '') +
     '<br><span class="sb-manage-sub">' + esc(r.by_email) + ' · ' + esc(new Date(r.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '</span>' +
+    reqJobHtml(r) +
     (r.status === 'new' || r.status === 'seen' ? '<div class="sb-btn-row" style="margin-top:6px;align-items:center"><input class="sb-field rq-reply" placeholder="Answer for the client (optional)" maxlength="300" style="flex:1 1 180px" data-nosuggest>' +
       '<button type="button" class="sb-btn-sm" data-rqs="done">Done ✓</button>' + (r.status === 'new' ? '<button type="button" class="sb-btn-sm secondary" data-rqs="seen">Seen</button>' : '') + '<button type="button" class="sb-btn-sm secondary" data-rqs="declined">Not possible</button></div>' : '') + '</div>';
+  // 087: which editor sees the request: the job it is tied to (the client picked the service, or you pick the job here)
+  const JOBW = { todo: 'To do', editing: 'Editing', rendered: 'Rendered', sent: 'Sent to client', changes: 'Changes asked', final: 'Final', paused: 'Paused' };
+  const rqJobLabel = j => (j.title || j.kind) + ' · ' + ((peopleList.find(p => p.id === j.assignee) || {}).name || 'nobody assigned') + ' · ' + (JOBW[j.status] || j.status) + (j.round > 1 ? ' · round ' + j.round : '');
+  function reqJobHtml(r) {
+    const mine = reqJobs.filter(j => j.wedding_key === r.wedding_key), j = r.job && reqJobs.find(x => x.id === r.job);
+    if (!mine.length && !r.job) return '';
+    const open = r.status === 'new' || r.status === 'seen';
+    return '<div class="rq-job" style="margin-top:6px">' + (j ? '<span class="sb-manage-sub">🎬 Editor sees it: <b>' + esc(rqJobLabel(j)) + '</b></span>' +
+        (open && ['sent', 'final', 'rendered'].includes(j.status) ? ' <button type="button" class="sb-btn-sm" data-rqre="' + esc(j.id) + '">Reopen job for changes</button>' : '') : '') +
+      (open ? '<div class="sb-btn-row" style="margin-top:4px;align-items:center"><select class="sb-field" data-rqjob style="flex:1 1 220px"><option value="">' + (r.job ? 'Not for an editor (untie)' : 'Send to an editor: pick the job…') + '</option>' +
+        mine.map(x => '<option value="' + esc(x.id) + '"' + (x.id === r.job ? ' selected' : '') + (x.assignee ? '' : ' disabled') + '>' + esc(rqJobLabel(x)) + '</option>').join('') + '</select></div>' : '') + '</div>';
+  }
   function wireReqs(modal, after) {
+    modal.querySelectorAll('.rq-row [data-rqjob]').forEach(sel => sel.addEventListener('change', async () => {
+      const row = sel.closest('.rq-row'), c = await app.client();
+      const { data, error } = await c.rpc('client_request_link', { p_id: row.dataset.rq, p_job: sel.value || null });
+      if (error || !data || data.error) { api.toast(error ? (/client_request_link/.test(error.message) ? 'Run update 087 first.' : error.message) : data.error); return; }
+      api.toast(sel.value ? 'Sent to the editor. It shows on his job in My work, with everything the client wrote.' : 'Untied: the editor no longer sees it.');
+      (window.MutosWork ? window.MutosWork.notifyJobs(c) : c.auth.getSession().then(ss => { const t = ss && ss.data && ss.data.session && ss.data.session.access_token; if (t) return fetch('/api/notify-jobs', { method: 'POST', headers: { Authorization: 'Bearer ' + t } }); })).catch(() => {});
+      await load(); after();
+    }));
+    modal.querySelectorAll('.rq-row [data-rqre]').forEach(b => b.addEventListener('click', async () => {
+      const c = await app.client(), { error } = await c.from('work_jobs').update({ status: 'changes' }).eq('id', b.dataset.rqre);
+      if (error) { api.toast(error.message); return; }
+      api.toast('Job reopened: Changes asked, next round. The editor sees it on My work.'); await load(); after();
+    }));
     modal.querySelectorAll('.rq-row [data-rqs]').forEach(b => b.addEventListener('click', async () => {
       const row = b.closest('.rq-row'), reply = row.querySelector('.rq-reply').value.trim();
       const c = await app.client(), { data, error } = await c.rpc('client_request_set', { p_id: row.dataset.rq, p_status: b.dataset.rqs, p_reply: reply || null });

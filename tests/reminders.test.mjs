@@ -199,6 +199,9 @@ ok(b.title === '2 shoots tomorrow' && b.body.includes('Please confirm'), 'two sh
   const t = jobNoticeText({ title: 'Reel 2', client: 'Sharma Wedding', due: ist(4) }, ist(0));
   ok(t.title === 'New job: Reel 2 · Sharma Wedding' && /^Due \d+ \w+ · Open My work/.test(t.body), 'words: "New job: Reel 2 · Sharma Wedding" · "Due 30 Dec · Open My work to start."');
   ok(/^Overdue since/.test(jobNoticeText({ title: 'X', due: ist(-2) }, ist(0)).body), 'a due date already past says so');
+  // 087: a client's change request reaches the job's editor
+  const tc = jobNoticeText({ kind: 'changes', title: 'Reel 1', client: 'Kapoor', note: 'Use the song we sent' }, ist(0));
+  ok(tc.title === 'Client asked for changes: Reel 1 · Kapoor' && /"Use the song we sent"/.test(tc.body) && /My work/.test(tc.body), 'change request words: "Client asked for changes: Reel 1 · Kapoor" · the client\'s words');
 }
 // work finished by editors (080): one message to the admin, co-admin and managers, marked sent
 {

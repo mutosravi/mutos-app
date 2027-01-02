@@ -335,22 +335,34 @@
       '<a class="pillbtn light bill-go" href="/bill.html?t=' + encodeURIComponent(b.token) + '" target="_blank" rel="noopener">Open ›</a></div>').join('') + '</div>';
   // "Need something?": call / WhatsApp Muto's, ask for a service, and the answers (044)
   const RQ = ['Extra album', 'More edited photos', 'Another copy of the film', 'Pendrive / hard drive copy', 'Another shoot', 'Something else'];
+  // 087 (2 Jan 2027, Ravi): changes to one of their photos & films go to that service's editor too
+  const CHG = 'Changes to photos / films';
+  const chgList = () => (after && after.deliveries || []).filter(d => !d.hidden && (d.link || d.has_link || ['ready', 'delivered', 'uploading'].includes(d.status)));
+  let reqPick = { what: '', del: '' };
   const RQS = { new: ['wait', 'Sent'], seen: ['wait', 'Muto\'s is looking'], done: ['ok', 'Done'], declined: ['no', 'Not possible'] };
   function helpCard() {
     const ph = phoneNo(), reqs = (extras && extras.requests) || [];
     return '<div class="sechead2">Need something?</div>' + fcard('help', ' sec', '<span class="txt"><h2>Call Muto\'s or ask for more</h2><span class="meta">' + (reqs.length ? reqs.length + ' request' + (reqs.length > 1 ? 's' : '') + ' sent' : 'Changes, an extra album, more photos…') + '</span></span><span class="go ok">Open</span>',
       (ph ? '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="pillbtn" id="call-m" href="tel:' + esc(telOf(ph)) + '">Call Muto\'s</a><a class="pillbtn light" id="wa-m" href="https://wa.me/' + esc(waOf(ph)) + '" target="_blank" rel="noopener">WhatsApp Muto\'s</a></div>' : '<p class="meta" style="margin:0">For changes, please call Muto\'s.</p>') +
       (reqs.length ? '<div class="dls" style="margin-top:12px">' + reqs.map(r => '<div class="dl"><div><b>' + esc(r.what) + '</b>' + (r.note ? '<div class="meta">' + esc(r.note) + '</div>' : '') + (r.reply ? '<div class="meta" style="color:var(--ink)">Muto\'s: ' + esc(r.reply) + '</div>' : '') + '</div><span class="dst ' + (RQS[r.status] || RQS.new)[0] + '">' + (RQS[r.status] || RQS.new)[1] + '</span></div>').join('') + '</div>' : '') +
-      (preview || studio || !extras ? '' : '<div class="grid" style="margin-top:12px" id="req-form"><label class="wide">Ask Muto\'s for<select class="in" id="req-what">' + RQ.map(x => '<option>' + esc(x) + '</option>').join('') + '</select></label>' +
-        '<label class="wide">A few words<textarea class="in" id="req-note" rows="2" maxlength="500" placeholder="e.g. 2 more albums of 30 sheets for the grandparents"></textarea></label>' +
+      (preview || studio || !extras ? '' : '<div class="grid" style="margin-top:12px" id="req-form"><label class="wide">Ask Muto\'s for<select class="in" id="req-what">' + (chgList().length ? [CHG] : []).concat(RQ).map(x => '<option' + (x === reqPick.what ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>' +
+        (chgList().length ? '<label class="wide" id="req-delw"' + ((reqPick.what || CHG) === CHG ? '' : ' hidden') + '>Which one<select class="in" id="req-del">' + chgList().map(d => '<option value="' + esc(d.id) + '"' + (d.id === reqPick.del ? ' selected' : '') + '>' + esc(d.title) + '</option>').join('') + '</select></label>' : '') +
+        '<label class="wide">A few words<textarea class="in" id="req-note" rows="3" maxlength="500" placeholder="e.g. 2 more albums of 30 sheets for the grandparents"></textarea></label>' +
         '<button type="button" class="pillbtn wide" id="req-send">Send request</button></div>') + doneBtn);
   }
   async function sendRequest() {
     const btn = $('req-send'); btn.disabled = true; btn.textContent = 'Sending…';
-    const { data, error } = await c.rpc('client_request', { p_token: token, p_what: $('req-what').value, p_note: $('req-note').value.trim() });
+    const isChg = $('req-what').value === CHG, del = isChg && $('req-del') ? $('req-del').value : null;
+    if (isChg && $('req-note').value.trim().length < 5) { toast('Write what you would like us to change: which photos (numbers) or which part of the film, and how.', true); btn.disabled = false; btn.textContent = 'Send request'; $('req-note').focus(); return; }
+    let { data, error } = await c.rpc('client_request', { p_token: token, p_what: $('req-what').value, p_note: $('req-note').value.trim(), p_delivery: del });
+    if (error && /client_request|function|p_delivery/i.test(error.message)) {   // before 087: same request without the link to the service
+      const d = chgList().find(x => x.id === del);
+      ({ data, error } = await c.rpc('client_request', { p_token: token, p_what: isChg ? ('Changes: ' + (d ? d.title : 'photos / films')).slice(0, 80) : $('req-what').value, p_note: $('req-note').value.trim() }));
+    }
     if (error || !data || data.error) { alert(error ? error.message : data.error); btn.disabled = false; btn.textContent = 'Send request'; return; }
     try { const ss = await c.auth.getSession(); const tok = ss && ss.data && ss.data.session && ss.data.session.access_token; if (tok) fetch('/api/notify-request', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ request: data.id }) }).catch(() => {}); } catch (e) {}
-    await loadExtras(); openKey = 'help'; render();
+    reqPick = { what: '', del: '' };
+    await loadExtras(); openKey = 'help'; render(); toast(isChg ? 'Sent. Muto\'s and your editor can see it.' : 'Sent to Muto\'s.');
   }
   function render() {
     const over = fns.length > 0 && fns.every(f => isPast(f.date)) && !ans.extra.some(a => !a.date || !isPast(a.date));   // the whole booking is over
@@ -441,7 +453,8 @@
               '<a class="pillbtn light dl-wa" href="https://wa.me/?text=' + encodeURIComponent(kwikShare(d)) + '" target="_blank" rel="noopener">Share on WhatsApp</a></span>' : (window.MutosDownload && MutosDownload.driveLink(d.link)
                 ? '<span class="dl-acts"><button type="button" class="pillbtn dl-all" data-dlid="' + esc(d.id) + '">⬇ Download all</button><a class="pillbtn light dl-go dl-gd" href="' + esc(d.link) + '" target="_blank" rel="noopener">Open in Google Drive</a><button type="button" class="pillbtn light dl-copy" data-copy="' + esc(d.link) + '">Copy link</button></span>'
                 : '<span class="dl-acts"><a class="pillbtn dl-go" href="' + esc(d.link) + '" target="_blank" rel="noopener">Open ›</a><button type="button" class="pillbtn light dl-copy" data-copy="' + esc(d.link) + '">Copy link</button></span>')) + expNote(d.expires_on)
-            : d.has_link ? '<span class="meta dl-lock">🔒 Opens at 90% paid</span>' + expNote(d.expires_on) : '') + '</div>').join('') + '</div>' + doneBtn);
+            : d.has_link ? '<span class="meta dl-lock">🔒 Opens at 90% paid</span>' + expNote(d.expires_on) : '') +
+          (!d.hidden && !preview && !studio && extras && chgList().some(x => x.id === d.id) ? '<button type="button" class="x dl-chg" data-chg="' + esc(d.id) + '" style="grid-column:1/-1;justify-self:start">✎ Ask for changes</button>' : '') + '</div>').join('') + '</div>' + doneBtn);
     }
     if (bk) afH += '<div class="sechead2">Your package</div>' + fcard('pkg', ' sec', '<span class="txt"><h2>' + (bk.package && bk.package !== 'Custom' ? esc(bk.package) : 'Package') + '</h2><span class="meta">Paid ' + inr(bk.paid) + ' of ' + inr(bk.total) + (bk.pending > 0 ? ' · ' + inr(bk.pending) + ' pending' : '') + '</span></span><span class="go ok">View</span>',
       ((bk.items || []).length ? '<ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6">' + bk.items.map(it => '<li>' + esc(KL[it.kind] || it.kind) + (it.per === 'function' ? ' for each function' : '') + (it.note ? ' · ' + esc(it.note) : '') + '</li>').join('') + '</ul>' : '') +
@@ -481,6 +494,8 @@
     on('pay-open', () => { $('pay-form').hidden = false; $('pay-open').hidden = true; $('pay-amt').focus(); });
     on('pay-send', sendPay);
     on('req-send', sendRequest);
+    { const w = $('req-what'); if (w) w.addEventListener('change', () => { const x = $('req-delw'); if (x) x.hidden = w.value !== CHG; $('req-note').placeholder = w.value === CHG ? 'e.g. Photo numbers 112, 145: skin softer. Trailer: use the song we sent on WhatsApp.' : 'e.g. 2 more albums of 30 sheets for the grandparents'; }); if (w && w.value === CHG) $('req-note').placeholder = 'e.g. Photo numbers 112, 145: skin softer. Trailer: use the song we sent on WhatsApp.'; }
+    $('list').querySelectorAll('.dl-chg').forEach(b => b.addEventListener('click', () => { reqPick = { what: CHG, del: b.dataset.chg }; openKey = 'help'; render(); const n = $('req-note'); if (n) { n.scrollIntoView({ block: 'center', behavior: 'smooth' }); n.focus(); } }));
     { const ph = $('pay-ph'); if (ph) ph.addEventListener('change', () => { $('pay-phl').textContent = ph.files[0] ? '✓ ' + ph.files[0].name : '＋ Payment screenshot (optional)'; }); }
     on('add-c', () => { ans.contacts.push({}); openKey = 'contacts'; render(); const r = document.querySelectorAll('#sec-contacts .ppl'); r[r.length - 1].querySelector('input').focus(); });
     on('add-v', () => { ans.vip.push({}); openKey = 'vip'; render(); const r = document.querySelectorAll('#sec-vip .vip'); r[r.length - 1].scrollIntoView({ block: 'center' }); });

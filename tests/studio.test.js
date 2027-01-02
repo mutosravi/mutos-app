@@ -240,11 +240,29 @@ function rpc(fn, a, e) {
     const fam = l.emails.includes(e);
     if (fn === 'client_request') {
       if (!fam) return { data: { error: 'Only the family\'s registered Gmail can ask for a service.' }, error: null };
-      const id = crypto.randomUUID(); T.client_requests.set(id, { id, wedding_key: l.wedding_key, what: a.p_what, note: a.p_note || null, status: 'new', reply: null, by_email: e, at: new Date().toISOString() });
-      return { data: { ok: true, id }, error: null };
+      // 087: a change request on one of their services is tied to that service's job
+      let what = a.p_what, job = null, delivery = null;
+      if (a.p_delivery) {
+        const d = T.client_deliveries.get(a.p_delivery); if (!d || d.wedding_key !== l.wedding_key || d.hidden) return { data: { error: 'Pick which of your photos & films this is about.' }, error: null };
+        if (String(a.p_note || '').trim().length < 5) return { data: { error: 'Write what you would like us to change.' }, error: null };
+        what = 'Changes: ' + d.title; delivery = d.id; job = ([...T.work_jobs.values()].find(j => j.delivery === d.id) || {}).id || null;
+      }
+      const id = crypto.randomUUID(); T.client_requests.set(id, { id, wedding_key: l.wedding_key, what, note: a.p_note || null, status: 'new', reply: null, by_email: e, at: new Date().toISOString(), delivery, job });
+      return { data: { ok: true, id, job: !!job }, error: null };
     }
     if (!fam && !staff(e) && role(e) !== 'supervisor') return { data: { error: 'Only the family\'s registered Gmail can see this.' }, error: null };
     return { data: { studio: "Muto's Films", phone: '+919876500000', bills: (BILLDOCS[l.wedding_key] || []), requests: [...T.client_requests.values()].filter(r => r.wedding_key === l.wedding_key).reverse() }, error: null };
+  }
+  if (fn === 'client_request_link') {
+    if (!staff(e)) return { data: { error: 'Only the admin or a manager can send a request to an editor.' }, error: null };
+    const r = T.client_requests.get(a.p_id), j = a.p_job && T.work_jobs.get(a.p_job); if (!r) return { data: { error: 'Unknown request.' }, error: null };
+    if (a.p_job && (!j || j.wedding_key !== r.wedding_key)) return { data: { error: 'That job is not for this client.' }, error: null };
+    if (j && !j.assignee) return { data: { error: 'Nobody is assigned to that job yet. Assign an editor first.' }, error: null };
+    r.job = a.p_job || null; return { data: { ok: true }, error: null };
+  }
+  if (fn === 'my_job_requests') {
+    const me = [...T.people.values()].find(p => p.email === e); if (!me) return { data: [], error: null };
+    return { data: [...T.client_requests.values()].filter(r => r.job && (T.work_jobs.get(r.job) || {}).assignee === me.id).map(r => ({ id: r.id, job: r.job, what: r.what, note: r.note, status: r.status, reply: r.reply, at: r.at, service: (T.client_deliveries.get(r.delivery) || {}).title || null, link: (T.client_deliveries.get(r.delivery) || {}).link || null })), error: null };
   }
   if (fn === 'client_request_set') {
     if (!staff(e)) return { data: { error: 'Only the admin or the manager can answer a request.' }, error: null };
@@ -1878,6 +1896,40 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
     await fam.reload(); await fam.waitForSelector('#over-note'); await fam.click('[data-open="help"]');
     ok(/Done/.test(await fam.textContent('[data-card="help"]')) && /Ordered, ready in 2 weeks/.test(await fam.textContent('[data-card="help"]')), 'the family sees "Done" and the answer');
     if (process.env.SHOTS) await fam.screenshot({ path: path.join(SHOTS, 'client-over.png'), fullPage: true });
+    { // 087 (2 Jan 2027, Ravi): a client's change request on a service reaches that job's editor, also after the job was sent
+      const cd = crypto.randomUUID(), cj = crypto.randomUUID();
+      T.client_deliveries.set(cd, { id: cd, wedding_key: wed.key, title: 'Highlight film', status: 'delivered', sort: 11, link: 'https://example.com/highlight', note: null });
+      T.work_jobs.set(cj, { id: cj, wedding_key: wed.key, wedding_title: wed.title, kind: 'highlight', title: 'Highlight film', assignee: PP('Hamza').id, status: 'sent', progress: 100, count_done: 0, round: 1, event_ids: [], delivery: cd });
+      await fam.reload(); await fam.waitForSelector('#over-note'); await fam.click('[data-open="deliv"]');
+      await fam.click('.dl-chg[data-chg="' + cd + '"]'); await fam.waitForSelector('#req-del');
+      ok(await fam.$eval('#req-what', s => s.value) === 'Changes to photos / films' && await fam.$eval('#req-del', s => s.value) === cd, '"✎ Ask for changes" on a service opens the request form with that service picked');
+      await fam.fill('#req-note', 'ok'); await fam.click('#req-send'); await fam.waitForTimeout(300);
+      ok(![...T.client_requests.values()].some(r => r.delivery === cd), 'a change request needs a few words (refused, nothing sent)');
+      await fam.fill('#req-note', 'Use the song we sent on WhatsApp. Cut the long speech.'); await fam.click('#req-send');
+      await fam.waitForFunction(() => /Changes: Highlight film/.test((document.querySelector('[data-card="help"]') || {}).textContent || ''));
+      const cr1 = [...T.client_requests.values()].find(r => r.delivery === cd);
+      ok(cr1 && cr1.what === 'Changes: Highlight film' && cr1.job === cj, 'the request is saved as "Changes: Highlight film", tied to its job');
+      await cr.goto(B + '/mywork.html'); await cr.waitForSelector('.job[data-j="' + cj + '"] .creqs');
+      const card = await cr.textContent('.job[data-j="' + cj + '"]');
+      ok(/The client asked for changes/.test(card) && /Use the song we sent on WhatsApp\. Cut the long speech\./.test(card) && /Highlight film/.test(card) && await cr.$eval('.job[data-j="' + cj + '"]', x => x.classList.contains('chg')),
+        'Hamza sees it on the job in My work (the job was already sent): the client\'s words, the service, marked red');
+      ok((await cr.$$eval('.job', x => x.map(y => y.dataset.j)))[0] === cj, 'a job with a client\'s request comes first');
+      await owner.evaluate(() => window.MUTOS_CLIENTS.requests()); await owner.waitForSelector('#rq-list .rq-row[data-rq="' + cr1.id + '"]');
+      ok(/Editor sees it: Highlight film · Hamza/.test(await owner.textContent('.rq-row[data-rq="' + cr1.id + '"]')), 'admin: the request says which editor sees it');
+      await owner.click('.rq-row[data-rq="' + cr1.id + '"] [data-rqre]');
+      await owner.waitForFunction(() => /Job reopened/.test((document.getElementById('sb-toast') || {}).textContent || ''));
+      ok(T.work_jobs.get(cj).status === 'changes', '"Reopen job for changes" puts the job back to Changes asked');
+      // an older request without a service: the admin sends it to the job's editor
+      const oid = crypto.randomUUID(); T.client_requests.set(oid, { id: oid, wedding_key: wed.key, what: 'Something else', note: 'Trailer: colour warmer please', status: 'new', reply: null, by_email: FAM, at: new Date().toISOString() });
+      await owner.evaluate(() => window.MUTOS_CLIENTS.requests()); await owner.waitForSelector('.rq-row[data-rq="' + oid + '"] [data-rqjob]');
+      await owner.selectOption('.rq-row[data-rq="' + oid + '"] [data-rqjob]', cj);
+      await owner.waitForFunction(() => /Sent to the editor/.test((document.getElementById('sb-toast') || {}).textContent || ''));
+      ok(T.client_requests.get(oid).job === cj, 'an older request is sent to the editor by picking the job');
+      await cr.reload(); await cr.waitForSelector('.job[data-j="' + cj + '"] .creqs');
+      ok(/colour warmer please/.test(await cr.textContent('.job[data-j="' + cj + '"]')), 'Hamza now sees that one too');
+      for (let i = 0; i < 3 && await owner.$('.sb-modal-overlay'); i++) { await owner.keyboard.press('Escape'); await owner.waitForTimeout(150); }
+      T.client_requests.delete(oid); T.client_requests.delete(cr1.id); T.work_jobs.delete(cj); T.client_deliveries.delete(cd);
+    }
     T.client_feed.get(wed.key).data.functions.forEach((x, i) => { x.date = keepDates[i]; }); delete BILLDOCS[wed.key];
     await fam.reload(); await fam.waitForSelector('[data-open="contacts"]');
   }
