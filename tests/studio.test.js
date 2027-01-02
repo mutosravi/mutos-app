@@ -863,11 +863,13 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await st.click('.tab[data-tab="req"]'); await st.click('[data-new="advance"]'); await st.fill('#r-amt', '40000'); await st.click('.sheet #go'); await st.waitForTimeout(300);
   ok([...T.att_requests.values()].length === 0, 'advance above one month\'s salary not sent');
   await st.fill('#r-amt', '12000'); await st.fill('#r-why', 'Bike repair'); await st.click('.sheet #go'); await st.waitForTimeout(400);
-  await st.click('[data-new="leave"]'); await st.fill('#r-day', istDay(3)); await st.fill('#r-why', 'Family function'); await st.click('.sheet #go'); await st.waitForTimeout(300);
-  ok([...T.att_requests.values()].length === 1 && /20 days notice/.test(await st.textContent('#r-hint')) && await st.$('.sheet #go'), '2027 rules: leave 3 days ahead is refused (20 days notice), the form stays');
+  await st.click('[data-new="leave"]'); await st.fill('#r-day', istDay(0)); await st.dispatchEvent('#r-day', 'change'); await st.fill('#r-why', 'Family function'); await st.click('.sheet #go'); await st.waitForTimeout(300);
+  ok([...T.att_requests.values()].length === 1 && /at least a day before/.test(await st.textContent('#r-hint')), '091: same-day leave is refused (ask a day before; today only as an Emergency)');
+  await st.fill('#r-day', istDay(3)); await st.fill('#r-to', istDay(6)); await st.dispatchEvent('#r-to', 'change'); await st.click('.sheet #go'); await st.waitForTimeout(300);
+  ok([...T.att_requests.values()].length === 1 && /days in a row: needs 20 days notice/.test(await st.textContent('#r-hint')) && await st.$('.sheet #go'), '091: 3+ days in a row, 3 days ahead: refused (20 days notice), the form stays');
   await st.check('#r-emg'); await st.fill('#r-why', 'x'); await st.click('.sheet #go'); await st.waitForTimeout(300);
   ok([...T.att_requests.values()].length === 1, 'an emergency needs what happened');
-  await st.uncheck('#r-emg'); await st.fill('#r-day', istDay(25)); await st.fill('#r-why', 'Family function'); await st.click('.sheet #go'); await st.waitForTimeout(400);
+  await st.uncheck('#r-emg'); await st.fill('#r-day', istDay(25)); await st.fill('#r-to', istDay(27)); await st.fill('#r-why', 'Family function'); await st.click('.sheet #go'); await st.waitForTimeout(400);
   const reqs = [...T.att_requests.values()];
   ok(reqs.some(r => r.kind === 'leave' && r.leave_type === 'planned' && r.emergency === false && r.day === istDay(25)), 'leave 25 days ahead is sent (type planned)');
   ok(reqs.length === 2 && reqs.every(r => r.email === STAFF && r.status === 'pending'), 'advance and leave requests waiting for Ravi');
@@ -2083,7 +2085,9 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   { const titles = await owner.$$eval('#as .asrow b', x => x.map(b => b.textContent)), mine = [...T.client_deliveries.values()].filter(d => d.wedding_key === wed.key);
     ok(titles.length === mine.length && mine.every(d => titles.includes(d.title)), 'Add jobs shows only this client\'s After shoot rows (' + titles.join(', ') + ')');
     const pen = mine.find(d => d.title === 'Pendrive');
-    await owner.check('#as input[value="' + pen.id + '"]'); await owner.fill('#aot', 'Photo selection'); await owner.uncheck('#aos'); await owner.selectOption('#ap', { index: 1 });
+    await owner.check('#as input[value="' + pen.id + '"]'); await owner.fill('#aot', 'Photo selection');
+    ok(await owner.inputValue('#aok') === 'top' && !(await owner.isChecked('#aos')), 'typing "Photo selection": kind Photo selection, "Show to client" off by itself');
+    await owner.selectOption('#ap', { index: 1 });
     const before = T.work_jobs.size; await owner.click('#go'); await owner.waitForFunction(() => /2 jobs added/.test(document.getElementById('toast').textContent));
     const sel = [...T.client_deliveries.values()].find(d => d.wedding_key === wed.key && d.title === 'Photo selection'), nj = [...T.work_jobs.values()].slice(before);
     ok(T.work_jobs.size - before === 2 && nj.some(j => j.delivery === pen.id && j.title === 'Pendrive') && sel && sel.hidden === true && nj.some(j => j.delivery === sel.id && j.title === 'Photo selection'),

@@ -151,13 +151,36 @@ ok(r.days.length === days.indexOf(d3) + 1 && day(r, d3).status === 'open', 'this
   ok(x.cuts === 3 && x.paidDays === 0, 'extra cuts 3; paid days (1 worked + 1 sick − 3) never below 0');
   ok(x.bank.sick === 0 && x.bank.used === 2, 'sick used, 2 leaves counted this year');
 
-  // carry forward into February; sick only on sick; 5 a year, the 6th double
+  // carry forward into February; sick only on sick; 6 days in a row (Mon–Sat): the 6th is cut double
   const e2 = Object.assign({}, e27, { paid_leave: 1 });
   const F = '2027-02', fd = P.monthDays(F).filter(d => wd(d) !== 0);
   x = P.monthCalc({ emp: e2, month: F, punches: [], upto: fd[5], leaves: [lv(fd[0]), lv(fd[1]), lv(fd[2]), lv(fd[3], { leave_type: 'sick' }), lv(fd[4], { leave_type: 'sick' }), lv(fd[5])] });
   ok(day(x, fd[0]).pay === 1 && day(x, fd[1]).pay === 1 && day(x, fd[2]).pay === 0, 'January\'s unused paid leave carried: 2 paid planned leaves, the 3rd unpaid');
   ok(day(x, fd[3]).pay === 1 && day(x, fd[4]).pay === 1, 'two sick leaves paid (January\'s sick carried)');
-  ok(day(x, fd[5]).cut === 1 && day(x, fd[5]).over === 1 && /over 5/.test(day(x, fd[5]).label), 'the 6th leave of the year = double cut even if approved');
+  ok(day(x, fd[5]).cut === 1 && day(x, fd[5]).over === 1 && /day 6 in a row/.test(day(x, fd[5]).label) && !day(x, fd[4]).cut, 'the 6th day in a row = double cut even if approved; the first 5 are not');
+  ok(x.bank.long === 1, 'that stretch is the year\'s long leave');
+  { // stretches (Ravi, 2 Jan 2027): a weekly off joins days; a working day breaks; no yearly total; a 2nd long leave = all days double
+    const e3 = Object.assign({}, e27, { paid_leave: 2 });
+    const M = '2027-03', md = P.monthDays(M), sat = md.find(d => wd(d) === 6), mon = md.find(d => d > sat && wd(d) === 1);
+    let y = P.monthCalc({ emp: e3, month: M, punches: [], upto: md[md.length - 1], leaves: [lv(sat), lv(mon)] });
+    ok(y.bank.long === 0 && !day(y, sat).cut && !day(y, mon).cut, 'Sat + Mon around the Sunday off = one stretch of 2 days: not a long leave');
+    const w = md.filter(d => wd(d) !== 0);
+    const spread = [w[0], w[2], w[4], w[6], w[8], w[10], w[12]];   // 7 single days, each with a working day between
+    y = P.monthCalc({ emp: e3, month: M, punches: [], upto: md[md.length - 1], leaves: spread.map(d => lv(d)) });
+    ok(spread.every(d => !day(y, d).cut) && y.bank.used === 7, '7 single leave days in a month: no yearly limit, no double cut (7 days counted)');
+    const a = w.slice(0, 3), b = w.slice(10, 13);   // two 3-day leaves in March
+    y = P.monthCalc({ emp: e3, month: M, punches: [], upto: md[md.length - 1], leaves: [lv(a[0], { day_to: a[2] }), lv(b[0], { day_to: b[2] })] });
+    ok(a.every(d => !day(y, d).cut) && b.every(d => day(y, d).cut === 1 && /2nd long leave/.test(day(y, d).label)) && y.bank.long === 2, 'a 2nd long leave (3+ days) in the same year: approved, but every day cut double');
+    // a long leave in January makes March's 3-day leave the 2nd
+    y = P.monthCalc({ emp: e3, month: M, punches: [], upto: md[md.length - 1], leaves: [lv(jd[10], { day_to: jd[12] }), lv(a[0], { day_to: a[2] })] });
+    ok(a.every(d => day(y, d).cut === 1), 'January\'s long leave counts: March\'s 3-day leave is the 2nd of the year');
+    // the last days of January + the first of February = one stretch
+    const jl = jd.slice(-2), f0 = P.monthDays('2027-02').filter(d => wd(d) !== 0)[0];
+    y = P.monthCalc({ emp: e3, month: J, punches: [], upto: jd[jd.length - 1], leaves: [lv(jl[0], { day_to: f0 })] });
+    ok(y.bank.long === 1 && y.bank.used === 2, 'a stretch across the month end (Sunday in between not counted as leave) = one long leave');
+    y = P.monthCalc({ emp: e3, month: M, punches: [], upto: md[md.length - 1], leaves: [lv(sat, { day_to: mon })] });
+    ok(y.bank.long === 0 && y.bank.used === 2, 'a Sat–Mon request: the Sunday off is not a leave day (2 days, not long)');
+  }
   // a January leave counts in February's bank and year count
   x = P.monthCalc({ emp: e2, month: F, punches: [], upto: fd[0], leaves: [lv(jd[1], { leave_type: 'sick' }), lv(fd[0])] });
   ok(x.bank.used === 2 && x.bank.sick === 1 && x.bank.paid === 1, 'bank replayed from January (' + JSON.stringify(x.bank) + ')');

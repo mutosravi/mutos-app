@@ -206,6 +206,10 @@
       '<div class="pillrow"><button type="button" class="pillbtn light" id="cx">Cancel</button><button type="button" class="pillbtn" id="go">Add</button></div>');
     const all = ws.concat(older), w = () => all.find(x => x.key === bg.querySelector('#aw').value);
     let rows = [];
+    // internal work (Photo selection, LR edit, Album selection) is team-only in After shoot by itself (2 Jan 2027, Ravi); can be ticked back
+    const TEAM_ONLY = ['top', 'lr', 'album_sel'];
+    bg.querySelector('#aok').addEventListener('change', e => { bg.querySelector('#aos').checked = !TEAM_ONLY.includes(e.target.value); });
+    bg.querySelector('#aot').addEventListener('input', e => { if (/selection|\blr\b|lightroom/i.test(e.target.value) && bg.querySelector('#aok').value === 'other') { const k = /album/i.test(e.target.value) ? 'album_sel' : /selection/i.test(e.target.value) ? 'top' : 'lr'; bg.querySelector('#aok').value = k; bg.querySelector('#aos').checked = false; } });
     bg.querySelector('#awq').addEventListener('input', e => {   // narrow the list; one match is picked straight away
       const q = e.target.value.trim().toLowerCase(), sel = bg.querySelector('#aw');
       sel.querySelectorAll('option[value]:not([value=""])').forEach(o => { o.hidden = !!q && !o.textContent.toLowerCase().includes(q); });
