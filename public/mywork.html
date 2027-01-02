@@ -69,7 +69,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 <script src="/team-photos.js"></script>
 <script src="/work-core.js"></script>
 <script src="/folder-picker.js"></script><script src="/drives-ui.js"></script>
-<script src="/deliver.js"></script>
+<script src="/deliver.js"></script><script src="/download.js"></script><script src="/photo-sel.js"></script>
 </head>
 <body>
 <main class="wrap">
@@ -109,12 +109,14 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
   $('hi').textContent = 'Hi ' + person.name.split(' ')[0];
   c.from('employees').select('email').eq('email', me.email).maybeSingle().then(r => { if (r && r.data) $('nav-att').hidden = false; }).catch(() => {});
 
-  let prio = new Map(), creqs = [];   // creqs: clients' requests tied to my jobs (087)
+  let prio = new Map(), creqs = [], selInfo = new Map();   // selInfo: photo selection of my jobs (088)   // creqs: clients' requests tied to my jobs (087)
   async function load() {
     pastList = null;
     const [j, r, pr, cq] = await Promise.all([c.from('work_jobs').select('*').eq('assignee', person.id), c.from('work_reports').select('*').eq('person', person.id).gte('day', yesterday).order('at'),
       c.from('client_priority').select('wedding_key, rank'), c.rpc('my_job_requests')]);
     creqs = cq.error || !Array.isArray(cq.data) ? [] : cq.data;
+    selInfo = new Map();
+    if (window.MutosSel) await Promise.all((j.data || []).filter(x => x.kind === 'top' || x.sel_job || x.sel_self).map(async x => { const i = await window.MutosSel.info(c, x.id); if (i && !i.error) selInfo.set(x.id, i); }));
     if (j.error) throw j.error;
     prio = new Map(((!pr.error && pr.data) || []).map(y => [y.wedding_key, y.rank]));   // the team's client priority (075); none = old order
     jobs = j.data || []; todayReps = r.error ? [] : (r.data || []);
@@ -173,7 +175,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
       const photo = W.isPhoto(j.kind), mine = ['todo', 'editing', 'rendered', 'changes'].includes(j.status);
       return '<article class="job' + (j.status === 'changes' || clientAsks(j).length ? ' chg' : '') + '" data-j="' + j.id + '"><div class="job-h"><div><b>' + esc(j.wedding_title) + '</b><div class="meta">' + esc(W.jobName(j)) + (j.round > 1 ? ' · Round ' + j.round : '') + '</div></div>' + W.pill(j.status) + '</div>' +
         '<div class="meta">' + (j.due ? (W.overdue(j) ? '<span class="late">Due ' + esc(W.dayLong(j.due)) + '</span>' : 'Due ' + esc(W.dayLong(j.due))) : 'No due date') + ' · ' + esc(W.progressText(j)) + (j.wedding_date ? ' · shot ' + esc(W.dayShort(j.wedding_date)) : '') + '</div>' +
-        (j.note ? '<div class="ans wait" style="margin-top:8px">' + esc(j.note) + '</div>' : '') + asksHtml(j) + handState(j) +
+        (j.note ? '<div class="ans wait" style="margin-top:8px">' + esc(j.note) + '</div>' : '') + asksHtml(j) + (window.MutosSel ? window.MutosSel.html(selInfo.get(j.id), {}) : '') + handState(j) +
         W.bar(j).replace('class="wbar"', 'class="wbar" style="width:auto"') +
         (mine ? '<div class="mini">' + (photo ? '<label>Photos done<input class="in" type="number" min="0" data-f="count_done" value="' + (j.count_done || 0) + '"></label><label>In total<input class="in" value="' + (j.count_total == null ? '–' : j.count_total) + '" disabled></label>'
           : '<label>Progress (%)<input class="in" type="number" min="0" max="100" data-f="progress" value="' + (j.progress || 0) + '"></label><label>&nbsp;<span></span></label>') + '</div>' +
@@ -187,6 +189,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
         '<p style="margin:8px 0 0"><button type="button" class="x" data-data>📁 Where is the data?</button></p></article>';
     }).join('') : '<div class="empty" style="margin-top:12px">No jobs right now. New jobs from the studio show up here.</div>') +
       (done.length ? '<h2 style="font-size:15px;margin:22px 0 4px">Recently finished</h2>' + done.map(j => '<div class="sent"><span>' + esc(j.wedding_title) + ' · ' + esc(W.jobName(j)) + '</span>' + W.pill('final') + '</div>').join('') : '');
+    selInfo.forEach(i => window.MutosSel.wire($('tab-jobs'), c, i, { toast, onChange: async () => { await load(); renderJobs(); } }));
     $('tab-jobs').querySelectorAll('.job').forEach(card => {
       const j = jobs.find(x => x.id === card.dataset.j);
       const save = async st => {

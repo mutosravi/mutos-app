@@ -6,7 +6,7 @@
 //   · into ONE zip file (client-zip, stored, Zip64 for big data), saved with showSaveFilePicker, else streamed by the service worker
 //     (/sw.js, /__mutos_dl/…) as an ordinary download.
 // A dropped connection in the middle of a file goes on from the last byte (Range), up to 6 times per file.
-// MutosDownload.open({ c, token, delivery, title, link, toast })
+// MutosDownload.open({ c, token, delivery, title, link, toast }) · or { c, job, title, link } for a job's selected photos (088)
 (function () {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const PHOTO = /\.(jpe?g|png|heic|heif|webp|tiff?|gif|bmp|dng|cr2|cr3|crw|nef|nrw|arw|srf|sr2|raf|orf|rw2|pef|srw|x3f|3fr|iiq|psd)$/i;
@@ -33,15 +33,15 @@
     return j;
   }
   // every file under the service's folder, with its path (subfolders kept)
-  async function walk(c, token, delivery, onFound) {
-    const top = await list(c, { token, delivery });
+  async function walk(c, base, onFound) {   // base = { token, delivery } (a client's service) or { job } (selected photos, 088)
+    const top = await list(c, base);
     const out = [], skipped = [...(top.skipped || [])];
     const take = (j, path) => { j.files.forEach(f => out.push(Object.assign({ path, kind: kindOf(f) }, f))); onFound(out); };
     take(top, []);
     const queue = (top.folders || []).map(f => ({ f, path: [clean(f.name)] }));
     while (queue.length) {
       const batch = queue.splice(0, 4);   // a few folders at a time
-      const got = await Promise.all(batch.map(q => list(c, { token, delivery, src: top.src, folder: q.f.id, fsig: q.f.sig }).then(j => ({ q, j }))));
+      const got = await Promise.all(batch.map(q => list(c, Object.assign({}, base, { src: top.src, folder: q.f.id, fsig: q.f.sig })).then(j => ({ q, j }))));
       got.forEach(({ q, j }) => { take(j, q.path); (j.skipped || []).forEach(s => skipped.push(s)); (j.folders || []).forEach(f => queue.push({ f, path: q.path.concat(clean(f.name)) })); });
     }
     return { name: top.name, files: out, skipped };
@@ -175,7 +175,7 @@
       body.innerHTML = '<div class="note">Downloading everything at once works on a computer (Chrome or Edge is best). Open this page on a computer with the same Gmail, or use <b>Open in Google Drive</b> to see the files on this phone.</div>' + foot();
       return wireFoot();
     }
-    walk(o.c, o.token, o.delivery, found => { const s = $('dl-scan'); if (s) s.textContent = 'Checking what is in the folder… ' + num(found.length) + ' files, ' + gb(found.reduce((a, f) => a + f.size, 0)); })
+    walk(o.c, o.job ? { job: o.job } : { token: o.token, delivery: o.delivery }, found => { const s = $('dl-scan'); if (s) s.textContent = 'Checking what is in the folder… ' + num(found.length) + ' files, ' + gb(found.reduce((a, f) => a + f.size, 0)); })
       .then(d => { data = d; choose(); })
       .catch(e => { body.innerHTML = '<div class="note bad">' + esc(e.message) + '</div>' + foot(); wireFoot(); });
 

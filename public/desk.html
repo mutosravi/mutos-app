@@ -66,7 +66,7 @@
 <script src="/work-core.js"></script>
 <script src="/desk-extra.js"></script>
 <script src="/folder-picker.js"></script><script src="/drives-ui.js"></script>
-<script src="/deliver.js"></script>
+<script src="/deliver.js"></script><script src="/download.js"></script><script src="/photo-sel.js"></script>
 </head>
 <body>
 <main class="wrap wide">
@@ -260,6 +260,7 @@
       '<label>Rendered to drive<input class="in" id="err" list="drives" maxlength="80" value="' + esc(j.render_drive || '') + '"></label>' +
       '<label class="wide">Link (Drive / YouTube / WeTransfer)<input class="in" id="el" type="url" maxlength="500" value="' + esc(j.link || '') + '"></label>' +
       '<label class="wide">Note<input class="in" id="en" maxlength="500" value="' + esc(j.note || '') + '"></label></div>' +
+      '<div id="esel"></div>' +
       (canWatch(j) ? '<div class="pillrow" style="margin-bottom:8px"><button type="button" class="pillbtn light" id="ewatch">▶ Watch the work' + (j.hand_at ? ' (handed over ' + esc(W.dayShort(String(j.hand_at).slice(0, 10))) + ')' : '') + '</button></div>' : '') +
       '<div class="pillrow" style="margin-bottom:8px"><button type="button" class="pillbtn light" id="chg">Client asked for changes</button><button type="button" class="pillbtn light" id="fin">Mark final ✓</button></div>' +
       (!sup && !['final', 'paused', 'sent'].includes(j.status) ? '<div class="pillrow" style="margin-bottom:8px"><button type="button" class="pillbtn light" id="up">⬆ Upload the work (editor not here)</button></div>' : '') +
@@ -289,6 +290,27 @@
       bg.remove(); await load(); renderJobs(); toast('Deleted.');
     });
     if (sup) g('#del').hidden = true; // jobs are deleted by Ravi or the manager
+    // photos selected for editing (088): link a Photo selection job of this client by hand, or "the editor selects himself"
+    const selBox = async () => {
+      const box = g('#esel'); if (!box || !window.MutosSel) return;
+      const info = await window.MutosSel.info(c, j.id);
+      if (!info) { box.innerHTML = ''; return; }
+      const fresh = jobs.find(x => x.id === j.id) || j, sels = jobs.filter(x => x.kind === 'top' && x.wedding_key === j.wedding_key);
+      const pick = j.kind === 'top' || sup ? '' : '<label class="wide" style="display:block;margin:4px 0 0;font-weight:600;font-size:13px">Photos to edit from<select class="in" id="esel-pick"><option value="">No selection</option>' +
+        '<option value="self"' + (fresh.sel_self ? ' selected' : '') + '>The editor selects himself</option>' +
+        sels.map(x => '<option value="' + esc(x.id) + '"' + (fresh.sel_job === x.id ? ' selected' : '') + '>Photo selection · ' + esc(pname(x.assignee)) + ' · ' + esc((W.STATUS[x.status] || [x.status])[0]) + '</option>').join('') + '</select></label>' +
+        (sels.length ? '' : '<p class="sub" style="margin:4px 2px 0">No Photo selection job for this client yet. Add one in Add jobs (kind: Photo selection).</p>');
+      box.innerHTML = pick + (info.error ? '' : window.MutosSel.html(info, { staff: !sup }));
+      if (!info.error) window.MutosSel.wire(box, c, info, { toast, staff: !sup, onChange: async () => { await load(); selBox(); } });
+      const sel = g('#esel-pick');
+      if (sel) sel.addEventListener('change', async () => {
+        const v = sel.value, { data, error } = await c.rpc('job_sel_link', { p_job: j.id, p_sel: v && v !== 'self' ? v : null, p_self: v === 'self' });
+        if (error || !data || data.error) { toast(error ? (/job_sel_link/.test(error.message) ? 'Run update 088 first.' : error.message) : data.error, true); return; }
+        toast(v === 'self' ? 'The editor selects the photos himself on this job.' : v ? 'Linked: ' + pname(j.assignee) + ' sees the selected photos on this job.' : 'No selection linked.');
+        await load(); selBox();
+      });
+    };
+    selBox();
     const { data } = await c.from('work_reports').select('*').eq('job', j.id).order('at', { ascending: false });
     const h = g('#hist'); if (!h) return;
     h.innerHTML = (data || []).length ? data.map(r => '<div class="rep"><b>' + esc(W.dayLong(r.day)) + '</b> · ' + esc(pname(r.person)) + ' · ' + esc([r.progress != null ? r.progress + '%' : '', r.count ? r.count + ' photos' : '', r.hours ? r.hours + ' h' : '', r.note].filter(Boolean).join(' · ')) + '</div>').join('') : 'No reports yet.';

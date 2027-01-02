@@ -10,6 +10,7 @@ const kv = new Map([['gdrive:auth', JSON.stringify({ refresh: 'rt1', root: 'ROOT
 const env = { SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: 'pub', SUPABASE_SECRET_KEY: 'sb_secret_x', GDRIVE_CLIENT_ID: 'cid', GDRIVE_CLIENT_SECRET: 'csecret', GOOGLE_SERVICE_ACCOUNT: JSON.stringify(sa),
   BACKUPS: { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kv.set(k, v); } } };
 const users = { 'tok-mgr': ['m@x.com', 'manager'], 'tok-crew': ['c@x.com', 'crew'], 'tok-owner': ['o@x.com', 'owner'], 'tok-fam': ['fam@gmail.com', null], 'tok-other': ['x@gmail.com', null] };
+const SELJOB = '55555555-5555-5555-5555-555555555555', MARKJOB = '66666666-6666-6666-6666-666666666666';
 const A = '11111111-1111-1111-1111-111111111111', B = '22222222-2222-2222-2222-222222222222', C = '33333333-3333-3333-3333-333333333333', E = '44444444-4444-4444-4444-444444444444';
 const dels = [
   { id: A, wedding_key: 'w:sharma', title: 'Raw JPGs', folder_id: 'APPFOLDER01', link: 'https://drive.google.com/drive/folders/APPFOLDER01', upload: null },   // uploaded by the app
@@ -49,6 +50,9 @@ async function fakeFetch(u, init = {}) {
   if (u === SB + '/auth/v1/user') return who(h) ? J({ email: who(h)[0] }) : J({}, 401);
   if (u.startsWith(SB + '/rest/v1/members')) { const e = decodeURIComponent(u.split('email=eq.')[1]); const r = Object.values(users).find(x => x[0] === e); return J(r && r[1] ? [{ role: r[1] }] : []); }
   if (u === SB + '/rest/v1/rpc/client_after') { const t = (h.get('Authorization') || '').slice(7), a = after[t]; return a && a.error ? J({ message: a.error }, 400) : J(a || {}); }
+  if (u === SB + '/rest/v1/rpc/job_sel_info') { const t = (h.get('Authorization') || '').slice(7), b = JSON.parse(init.body);
+    if (t === 'tok-other') return J({ error: 'Only the people on this job can see its selected photos.' });
+    return J(b.p_job === SELJOB ? { job: SELJOB, src: SELJOB, folder: 'APPFOLDER01', files: 3 } : { job: b.p_job, src: b.p_job, folder: null, place: 'M 5 › Kapoor › Selected' }); }
   if (u.startsWith(SB + '/rest/v1/client_deliveries?select=*&id=eq.')) return J(dels.filter(d => d.id === u.split('id=eq.')[1]));
   if (u === 'https://oauth2.googleapis.com/token') { const jwt = /jwt-bearer/.test(String(init.body)); tokens[jwt ? 'jwt' : 'refresh']++; return J({ access_token: jwt ? 'sa-at' : 'at', expires_in: 3600 }); }
   const src = srcOf(h);
@@ -163,5 +167,21 @@ r = await call('/api/dl/link', { tok: 'tok-owner', body: { link: 'https://drive.
 ok(r.status === 200 && r.data.single && r.data.files.length === 1 && r.data.files[0].name === 'Teaser.mp4', 'a link to one file: that file');
 r = await call(r.data.files[0].url, { get: true });
 ok(r.status === 200 && r.text.length === 120, 'and it downloads');
+
+// 088: a job's selected photos: the editor downloads the app's folder; nobody else; a selection on a drive says where it is
+{ let r = await call('/api/dl/list', { tok: 'tok-other', body: { job: SELJOB } });
+  ok(r.status === 403, 'someone not on the job cannot list its selected photos');
+  r = await call('/api/dl/list', { tok: 'tok-crew', body: { job: SELJOB } });
+  ok(r.status === 200 && r.data.files.some(f => f.name === 'IMG_0001.JPG') && r.data.folders.some(f => f.name === 'Haldi'), 'the editor lists the selection folder (files and subfolders)');
+  const sub = r.data.folders.find(f => f.name === 'Haldi');
+  let r2 = await call('/api/dl/list', { tok: 'tok-crew', body: { job: SELJOB, folder: sub.id, fsig: 'bad' } });
+  ok(r2.status === 403, 'a subfolder needs its signature');
+  r2 = await call('/api/dl/list', { tok: 'tok-crew', body: { job: SELJOB, folder: sub.id, fsig: sub.sig } });
+  ok(r2.status === 200 && r2.data.files.length === 2, 'its subfolder lists too');
+  const f = await call(r.data.files.find(x => x.name === 'IMG_0001.JPG').url, { get: true });
+  ok(f.status === 200 && f.text.length === 1000, 'a selected photo downloads');
+  r = await call('/api/dl/list', { tok: 'tok-crew', body: { job: MARKJOB } });
+  ok(r.status === 404 && /M 5 › Kapoor › Selected/.test(r.data.error), 'a selection marked on a drive: says where it is');
+}
 
 console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

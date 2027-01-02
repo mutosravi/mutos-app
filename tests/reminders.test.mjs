@@ -201,6 +201,8 @@ ok(b.title === '2 shoots tomorrow' && b.body.includes('Please confirm'), 'two sh
   ok(/^Overdue since/.test(jobNoticeText({ title: 'X', due: ist(-2) }, ist(0)).body), 'a due date already past says so');
   // 087: a client's change request reaches the job's editor
   const tc = jobNoticeText({ kind: 'changes', title: 'Reel 1', client: 'Kapoor', note: 'Use the song we sent' }, ist(0));
+  const ts = jobNoticeText({ kind: 'sel', title: 'Edited Photos', client: 'Kapoor', note: '412 photos on Google Drive' }, ist(0));
+  ok(ts.title === 'Selected photos ready: Edited Photos · Kapoor' && /412 photos/.test(ts.body), 'selection words (088): "Selected photos ready: Edited Photos · Kapoor"');
   ok(tc.title === 'Client asked for changes: Reel 1 · Kapoor' && /"Use the song we sent"/.test(tc.body) && /My work/.test(tc.body), 'change request words: "Client asked for changes: Reel 1 · Kapoor" · the client\'s words');
 }
 // work finished by editors (080): one message to the admin, co-admin and managers, marked sent

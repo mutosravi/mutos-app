@@ -77,16 +77,17 @@
   let me, c;
   try { me = await app.me(); } catch (e) { $('sub').textContent = 'Could not reach the app. Check your internet.'; return; }
   if (!me || !me.role) { location.replace('/'); return; }
-  if (!['owner', 'manager'].includes(me.role)) { $('sub').textContent = 'Only the admin and managers upload to the clients\' folders.'; return; }
+  const selOnly = /[?&]j=/.test(location.search);   // a job's photo selection (088): the selector / editor uploads too
+  if (!['owner', 'manager'].includes(me.role) && !selOnly) { $('sub').textContent = 'Only the admin and managers upload to the clients\' folders.'; return; }
   c = await app.client();
   $('sub').innerHTML = (inTab ? 'Uploads go on while you use the other tabs. Keep the Muto\'s window open.' : wide() ? 'Keep this page open until the uploads finish.' : 'Keep this page open and the screen on until the uploads finish.') +
-    ' Files go to the studio\'s Google Drive: <b>Muto\'s deliveries</b> › client › service.';
+    ' Files go to the studio\'s Google Drive: <b>Muto\'s deliveries</b> › client › ' + (selOnly ? 'Selected for editing.' : 'service.');
 
   // ── the jobs: each = one pick (a folder or files) for one service ─────────────────────────────────────────────────────────
   let jobs = [], seq = 0, target = null, picked = null, running = 0, wake = null;
   const saved = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } };
   function save() {   // what was going on, so a reload can say which uploads stopped (the files themselves cannot be kept)
-    try { localStorage.setItem(KEY, JSON.stringify(jobs.filter(j => j.files).map(j => ({ key: j.key, delivery: j.delivery, client: j.client, service: j.service, sub: j.sub, total: j.files.length, done: j.files.filter(f => f.state === 'ok' || f.state === 'skip').length, bytes: j.bytes, finished: isFinished(j), at: Date.now() })).concat(jobs.filter(j => !j.files && j.old).map(j => j.old)).slice(-30))); } catch (e) {}
+    try { localStorage.setItem(KEY, JSON.stringify(jobs.filter(j => j.files).map(j => ({ key: j.key, delivery: j.delivery, job: j.job || null, client: j.client, service: j.service, sub: j.sub, total: j.files.length, done: j.files.filter(f => f.state === 'ok' || f.state === 'skip').length, bytes: j.bytes, finished: isFinished(j), at: Date.now() })).concat(jobs.filter(j => !j.files && j.old).map(j => j.old)).slice(-30))); } catch (e) {}
   }
   const isFinished = j => j.files && j.files.every(f => f.state === 'ok' || f.state === 'skip' || f.state === 'fail');
   const active = () => jobs.filter(j => j.files && !j.paused && !isFinished(j)).length;
@@ -103,6 +104,16 @@
   // ── where to upload (from After shoot: ?d=<service>&c=<client>&s=<service title>&f=<functions>) ──────────────────────────
   async function setTarget(search) {
     const p = new URLSearchParams(search || '');
+    const jb = p.get('j');
+    if (jb) {   // a job's photo selection (088)
+      const { data, error } = await c.rpc('job_sel_info', { p_job: jb });
+      if (error || !data || data.error) { toast(error ? (/job_sel_info/.test(error.message) ? 'Run update 088 first.' : error.message) : data.error, true); return; }
+      if (!data.can_set) { toast('Only the person doing this selection, the admin or a manager can upload it.', true); return; }
+      target = { job: jb, client: data.client || 'Client', service: data.src_title || 'Photo selection', sel: true, fns: [], row: { upload_files: data.files || 0 } };
+      picked = null; drawNew();
+      try { history.replaceState(history.state, '', location.pathname); } catch (e) {}
+      return;
+    }
     const d = p.get('d'); if (!d) return;
     const { data, error } = await c.from('client_deliveries').select('*').eq('id', d).maybeSingle();
     if (error || !data) { toast(error ? error.message : 'That service is not saved yet. Save it in After shoot first.', true); return; }
@@ -118,7 +129,7 @@
     const t = target, files = picked ? picked.files : [], tot = files.reduce((a, f) => a + f.f.size, 0);
     const tops = picked ? [...new Set(files.map(f => f.dirs[0]).filter(Boolean))] : [];
     box.innerHTML = '<div class="card" id="nb">' +
-      '<div class="crumb">Muto\'s deliveries › <b>' + esc(t.client) + '</b> › <b>' + esc(t.service) + '</b>' + (t.row.upload_files ? ' · ' + t.row.upload_files + ' files there already' : '') + '</div>' +
+      '<div class="crumb">Muto\'s deliveries › <b>' + esc(t.client) + '</b> › ' + (t.sel ? 'Selected for editing › ' : '') + '<b>' + esc(t.service) + '</b>' + (t.row.upload_files ? ' · ' + t.row.upload_files + ' files there already' : '') + '</div>' +
       '<label class="lbl">Folder inside (optional)<input class="in" id="nb-sub" list="nb-fns" maxlength="100" placeholder="e.g. Haldi · leave empty to put them straight in ' + esc(t.service) + '" autocomplete="off" data-nosuggest></label>' +
       '<datalist id="nb-fns">' + t.fns.map(f => '<option value="' + esc(f) + '">').join('') + '</datalist>' +
       '<div class="pick"><button type="button" class="pillbtn light" id="nb-dir">📁 Choose a folder</button><button type="button" class="pillbtn light" id="nb-files">🖼 Choose files</button></div>' +
@@ -152,7 +163,7 @@
   function start() {
     if (!target || !picked) return;
     const sub = ($('nb-sub').value || '').trim().slice(0, 100);
-    const j = { key: 'j' + Date.now() + (++seq), delivery: target.delivery, client: target.client, service: target.service, sub, files: picked.files, bytes: picked.files.reduce((a, f) => a + f.f.size, 0),
+    const j = { key: 'j' + Date.now() + (++seq), delivery: target.delivery, job: target.job || null, client: target.client, service: target.service, sub, files: picked.files, bytes: picked.files.reduce((a, f) => a + f.f.size, 0),
       dirs: new Map(), prep: 0, prepTotal: 0, ready: false, paused: false, xhrs: new Set(), samples: [], stopped: false, started: Date.now(), link: null, error: '' };
     jobs.unshift(j); target = null; picked = null;
     drawNew(); save(); prepare(j);
@@ -165,7 +176,7 @@
     for (const k of keys) {
       if (j.dirs.has(k)) { j.prep++; continue; }
       try {
-        const r = await D.api(c, '/api/deliver/folder', { delivery: j.delivery, client: j.client, path: JSON.parse(k) });
+        const r = j.job ? await D.api(c, '/api/deliver/sel-folder', { job: j.job, path: JSON.parse(k) }) : await D.api(c, '/api/deliver/folder', { delivery: j.delivery, client: j.client, path: JSON.parse(k) });
         j.dirs.set(k, r); j.link = r.link; j.prep++; draw();
       } catch (e) { j.error = e.message; j.paused = true; setBusy(); draw(); save(); return; }
     }
@@ -193,7 +204,7 @@
     f.state = 'run'; f.base = f.sent || 0;
     const folder = j.dirs.get(JSON.stringify((j.sub ? [j.sub] : []).concat(f.dirs)));
     try {
-      if (!f.url) f.url = (await D.api(c, '/api/deliver/file', { delivery: j.delivery, folder: folder.id, sig: folder.sig, name: f.f.name, mime: f.f.type || 'application/octet-stream', size: f.f.size })).upload_url;
+      if (!f.url) f.url = (await D.api(c, j.job ? '/api/deliver/sel-file' : '/api/deliver/file', { delivery: j.delivery, job: j.job, folder: folder.id, sig: folder.sig, name: f.f.name, mime: f.f.type || 'application/octet-stream', size: f.f.size })).upload_url;
       await D.send(f.url, f.f, done => { f.sent = done; j.samples.push([Date.now(), sentOf(j)]); if (j.samples.length > 60) j.samples.shift(); drawSoon(); },
         { stop: () => j.paused || j.cancelled, from: f.acked || 0, acked: n => { f.acked = n; }, xhr: x => { j.xhrs.add(x); x.addEventListener('loadend', () => j.xhrs.delete(x)); } });
       f.state = 'ok'; f.sent = f.f.size;
@@ -207,7 +218,8 @@
   const sentOf = j => j.files.reduce((a, f) => a + (f.state === 'skip' ? 0 : f.sent || 0), 0);
   async function finish(j) {
     j.closed = true; const n = j.files.filter(f => f.state === 'ok').length;
-    try { await D.api(c, '/api/deliver/folder-done', { delivery: j.delivery, files: n }); } catch (e) {}
+    const nb = j.files.filter(f => f.state === 'ok').reduce((a, f) => a + f.f.size, 0);
+    try { if (j.job) await D.api(c, '/api/deliver/sel-done', { job: j.job, files: n, bytes: nb }); else await D.api(c, '/api/deliver/folder-done', { delivery: j.delivery, files: n }); } catch (e) { if (j.job) toast('Uploaded, but the job was not updated: ' + e.message, true); }
     setBusy(); draw(); save();
     const bad = j.files.filter(f => f.state === 'fail').length;
     toast(bad ? j.service + ': ' + bad + ' file' + (bad > 1 ? 's' : '') + ' did not upload. Tap "Try them again".' : j.client + ' › ' + j.service + ': all uploaded ✓', !!bad);
@@ -248,7 +260,7 @@
       on('.uj-retry', () => { j.files.forEach(f => { if (f.state === 'fail') { f.state = 'wait'; f.why = ''; } }); j.closed = false; pump(); });
       on('.uj-x', () => { if (!isFinished(j) && j.files && !confirm('Cancel this upload? The files already on Drive stay there.')) return; if (j.files) { j.paused = true; j.cancelled = true; j.xhrs.forEach(x => { try { x.abort(); } catch (e) {} }); }
         jobs = jobs.filter(x => x !== j); save(); setBusy(); draw(); drawNew(); });
-      on('.uj-again', () => { target = { delivery: j.old.delivery, client: j.old.client, service: j.old.service, fns: [], row: { upload_files: 0 } }; picked = null; jobs = jobs.filter(x => x !== j); save(); drawNew(); if ($('nb-sub')) $('nb-sub').value = j.old.sub || ''; window.scrollTo(0, 0); });
+      on('.uj-again', () => { target = { delivery: j.old.delivery, job: j.old.job || null, sel: !!j.old.job, client: j.old.client, service: j.old.service, fns: [], row: { upload_files: 0 } }; picked = null; jobs = jobs.filter(x => x !== j); save(); drawNew(); if ($('nb-sub')) $('nb-sub').value = j.old.sub || ''; window.scrollTo(0, 0); });
     });
     if (!target) drawNew();
   }

@@ -5,7 +5,7 @@
   let api = null, links = [], itin = [], applied = [], lastSig = new Map(), bookings = [], payments = [], packages = [], claims = [], dels = [], accounts = [], reqs = [], reqJobs = [], reviewJobs = [], peopleList = [];
   const sup = () => window.__mutosRole === 'supervisor'; // supervisor: Gmails, WhatsApp, answers, editing the form; no money
   const inr = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
-  const KIND_LABELS = [['reel', 'Reel'], ['teaser', 'Teaser'], ['trailer', 'Trailer'], ['highlight', 'Highlight film'], ['full', 'Full film'], ['top', 'Top selection'], ['lr', 'LR edit'], ['album_sel', 'Album selection'], ['album', 'Album design'], ['other', 'Other']];
+  const KIND_LABELS = [['reel', 'Reel'], ['teaser', 'Teaser'], ['trailer', 'Trailer'], ['highlight', 'Highlight film'], ['full', 'Full film'], ['top', 'Photo selection'], ['lr', 'LR edit'], ['album_sel', 'Album selection'], ['album', 'Album design'], ['other', 'Other']];
   const kindLabel = k => (KIND_LABELS.find(x => x[0] === k) || [k, k])[1];
   const itemText = it => kindLabel(it.kind) + (it.per === 'function' ? ' (each function)' : '') + (it.qty ? ' · ' + it.qty : '') + (it.note ? ' · ' + it.note : '');
   // same sums as booking_summary() in 009_bookings.sql
@@ -517,7 +517,7 @@
   }
   // editors' handed-over work (047): watch it, link it to the family's delivery line, approve → the family gets it, or ask for changes
   const canApprove = () => ['owner', 'manager'].includes(window.__mutosRole);
-  const JOBK = { reel: 'Reel', teaser: 'Teaser', trailer: 'Trailer', highlight: 'Highlight', full: 'Full video', top: 'Top selection', lr: 'Photo editing', album_sel: 'Album selection', album: 'Album design', other: 'Other' };
+  const JOBK = { reel: 'Reel', teaser: 'Teaser', trailer: 'Trailer', highlight: 'Highlight', full: 'Full video', top: 'Photo selection', lr: 'Photo editing', album_sel: 'Album selection', album: 'Album design', other: 'Other' };
   const jobLabel = j => (j.title || JOBK[j.kind] || j.kind) + (j.fn_label ? ' · ' + j.fn_label : '');
   async function reviewWin() {
     if (!api || sup()) return;

@@ -369,6 +369,8 @@ export async function notifyShootsApi(request, env, fetchFn = fetch) {
 export function jobNoticeText(n, today) {
   const name = [n.title, n.client].filter(Boolean).join(' · ') || 'a job';
   // 087: a client asked for changes on a job of his (also after it was sent)
+  // 088: the photos selected for editing are ready for this job
+  if (n.kind === 'sel') return { title: 'Selected photos ready: ' + name, body: (n.note ? n.note + ' · ' : '') + 'Open My work to download them.' };
   if (n.kind === 'changes') return { title: 'Client asked for changes: ' + name, body: (n.note ? '"' + String(n.note).slice(0, 140) + '" · ' : '') + 'Open My work to see everything the client wrote.' };
   const due = n.due ? (n.due < today ? 'overdue since ' : 'due ') + new Date(n.due + 'T12:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
   return { title: 'New job: ' + name, body: [due && due[0].toUpperCase() + due.slice(1), 'Open My work to start.'].filter(Boolean).join(' · ') };
@@ -381,12 +383,12 @@ export async function flushJobNotices(env, fetchFn = fetch) {
   const byPerson = new Map(); rows.forEach(r => { if (!byPerson.has(r.person)) byPerson.set(r.person, []); byPerson.get(r.person).push(r); });
   let sent = 0;
   for (const [person, list] of byPerson) {
-    const chg = list.filter(r => r.kind === 'changes'), fresh = list.filter(r => r.kind !== 'changes');
+    const chg = list.filter(r => r.kind === 'changes' || r.kind === 'sel'), fresh = list.filter(r => r.kind !== 'changes' && r.kind !== 'sel');
     const items = [...new Map(fresh.map(r => [r.job, r])).values()];   // a job re-given twice in a row: once
     const msg = chg.length && !items.length ? (chg.length === 1 ? jobNoticeText(chg[0], today)
-        : { title: 'Clients asked for changes (' + chg.length + ')', body: [...new Set(chg.map(n => [n.title, n.client].filter(Boolean).join(' · ')))].slice(0, 4).join(' · ') + '. Open My work to see what they wrote.' })
+        : { title: chg.every(r => r.kind === 'sel') ? 'Selected photos ready (' + chg.length + ')' : chg.every(r => r.kind === 'changes') ? 'Clients asked for changes (' + chg.length + ')' : chg.length + ' updates on your jobs', body: [...new Set(chg.map(n => [n.title, n.client].filter(Boolean).join(' · ')))].slice(0, 4).join(' · ') + '. Open My work.' })
       : items.length === 1 && !chg.length ? jobNoticeText(items[0], today)
-      : { title: items.length + ' new job' + (items.length > 1 ? 's' : '') + ' for you' + (chg.length ? ' · ' + chg.length + ' change request' + (chg.length > 1 ? 's' : '') : ''), body: items.concat(chg).slice(0, 4).map(n => [n.title, n.client].filter(Boolean).join(' · ')).join(' · ') + (items.length + chg.length > 4 ? ' …' : '') + '. Open My work.' };
+      : { title: items.length + ' new job' + (items.length > 1 ? 's' : '') + ' for you' + (chg.length ? ' · ' + chg.length + ' update' + (chg.length > 1 ? 's' : '') : ''), body: items.concat(chg).slice(0, 4).map(n => [n.title, n.client].filter(Boolean).join(' · ')).join(' · ') + (items.length + chg.length > 4 ? ' …' : '') + '. Open My work.' };
     const keys = await phoneKeys(store, [], [person]);
     const subs = keys.length ? await store.get('push_subs?select=endpoint,person_key,p256dh,auth,fails&person_key=' + inListQ(keys)) : [];
     const n = subs.length ? await deliver(env, store, subs, Object.assign(msg, { tag: 'jobs-' + person + '-' + list[list.length - 1].id, url: '/mywork.html' }), fetchFn) : 0;

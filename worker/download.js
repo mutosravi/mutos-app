@@ -11,6 +11,7 @@
 // Routes:
 //   POST /api/dl/list  { token, delivery, folder?, fsig? } → { src, name, folders [{ id, name, sig }], files [{ name, size, mime, url }], skipped [] }
 //        (signed-in family Gmail of that wedding, or the studio; the service must show its link to them: open and not past "Download till")
+//   POST /api/dl/list  { job, folder?, fsig? } → the same, for a job's selected photos (088; job_sel_info decides who)
 //   GET  /api/dl/file/<id>?d=&r=&e=&s=&n=   one file, streamed from Google (Range works), signed for 24 hours
 //   POST /api/dl/probe { delivery } → { ok, src, name, folder } | { ok: false, why, email }   (admin / manager: can the family download it?)
 //   POST /api/dl/link  { link, folder?, src?, fsig?, key? } → like list, for ANY shared Google Drive link (the Downloader, 17 Dec 2026, Ravi:
@@ -116,6 +117,7 @@ export async function downloadApi(request, env, fetchFn = fetch) {
   if (!me) return json({ error: 'Sign in again.' }, 401);
   const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
   if (p === '/api/dl/link' && request.method === 'POST') return linkList(env, fetchFn, me, body);
+  if (p === '/api/dl/list' && request.method === 'POST' && body.job) return jobList(env, fetchFn, me, body);
   const delivery = String(body.delivery || '');
   if (!/^[0-9a-f-]{36}$/i.test(delivery)) return json({ error: 'Bad request.' }, 400);
   const rows = await fetchFn(sbBase(env) + '/rest/v1/client_deliveries?select=*&id=eq.' + delivery, { headers: serverHeaders(env) });
@@ -168,6 +170,39 @@ export async function downloadApi(request, env, fetchFn = fetch) {
     return json({ src, name, folders, files, skipped });
   }
   return json({ error: 'Not found' }, 404);
+}
+
+// ---------- a job's selected photos (088): the editor of the editing job, the selector, the studio ----------
+async function jobList(env, fetchFn, me, body) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(body.job || ''))) return json({ error: 'Bad request.' }, 400);
+  const info = await rpcAs(env, fetchFn, me.token, 'job_sel_info', { p_job: body.job });
+  if (info.error) return json({ error: /job_sel_info/.test(info.error) ? 'Run supabase/088_photo_selection.sql in Supabase first.' : info.error }, 403);
+  if (!info.folder || !okId(info.folder) || !info.src) return json({ error: info.place ? 'These selected photos are on a drive, not on Google Drive: ' + info.place : 'The selected photos are not uploaded yet.' }, 404);
+  const id = info.src, src = 'a';
+  let folder = info.folder, name = '';
+  if (body.folder) {
+    if (!okId(body.folder) || body.fsig !== await hmac(signKey(env), 'dl.' + id + '.' + src + '.' + body.folder)) return json({ error: 'Start the download again.' }, 403);
+    folder = body.folder;
+  } else {
+    const r = await as(env, fetchFn, src, API + '/' + folder + '?fields=id,name,trashed');
+    const f = r.ok ? await r.json().catch(() => ({})) : {};
+    if (!f.id || f.trashed) return json({ error: 'The selection folder was deleted from Google Drive.' }, 404);
+    name = f.name || '';
+  }
+  const folders = [], files = [], skipped = []; let page = '';
+  for (let i = 0; i < 50; i++) {
+    const q = "'" + folder + "' in parents and trashed = false";
+    const r = await as(env, fetchFn, src, API + '?pageSize=1000&orderBy=name&fields=nextPageToken,files(id,name,mimeType,size,modifiedTime)&q=' + encodeURIComponent(q) + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+    if (!r.ok) return json({ error: 'Google Drive did not list the folder (' + r.status + ').' }, 502);
+    const j = await r.json().catch(() => ({}));
+    for (const f of j.files || []) {
+      if (f.mimeType === FOLDER) folders.push({ id: f.id, name: f.name, sig: await hmac(signKey(env), 'dl.' + id + '.' + src + '.' + f.id) });
+      else if (isGoogleDoc(f.mimeType)) skipped.push({ name: f.name, why: 'Google Docs file' });
+      else files.push({ name: f.name, size: Number(f.size) || 0, mime: f.mimeType || '', mtime: f.modifiedTime || null, url: await fileLink(env, f.id, src, id, f.name) });
+    }
+    if (!(page = j.nextPageToken)) break;
+  }
+  return json({ src, name, folders, files, skipped });
 }
 
 // ---------- the Downloader: any shared Google Drive link (admin / manager) ----------

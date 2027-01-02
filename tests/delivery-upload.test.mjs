@@ -6,9 +6,10 @@ const SB = 'https://sb.test';
 const kv = new Map([['gdrive:auth', JSON.stringify({ refresh: 'rt1', root: 'ROOT', account: 'studio@gmail.com' })]]);
 const env = { SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: 'pub', SUPABASE_SECRET_KEY: 'sb_secret_x', GDRIVE_CLIENT_ID: 'cid', GDRIVE_CLIENT_SECRET: 'csecret',
   BACKUPS: { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kv.set(k, v); } } };
-const users = { 'tok-owner': ['o@x.com', 'owner'], 'tok-mgr': ['m@x.com', 'manager'], 'tok-sup': ['s@x.com', 'supervisor'], 'tok-ed': ['ed@x.com', 'staff'] };
+const users = { 'tok-nobody': ['nobody@x.com', 'staff'], 'tok-owner': ['o@x.com', 'owner'], 'tok-mgr': ['m@x.com', 'manager'], 'tok-sup': ['s@x.com', 'supervisor'], 'tok-ed': ['ed@x.com', 'staff'] };
 const dels = [{ id: '11111111-1111-1111-1111-111111111111', wedding_key: 'w:sharma', title: 'Edited Photos', status: 'waiting', link: null, shared: false, folder_id: null, uploaded_at: null, upload_files: 0, expires_on: null }];
 const D1 = dels[0].id;
+const jobs = [{ id: '33333333-3333-3333-3333-333333333333', selector: 'ed@x.com', sel_folder: null }];
 const drive = new Map(), perms = [], sessions = []; let n = 1;   // drive: id → { name, parent, folder, size, trashed }
 const J = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s, headers: Object.assign({ 'Content-Type': 'application/json' }, h) });
 const who = h => users[(h.get('Authorization') || '').slice(7)] || [];
@@ -22,6 +23,11 @@ async function fakeFetch(u, init = {}) {
   if (u.startsWith(SB + '/rest/v1/client_deliveries?select=id,upload&')) return J([]);
   if (u.startsWith(SB + '/rest/v1/client_deliveries?select=id,folder_id&')) return J(dels.filter(d => d.shared && d.folder_id && d.expires_on && d.expires_on < '2026-12-10').map(d => ({ id: d.id, folder_id: d.folder_id })));
   if (u.startsWith(SB + '/rest/v1/client_deliveries?id=eq.') && m === 'PATCH') { Object.assign(dels.find(d => d.id === u.split('id=eq.')[1]), JSON.parse(init.body)); return new Response(null, { status: 204 }); }
+  // 088: photo selection (job_sel_info / job_sel_set as the signed-in person, the server writes sel_folder)
+  if (u === SB + '/rest/v1/rpc/job_sel_info') { const b = JSON.parse(init.body), me = who(h)[0], j = jobs.find(x => x.id === b.p_job); if (!j) return J({ error: 'Unknown job.' });
+    const can = ['o@x.com', 'm@x.com'].includes(me) || me === j.selector; return J(me === 'nobody@x.com' ? { error: 'Only the people on this job can see its selected photos.' } : { job: j.id, client: 'Kapoor', wedding_key: 'w:kapoor', src: j.id, src_title: 'Photo selection', folder: j.sel_folder, files: j.sel_files, can_set: can }); }
+  if (u === SB + '/rest/v1/rpc/job_sel_set') { const b = JSON.parse(init.body), j = jobs.find(x => x.id === b.p_job); j.sel_files = (j.sel_files || 0) + b.p_files; j.sel_bytes = (j.sel_bytes || 0) + b.p_bytes; return J({ ok: true }); }
+  if (u.startsWith(SB + '/rest/v1/work_jobs?id=eq.') && m === 'PATCH') { Object.assign(jobs.find(x => x.id === u.split('id=eq.')[1]), JSON.parse(init.body)); return new Response(null, { status: 204 }); }
   if (u === 'https://oauth2.googleapis.com/token') return J({ access_token: 'at', expires_in: 3600 });
   if (u.startsWith('https://www.googleapis.com/drive/v3/files?') && m === 'GET') {
     const q = decodeURIComponent(new URL(u).searchParams.get('q') || '');
@@ -96,5 +102,23 @@ ok(r.status === 200 && dels[0].shared === true && dels[0].status === 'ready' && 
 dels[0].expires_on = '2026-12-01';
 const un = await unshareExpired(env, fakeFetch);
 ok(un.unshared === 1 && perms.some(p => p.file === dels[0].folder_id && p.removed) && dels[0].shared === false, 'nightly: an expired folder stops being shared (it stays in Drive)');
+
+// 088: the photos selected for editing go to Muto's deliveries › client › Selected for editing › job; the selector uploads
+{ const JB = jobs[0].id;
+  let r = await call('/api/deliver/sel-folder', { tok: 'tok-nobody', body: { job: JB, path: [] } });
+  ok(r.status === 403, 'someone not on the job cannot upload its selection');
+  r = await call('/api/deliver/sel-folder', { tok: 'tok-ed', body: { job: JB, path: ['Haldi'] } });
+  const root = jobs[0].sel_folder;
+  ok(r.status === 200 && root && pathOf(root) === "root › Muto's deliveries › Kapoor › Selected for editing › Photo selection" && pathOf(r.data.id).endsWith('Photo selection › Haldi'), 'the selector (an editor login) uploads: ' + pathOf(r.data.id));
+  ok(r.data.link === 'https://drive.google.com/drive/folders/' + root, 'the job keeps the selection folder');
+  r = await call('/api/deliver/sel-file', { tok: 'tok-ed', body: { job: JB, folder: 'OTHER', sig: r.data.sig, name: 'DSC1.ARW', mime: '', size: 50000000 } });
+  ok(r.status === 403, 'a folder not handed out is refused');
+  r = await call('/api/deliver/sel-folder', { tok: 'tok-ed', body: { job: JB, path: ['Haldi'] } });
+  ok(jobs[0].sel_folder === root, 'a second upload uses the same folder');
+  r = await call('/api/deliver/sel-file', { tok: 'tok-ed', body: { job: JB, folder: r.data.id, sig: r.data.sig, name: 'DSC1.ARW', mime: '', size: 50000000 } });
+  ok(r.status === 200 && /^https:\/\/up\.test\//.test(r.data.upload_url) && sessions[sessions.length - 1].meta.name === 'DSC1.ARW', 'a RAW file: a Google upload opened in the selection folder');
+  r = await call('/api/deliver/sel-done', { tok: 'tok-ed', body: { job: JB, files: 412, bytes: 20600000000 } });
+  ok(r.status === 200 && jobs[0].sel_files === 412 && jobs[0].sel_bytes === 20600000000, 'the count is saved on the job (job_sel_set as the selector)');
+}
 
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED'); process.exit(fails ? 1 : 0);

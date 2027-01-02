@@ -13,6 +13,8 @@
 //   POST /api/deliver/file         { delivery, folder, sig, name, mime, size } → { upload_url }
 //   POST /api/deliver/folder-done  { delivery, files }    (counts what arrived)
 //   POST /api/deliver/share-folder { delivery } → { link } (the family's link, "anyone with the link")
+//   POST /api/deliver/sel-folder / sel-file / sel-done { job, … }   photo selection of a job (088): same as the three above, into
+//        Muto's deliveries › client › Selected for editing › job; allowed by job_sel_info(job).can_set
 // Nightly (after the backup): unshareExpired() turns sharing off for delivery files and folders past their "Download till" day.
 import { whoIs, rpcAs, rowPatch, rowGet, serverHeaders, gdrive, folderFor, driveToken, hmac } from './photos.js';
 
@@ -171,6 +173,52 @@ export async function deliverApi(request, env, fetchFn = fetch) {
     if (!pr.ok) return json({ error: pr.status === 404 ? 'The folder was deleted from Google Drive.' : 'Google Drive did not share the folder (' + pr.status + ').' }, 502);
     await patchD({ link: folderUrl(d.folder_id), shared: true, status: d.status === 'delivered' ? 'delivered' : 'ready' });
     return json({ link: folderUrl(d.folder_id) });
+  }
+  // ── Photo selection (088, 2 Jan 2027, Ravi): the selected photos of a job go from the browser straight to Google Drive, into
+  // "Muto's deliveries / <client> / Selected for editing / <job>"; the editing job's editor downloads them with Download all. Who may
+  // upload: the person the selection is assigned to (or the editor who selects himself), the admin, a manager (job_sel_info says so).
+  if (['/api/deliver/sel-folder', '/api/deliver/sel-file', '/api/deliver/sel-done'].includes(p) && request.method === 'POST') {
+    if (!/^[0-9a-f-]{36}$/i.test(String(body.job || ''))) return json({ error: 'Bad request.' }, 400);
+    const info = await rpcAs(env, fetchFn, me.token, 'job_sel_info', { p_job: body.job });
+    if (info.error) return json({ error: /job_sel_info/.test(info.error) ? 'Run supabase/088_photo_selection.sql in Supabase first.' : info.error }, 403);
+    if (!info.can_set || !info.src) return json({ error: 'Only the person doing this selection, the admin or a manager can upload it.' }, 403);
+    const src = info.src;
+    try { await driveToken(env, fetchFn); } catch (e) { return json({ error: e.message }, 503); }
+    if (p === '/api/deliver/sel-folder') {
+      const path = (Array.isArray(body.path) ? body.path : []).map(cleanName).filter(Boolean).slice(0, 12);
+      let root = info.folder && await liveFolder(env, fetchFn, info.folder) ? info.folder : null;
+      if (!root) {
+        const top = await childFolder(env, fetchFn, 'root', "Muto's deliveries", async id => shareOffice(env, fetchFn, id));
+        const client = await childFolder(env, fetchFn, top, cleanName(info.client) || cleanName(String(info.wedding_key || '').replace(/^[a-z]:/, '')) || 'Client', async () => shareOffice(env, fetchFn, top));
+        const sel = await childFolder(env, fetchFn, client, 'Selected for editing');
+        root = await childFolder(env, fetchFn, sel, cleanName(info.src_title) || 'Photo selection');
+        const r = await fetchFn(sbBase(env) + '/rest/v1/work_jobs?id=eq.' + src, { method: 'PATCH', headers: Object.assign(serverHeaders(env), { Prefer: 'return=minimal' }), body: JSON.stringify({ sel_folder: root }) });
+        if (!r.ok) return json({ error: 'Could not save the folder on the job (' + r.status + ').' }, 502);
+      }
+      let at = root; for (const name of path) at = await childFolder(env, fetchFn, at, name);
+      const files = []; let token = '';
+      for (let i = 0; i < 20; i++) {
+        const q = "'" + at + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'";
+        const r = await (await gdrive(env, fetchFn, 'https://www.googleapis.com/drive/v3/files?pageSize=1000&fields=nextPageToken,files(name,size)&q=' + encodeURIComponent(q) + (token ? '&pageToken=' + encodeURIComponent(token) : ''))).json().catch(() => ({}));
+        (r.files || []).forEach(f => files.push({ name: f.name, size: Number(f.size) || 0 }));
+        if (!(token = r.nextPageToken)) break;
+      }
+      return json({ id: at, sig: await hmac(signKey(env), 'sel.' + src + '.' + at), files, link: 'https://drive.google.com/drive/folders/' + root });
+    }
+    if (p === '/api/deliver/sel-file') {
+      const folder = String(body.folder || '');
+      if (!body.sig || body.sig !== await hmac(signKey(env), 'sel.' + src + '.' + folder)) return json({ error: 'Start the upload again from the job.' }, 403);
+      const size = Number(body.size) || 0, mime = String(body.mime || '').toLowerCase() || 'application/octet-stream';
+      const origin = request.headers.get('Origin') || url.origin;
+      const r = await gdrive(env, fetchFn, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size', {
+        method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size), Origin: origin },
+        body: JSON.stringify({ name: String(body.name || 'file').slice(0, 250), parents: [folder], description: 'Selected by ' + me.email }) });
+      const loc = r.headers.get('Location');
+      if (!r.ok || !loc) return json({ error: r.status === 403 ? 'Google Drive is full or refused the file (403).' : 'Google Drive did not accept the upload (' + r.status + ').' }, 502);
+      return json({ upload_url: loc });
+    }
+    const d = await rpcAs(env, fetchFn, me.token, 'job_sel_set', { p_job: src, p_mode: 'drive', p_files: Math.max(0, Number(body.files) || 0), p_bytes: Math.max(0, Number(body.bytes) || 0), p_place: null, p_note: null });
+    return d.error ? json({ error: d.error }, 400) : json({ ok: true });
   }
   return json({ error: 'Not found' }, 404);
 }

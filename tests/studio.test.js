@@ -253,6 +253,33 @@ function rpc(fn, a, e) {
     if (!fam && !staff(e) && role(e) !== 'supervisor') return { data: { error: 'Only the family\'s registered Gmail can see this.' }, error: null };
     return { data: { studio: "Muto's Films", phone: '+919876500000', bills: (BILLDOCS[l.wedding_key] || []), requests: [...T.client_requests.values()].filter(r => r.wedding_key === l.wedding_key).reverse() }, error: null };
   }
+  // 088: photos selected for editing
+  if (fn === 'job_sel_info' || fn === 'job_sel_set' || fn === 'job_sel_link') {
+    const j = T.work_jobs.get(a.p_job); if (!j) return { data: { error: 'Unknown job.' }, error: null };
+    const me = ([...T.people.values()].find(p => p.email === e) || {}).id, desk = staff(e) || role(e) === 'supervisor';
+    if (fn === 'job_sel_link') {
+      if (!staff(e)) return { data: { error: 'Only the admin or a manager can link a photo selection.' }, error: null };
+      const sj = a.p_sel && T.work_jobs.get(a.p_sel); if (a.p_sel && (!sj || sj.kind !== 'top' || sj.wedding_key !== j.wedding_key)) return { data: { error: 'Pick a Photo selection job.' }, error: null };
+      j.sel_job = a.p_sel || null; j.sel_self = !!a.p_self && !a.p_sel; return { data: { ok: true }, error: null };
+    }
+    if (fn === 'job_sel_set') {
+      if (!(j.kind === 'top' || j.sel_self)) return { data: { error: 'This job has no photo selection of its own.' }, error: null };
+      if (!(staff(e) || j.assignee === me)) return { data: { error: 'Only the person doing this selection, the admin or a manager can add the photos.' }, error: null };
+      if (a.p_mode === 'clear') Object.assign(j, { sel_folder: null, sel_files: null, sel_bytes: null, sel_place: null, sel_note: null, sel_at: null, sel_by: null });
+      else if (a.p_mode === 'place') Object.assign(j, { sel_place: a.p_place, sel_files: a.p_files || j.sel_files, sel_note: a.p_note || j.sel_note, sel_at: new Date().toISOString(), sel_by: e });
+      if (j.kind === 'top' && ['todo', 'editing', 'changes'].includes(j.status) && a.p_mode !== 'clear') j.status = 'rendered';
+      return { data: { ok: true }, error: null };
+    }
+    const srcId = j.kind === 'top' || j.sel_self ? j.id : j.sel_job, sj = srcId && T.work_jobs.get(srcId);
+    const sees = desk || (me && (j.assignee === me || (sj && sj.assignee === me) || [...T.work_jobs.values()].some(x => x.sel_job === j.id && x.assignee === me)));
+    if (!sees) return { data: { error: 'Only the people on this job can see its selected photos.' }, error: null };
+    const P = id => ([...T.people.values()].find(p => p.id === id) || {}).name || null;
+    return { data: { job: j.id, kind: j.kind, client: j.wedding_title, wedding_key: j.wedding_key, mode: j.kind === 'top' ? 'top' : j.sel_self ? 'self' : j.sel_job ? 'job' : null,
+      src: sj ? sj.id : null, src_title: sj ? (sj.title || 'Photo selection') : null, src_status: sj ? sj.status : null, selector: sj ? P(sj.assignee) : null,
+      folder: sj ? sj.sel_folder || null : null, files: sj ? sj.sel_files || null : null, bytes: sj ? sj.sel_bytes || null : null, place: sj ? sj.sel_place || null : null, note: sj ? sj.sel_note || null : null,
+      at: sj ? sj.sel_at || null : null, by: sj ? sj.sel_by || null : null, can_set: !!sj && (staff(e) || sj.assignee === me),
+      for: sj ? [...T.work_jobs.values()].filter(x => x.sel_job === sj.id).map(x => ({ id: x.id, title: x.title || x.kind, editor: P(x.assignee) })) : [] }, error: null };
+  }
   if (fn === 'client_request_link') {
     if (!staff(e)) return { data: { error: 'Only the admin or a manager can send a request to an editor.' }, error: null };
     const r = T.client_requests.get(a.p_id), j = a.p_job && T.work_jobs.get(a.p_job); if (!r) return { data: { error: 'Unknown request.' }, error: null };
@@ -1929,6 +1956,46 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
       ok(/colour warmer please/.test(await cr.textContent('.job[data-j="' + cj + '"]')), 'Hamza now sees that one too');
       for (let i = 0; i < 3 && await owner.$('.sb-modal-overlay'); i++) { await owner.keyboard.press('Escape'); await owner.waitForTimeout(150); }
       T.client_requests.delete(oid); T.client_requests.delete(cr1.id); T.work_jobs.delete(cj); T.client_deliveries.delete(cd);
+    }
+    { // 088 (2 Jan 2027, Ravi): photos selected for editing: a Photo selection job (Imran) linked by hand to Edited Photos (Hamza)
+      const sj2 = crypto.randomUUID(), ej = crypto.randomUUID();
+      T.work_jobs.set(sj2, { id: sj2, wedding_key: wed.key, wedding_title: wed.title, kind: 'top', title: null, assignee: PP('Imran').id, status: 'todo', progress: 0, count_done: 0, round: 1, event_ids: [] });
+      T.work_jobs.set(ej, { id: ej, wedding_key: wed.key, wedding_title: wed.title, kind: 'lr', title: 'Edited Photos', assignee: PP('Hamza').id, status: 'todo', progress: 0, count_done: 0, round: 1, event_ids: [] });
+      await owner.goto(B + '/desk.html'); await owner.waitForSelector('.jrow[data-job="' + ej + '"]', { timeout: 20000 }); await owner.click('.jrow[data-job="' + ej + '"]');
+      await owner.waitForSelector('#esel-pick');
+      ok((await owner.$$eval('#esel-pick option', o => o.map(x => x.textContent))).some(t => /Photo selection · Imran/.test(t)), 'Edited Photos job sheet: "Photos to edit from" lists this client\'s Photo selection (Imran)');
+      await owner.selectOption('#esel-pick', sj2);
+      await owner.waitForFunction(() => /Linked/.test(document.getElementById('toast').textContent));
+      ok(T.work_jobs.get(ej).sel_job === sj2, 'linked by hand');
+      await cr.goto(B + '/mywork.html'); await cr.waitForSelector('.job[data-j="' + ej + '"] .psel');
+      ok(/selected by Imran/.test(await cr.textContent('.job[data-j="' + ej + '"] .psel')) && /Waiting for the selection by Imran/.test(await cr.textContent('.job[data-j="' + ej + '"] .psel')), 'Hamza sees "Photos to edit · selected by Imran · Waiting"');
+      const ip = await as(IMRAN);
+      await ip.goto(B + '/mywork.html'); await ip.waitForSelector('.job[data-j="' + sj2 + '"] .psel [data-psel="mk"]');
+      ok(await ip.isVisible('.job[data-j="' + sj2 + '"] [data-psel="up"]') && /Photo selection/.test(await ip.textContent('.job[data-j="' + sj2 + '"]')), 'Imran\'s Photo selection job: ⬆ Upload selected photos and 📍 Mark where they are');
+      await ip.click('.job[data-j="' + sj2 + '"] [data-psel="mk"]'); await ip.waitForSelector('#ps-d');
+      await ip.click('#ps-go'); ok(/Pick the drive/.test(await ip.textContent('#ps-err')), 'no drive picked: says so');
+      const dname = await ip.$eval('#ps-d', s => s.options[1].textContent); await ip.selectOption('#ps-d', { index: 1 });
+      await ip.fill('#ps-p', 'Kapoor/Selected'); await ip.fill('#ps-n', '412'); await ip.fill('#ps-note', 'RAW only'); await ip.click('#ps-go');
+      await ip.waitForFunction(() => /The editor can see it/.test(document.getElementById('toast').textContent));
+      ok(T.work_jobs.get(sj2).sel_place === dname + ' › Kapoor › Selected' && T.work_jobs.get(sj2).status === 'rendered', 'marked: ' + dname + ' › Kapoor › Selected; the selection job is done (Rendered)');
+      await cr.reload(); await cr.waitForSelector('.job[data-j="' + ej + '"] .psel.ok');
+      const box = await cr.textContent('.job[data-j="' + ej + '"] .psel');
+      ok(box.includes(dname + ' › Kapoor › Selected') && /412 photos/.test(box) && /RAW only/.test(box), 'Hamza sees where the 412 selected photos are');
+      Object.assign(T.work_jobs.get(sj2), { sel_folder: 'FOLDER-sel-1', sel_files: 412, sel_bytes: 20600000000 });
+      await cr.reload(); await cr.waitForSelector('.job[data-j="' + ej + '"] [data-psel="dl"]');
+      ok(/412 photos/.test(await cr.textContent('.job[data-j="' + ej + '"] .psel')) && /on Google Drive/.test(await cr.textContent('.job[data-j="' + ej + '"] .psel')) && !(await cr.$('.job[data-j="' + ej + '"] [data-psel="gd"]')), 'uploaded: "412 photos · 19.2 GB on Google Drive" with ⬇ Download all (no Drive link for the editor)');
+      await cr.click('.job[data-j="' + ej + '"] [data-psel="dl"]'); await cr.waitForSelector('#mdl');
+      ok(true, '⬇ Download all opens the download window'); await cr.evaluate(() => document.getElementById('mdl').remove());
+      await ip.goto(B + '/uploads.html?j=' + sj2); await ip.waitForSelector('#nb .crumb');
+      ok(/Selected for editing/.test(await ip.textContent('#nb .crumb')), 'the Uploads page takes the selection: Muto\'s deliveries › client › Selected for editing');
+      // the editor selects himself
+      await owner.click('#cx').catch(() => {}); await owner.click('.jrow[data-job="' + ej + '"]'); await owner.waitForSelector('#esel-pick');
+      await owner.selectOption('#esel-pick', 'self'); await owner.waitForFunction(() => /selects the photos himself/.test(document.getElementById('toast').textContent));
+      ok(T.work_jobs.get(ej).sel_self && !T.work_jobs.get(ej).sel_job, '"The editor selects himself"');
+      await cr.reload(); await cr.waitForSelector('.job[data-j="' + ej + '"] .psel [data-psel="mk"]');
+      ok(/you select them/.test(await cr.textContent('.job[data-j="' + ej + '"] .psel')), 'Hamza gets Upload / Mark on his own job');
+      await ip.close(); T.work_jobs.delete(sj2); T.work_jobs.delete(ej);
+      await owner.goto(B + '/board.html'); await owner.waitForSelector('#mh-desks .desk', { timeout: 20000 });
     }
     T.client_feed.get(wed.key).data.functions.forEach((x, i) => { x.date = keepDates[i]; }); delete BILLDOCS[wed.key];
     await fam.reload(); await fam.waitForSelector('[data-open="contacts"]');

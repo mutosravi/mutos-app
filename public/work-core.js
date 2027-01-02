@@ -2,7 +2,7 @@
 (function () {
   const KINDS = [
     ['reel', 'Reel', 'video'], ['teaser', 'Teaser', 'video'], ['trailer', 'Trailer', 'video'], ['highlight', 'Highlight film', 'video'], ['full', 'Full film', 'video'],
-    ['top', 'Top selection', 'photo'], ['lr', 'LR edit', 'photo'], ['album_sel', 'Album selection', 'photo'], ['album', 'Album design', 'album'], ['other', 'Other', 'other']
+    ['top', 'Photo selection', 'photo'], ['lr', 'LR edit', 'photo'], ['album_sel', 'Album selection', 'photo'], ['album', 'Album design', 'album'], ['other', 'Other', 'other']
   ];
   const KIND = Object.fromEntries(KINDS.map(([k, label, group]) => [k, { label, group }]));
   // label, background, text colour
