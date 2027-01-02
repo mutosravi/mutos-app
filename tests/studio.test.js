@@ -863,8 +863,13 @@ const openCl = async (pg, key) => { await pg.click('.sb-modal .cl-open[data-cl="
   await st.click('.tab[data-tab="req"]'); await st.click('[data-new="advance"]'); await st.fill('#r-amt', '40000'); await st.click('.sheet #go'); await st.waitForTimeout(300);
   ok([...T.att_requests.values()].length === 0, 'advance above one month\'s salary not sent');
   await st.fill('#r-amt', '12000'); await st.fill('#r-why', 'Bike repair'); await st.click('.sheet #go'); await st.waitForTimeout(400);
-  await st.click('[data-new="leave"]'); await st.fill('#r-day', istDay(3)); await st.fill('#r-why', 'Family function'); await st.click('.sheet #go'); await st.waitForTimeout(400);
+  await st.click('[data-new="leave"]'); await st.fill('#r-day', istDay(3)); await st.fill('#r-why', 'Family function'); await st.click('.sheet #go'); await st.waitForTimeout(300);
+  ok([...T.att_requests.values()].length === 1 && /20 days notice/.test(await st.textContent('#r-hint')) && await st.$('.sheet #go'), '2027 rules: leave 3 days ahead is refused (20 days notice), the form stays');
+  await st.check('#r-emg'); await st.fill('#r-why', 'x'); await st.click('.sheet #go'); await st.waitForTimeout(300);
+  ok([...T.att_requests.values()].length === 1, 'an emergency needs what happened');
+  await st.uncheck('#r-emg'); await st.fill('#r-day', istDay(25)); await st.fill('#r-why', 'Family function'); await st.click('.sheet #go'); await st.waitForTimeout(400);
   const reqs = [...T.att_requests.values()];
+  ok(reqs.some(r => r.kind === 'leave' && r.leave_type === 'planned' && r.emergency === false && r.day === istDay(25)), 'leave 25 days ahead is sent (type planned)');
   ok(reqs.length === 2 && reqs.every(r => r.email === STAFF && r.status === 'pending'), 'advance and leave requests waiting for Ravi');
   await st.screenshot({ path: path.join(SHOTS, 'work-requests.png') });
 

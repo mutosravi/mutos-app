@@ -116,5 +116,57 @@ ok(r.days.length === days.indexOf(d3) + 1 && day(r, d3).status === 'open', 'this
   const y = P.monthCalc({ emp, month, punches: [], upto: d2, marks: [{ day: d1, set_status: 'leave', by_name: 'R', why: 'x' }, { day: d2, set_status: 'leave', by_name: 'R', why: 'y' }] });
   ok(day(y, d1).status === 'leave_paid' && day(y, d1).pay === 1 && day(y, d2).status === 'leave' && day(y, d2).pay === 0, 'marked leave uses paid leave, then unpaid');
 }
+
+// ── rules from 1 Jan 2027 ──
+{
+  const J = '2027-01', jd = P.monthDays(J).filter(d => wd(d) !== 0); // Sunday off
+  const e27 = { email: 'b@x.com', name: 'B', monthly_salary: 26000, start_time: '10:00', end_time: '18:45', weekly_off: 0, paid_leave: 0, shoot_type: 'B' };
+  const full = d => punches(d, ['in', '10:05'], ['out', '18:50']);
+  const late = (d, t) => punches(d, ['in', t], ['out', '18:50']);
+  let pu = [...full(jd[0]), ...punches(jd[1], ['in', '10:15'], ['out', '18:45']), ...late(jd[2], '10:16'), ...late(jd[3], '10:40'), ...late(jd[4], '10:59'),
+    ...late(jd[5], '10:30'), ...late(jd[6], '10:20'), ...late(jd[7], '11:00'), ...punches(jd[8], ['in', '10:00'], ['out', '17:30']),
+    ...punches(jd[9], ['in', '10:00'], ['out', '12:00'])];
+  let x = P.monthCalc({ emp: e27, month: J, punches: pu, upto: jd[9] });
+  ok(x.v2, '2027 month uses the new rules');
+  ok(day(x, jd[0]).status === 'present' && day(x, jd[0]).pay === 1 && day(x, jd[1]).status === 'present', 'punch in till 10:15 = on time, full day');
+  ok(day(x, jd[2]).status === 'late' && day(x, jd[2]).pay === 1 && day(x, jd[4]).status === 'late', '10:16 and 10:59 = late (full pay)');
+  ok(day(x, jd[5]).status === 'half' && day(x, jd[5]).pay === 0.5 && day(x, jd[5]).lateNo === 4 && /late no\. 4/.test(day(x, jd[5]).label), '4th late of the month = half day');
+  ok(day(x, jd[6]).status === 'half' && day(x, jd[6]).lateNo === 5, '5th late = half day too');
+  ok(day(x, jd[7]).status === 'half' && /came 11:00 am/.test(day(x, jd[7]).label) && !day(x, jd[7]).lateNo, 'after 10:59 = half day (not a late mark)');
+  ok(day(x, jd[8]).status === 'half' && day(x, jd[8]).pay === 0.5 && /left 5:30 pm/.test(day(x, jd[8]).label), 'check-out before own end time = half day');
+  ok(day(x, jd[9]).status === 'half' && near(day(x, jd[9]).pay, 75 / 480), 'leaving after 2 h: paid by hours (under 4 h)');
+  ok(x.lates === 5 && x.lateCut === 0, 'late marks counted, no old ½-day-per-3 cut');
+  // relief on the 2nd late moves the count: the 4th late becomes the 3rd
+  x = P.monthCalc({ emp: e27, month: J, punches: pu, upto: jd[9], marks: [{ day: jd[3], relief: true, by_name: 'Ravi', why: 'traffic' }] });
+  ok(day(x, jd[5]).status === 'late' && day(x, jd[5]).lateNo === 3 && day(x, jd[6]).status === 'half', 'relief on a late: not counted, the next late shifts');
+
+  // absence and leave
+  const lv = (d, o) => Object.assign({ kind: 'leave', status: 'approved', day: d, leave_type: 'planned' }, o);
+  x = P.monthCalc({ emp: e27, month: J, punches: [...full(jd[0])], upto: jd[5], leaves: [lv(jd[1], { leave_type: 'sick' }), lv(jd[2]), lv(jd[3], { status: 'declined' }), lv(jd[4], { status: 'pending' })] });
+  ok(day(x, jd[1]).status === 'leave_paid' && day(x, jd[1]).pay === 1 && day(x, jd[1]).cut === 0, 'approved sick leave = paid (1 a month)');
+  ok(day(x, jd[2]).status === 'leave' && day(x, jd[2]).pay === 0 && day(x, jd[2]).cut === 0, 'approved planned leave with no paid leave = unpaid, single cut');
+  ok(day(x, jd[3]).status === 'absent' && day(x, jd[3]).cut === 1 && /declined/.test(day(x, jd[3]).label), 'declined leave = double cut');
+  ok(day(x, jd[4]).cut === 1 && /not approved/.test(day(x, jd[4]).label), 'pending (unapproved) leave = double cut');
+  ok(day(x, jd[5]).status === 'absent' && day(x, jd[5]).cut === 1 && /without leave/.test(day(x, jd[5]).label), 'uninformed absence = double cut');
+  ok(x.cuts === 3 && x.paidDays === 0, 'extra cuts 3; paid days (1 worked + 1 sick − 3) never below 0');
+  ok(x.bank.sick === 0 && x.bank.used === 2, 'sick used, 2 leaves counted this year');
+
+  // carry forward into February; sick only on sick; 5 a year, the 6th double
+  const e2 = Object.assign({}, e27, { paid_leave: 1 });
+  const F = '2027-02', fd = P.monthDays(F).filter(d => wd(d) !== 0);
+  x = P.monthCalc({ emp: e2, month: F, punches: [], upto: fd[5], leaves: [lv(fd[0]), lv(fd[1]), lv(fd[2]), lv(fd[3], { leave_type: 'sick' }), lv(fd[4], { leave_type: 'sick' }), lv(fd[5])] });
+  ok(day(x, fd[0]).pay === 1 && day(x, fd[1]).pay === 1 && day(x, fd[2]).pay === 0, 'January\'s unused paid leave carried: 2 paid planned leaves, the 3rd unpaid');
+  ok(day(x, fd[3]).pay === 1 && day(x, fd[4]).pay === 1, 'two sick leaves paid (January\'s sick carried)');
+  ok(day(x, fd[5]).cut === 1 && day(x, fd[5]).over === 1 && /over 5/.test(day(x, fd[5]).label), 'the 6th leave of the year = double cut even if approved');
+  // a January leave counts in February's bank and year count
+  x = P.monthCalc({ emp: e2, month: F, punches: [], upto: fd[0], leaves: [lv(jd[1], { leave_type: 'sick' }), lv(fd[0])] });
+  ok(x.bank.used === 2 && x.bank.sick === 1 && x.bank.paid === 1, 'bank replayed from January (' + JSON.stringify(x.bank) + ')');
+  // half-day leave and absent the other half
+  x = P.monthCalc({ emp: e2, month: J, punches: [], upto: jd[0], leaves: [lv(jd[0], { half: true })] });
+  ok(day(x, jd[0]).pay === 0.5 && day(x, jd[0]).cut === 0.5, 'half-day leave, other half not in office = double cut on that half');
+  // December keeps the old rules
+  x = P.monthCalc({ emp: e27, month: '2026-12', punches: [], upto: '2026-12-02' });
+  ok(!x.v2 && day(x, '2026-12-01').cut === 0, 'December 2026 keeps the old rules');
+}
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

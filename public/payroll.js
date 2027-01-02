@@ -3,6 +3,11 @@
 // 15-min grace, late up to 1 h 30 min (3 lates = ½ day cut; the late minutes are not cut again), half day after that, short days paid by hours,
 // weekly off per person, paid leave only for some, holidays paid, working on a holiday when asked = holiday pay + day's pay,
 // shoot day: Type A = paid office day (+ later start after an evening shoot), Type B = unpaid office day (office hours paid by the hour).
+// From 1 Jan 2027 (Ravi, 2 Jan 2027; months from 2027-01 use these, earlier months the rules above):
+// punch in by 10:15 for everyone, 10:16–10:59 = late (the 4th late of a month and every late after it = half day), after 10:59 = half day,
+// check-out before the person's own end time (employees.end_time, else start + 8 h 45 min) = half day; 1 paid sick leave a month for
+// everyone + the person's paid leave, unused ones carried forward (only approved leave uses them); at most 5 leaves a year (sick included),
+// every leave day beyond 5 = double cut; a working day away without approved leave (none, pending or declined) = double cut, never paid.
 (function (root) {
   const pad = n => String(n).padStart(2, '0');
   const IST = 330; // minutes ahead of UTC
@@ -15,6 +20,7 @@
   const dayName = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const monthDays = month => { const [y, m] = month.split('-').map(Number); const n = new Date(Date.UTC(y, m, 0)).getUTCDate(); return Array.from({ length: n }, (_, i) => month + '-' + pad(i + 1)); };
   const RULES = { hours: 8, lunch: 45, grace: 15, lateUpto: 90, latesPerHalf: 3 };
+  const RULES27 = { from: '2027-01-01', onTime: 10 * 60 + 15, lateUpto: 10 * 60 + 59, lateHalfFrom: 4, sickPerMonth: 1, perYear: 5 };
 
   // one office day from its check-ins: { hours, inMin, outMin, late, kind: ok|late|half|open|missing, pay }
   function officeDay(list, start, opts) {
@@ -25,6 +31,14 @@
     if (outM == null) return { inMin: inM, kind: opts.isToday ? 'open' : 'missing', hours: 0, pay: 0 };
     const lunch = lo != null && li != null ? Math.max(0, li - lo) : RULES.lunch;
     const worked = Math.max(0, outM - inM - lunch);
+    if (opts.v2) { // 2027 rules: on time / late / half by the clock; leaving before one's own end time = half day
+      const v = opts.v2, lateBy = inM - v.onTime, early = outM < v.end;
+      let kind = lateBy <= 0 ? 'ok' : inM <= v.lateUpto ? 'late' : 'half', why = kind === 'half' ? 'came ' + fmtT(inM) : '';
+      if (early) { why = why ? why + ', left ' + fmtT(outM) : 'left ' + fmtT(outM); kind = 'half'; }
+      const pay = kind === 'half' ? (worked >= 4 * 60 ? 0.5 : Math.round(worked / (RULES.hours * 60) * 100) / 100)
+        : Math.max(0, 1 - Math.max(0, lunch - RULES.lunch) / (RULES.hours * 60)); // only a long lunch is cut, by the minute
+      return { inMin: inM, outMin: outM, late: Math.max(0, lateBy), hours: worked / 60, worked, lunchAuto: lo == null, lunch, kind, pay, why, early };
+    }
     const late = inM - start, endBy = start + RULES.hours * 60 + RULES.lunch, byHours = worked / (RULES.hours * 60);
     let kind = 'ok', pay;
     if (late <= RULES.grace) pay = Math.min(1, byHours);
@@ -47,14 +61,40 @@
     const workingDays = all.filter(d => !isOff(d)).length;
     const daily = workingDays ? Number(emp.monthly_salary || 0) / workingDays : 0;
     let leaveLeft = Number(emp.paid_leave || 0), lates = 0;
+    const v2 = month >= RULES27.from.slice(0, 7);
+    // 2027: the leave bank (sick + paid, carried forward) and the year's count, replayed from 1 Jan 2027 (or joining) to this month
+    const bank = { sick: 0, paid: 0, year: '', used: 0 };
+    const addMonth = m => { if (emp.joined && m < emp.joined.slice(0, 7)) return; bank.sick += RULES27.sickPerMonth; bank.paid += Number(emp.paid_leave || 0); };
+    const useLeave = (d, want, type) => {
+      const y = d.slice(0, 4); if (bank.year !== y) { bank.year = y; bank.used = 0; }
+      const within = Math.max(0, Math.min(want, RULES27.perYear - bank.used)), over = round2(want - within); bank.used = round2(bank.used + want);
+      let paid = 0, fromSick = 0;
+      if (type === 'sick') { fromSick = Math.min(within, bank.sick); bank.sick = round2(bank.sick - fromSick); }
+      const fromPaid = Math.min(within - fromSick, bank.paid); bank.paid = round2(bank.paid - fromPaid); paid = round2(fromSick + fromPaid);
+      return { paid, over, n: bank.used };
+    };
+    if (v2) {
+      for (let m = RULES27.from.slice(0, 7); m < month; m = addDay(m + '-28', 7).slice(0, 7)) {
+        addMonth(m);
+        monthDays(m).forEach(d => {
+          if ((emp.joined && d < emp.joined) || isOff(d) || hol(d) || shootOn.has(d)) return;
+          const mk = markOn(d);
+          if (mk && mk.set_status) { if (mk.set_status === 'leave') useLeave(d, 1, 'planned'); return; }
+          const lv = leaveOn(d); if (lv) useLeave(d, lv.half ? 0.5 : 1, lv.leave_type || 'planned');
+        });
+      }
+      addMonth(month);
+    }
+    const reqOn = d => (o.leaves || []).find(l => l.status !== 'approved' && l.day <= d && (l.day_to || l.day) >= d);
+    const onTimeFor = shift => ({ onTime: RULES27.onTime + shift, lateUpto: RULES27.lateUpto + shift, end: (emp.end_time ? hm(emp.end_time) : hm(emp.start_time) + RULES.hours * 60 + RULES.lunch) });
     const days = [];
     all.forEach(d => {
       if (d > upto) return;
       const p = punchOn.get(d) || [], sh = shootOn.get(d), h = hol(d), lv = leaveOn(d);
       const prevEvening = (shootOn.get(addDay(d, -1)) || []).some(s => /evening|full/i.test(s.slot || ''));
       const start = hm(emp.start_time) + (typeA && prevEvening ? lateNight : 0);
-      const od = officeDay(p, start, { isToday: d === today });
-      const row = { date: d, day: dayName(d), pay: 0, status: '', note: '' };
+      const od = officeDay(p, start, { isToday: d === today, v2: v2 ? onTimeFor(typeA && prevEvening ? lateNight : 0) : null });
+      const row = { date: d, day: dayName(d), pay: 0, cut: 0, status: '', note: '' };
       if (emp.joined && d < emp.joined) { row.status = 'before'; row.label = 'Before joining'; days.push(row); return; }
       const officePart = cap => od && od.kind !== 'open' && od.kind !== 'missing' ? Math.min(cap, od.worked / (RULES.hours * 60)) : 0;
       if (isOff(d)) { row.status = 'off'; row.label = 'Weekly off' + (sh ? ' · shoot' : '') + (h ? ' · ' + h.name : ''); }
@@ -78,6 +118,15 @@
         }
         else if (typeA) { row.status = 'shoot_paid'; row.pay = 1; row.label = 'On shoot (paid office day)'; }
         else { row.status = 'shoot'; row.pay = 0; row.label = 'On shoot (unpaid office day)'; }
+      } else if (lv && v2) {
+        const want = lv.half ? 0.5 : 1, type = lv.leave_type || 'planned', u = useLeave(d, want, type);
+        row.leaveType = type; row.emergency = !!lv.emergency; row.pay = u.paid; row.cut = u.over;
+        row.status = u.paid ? 'leave_paid' : 'leave';
+        row.label = (lv.half ? 'Half-day ' : '') + (type === 'sick' ? 'sick leave' : 'leave') + (u.paid ? ' (paid)' : ' (unpaid)') + (lv.emergency ? ' · emergency' : '') + ' · ' + u.n + ' of ' + RULES27.perYear + ' this year';
+        if (u.over) { row.label += ' · over ' + RULES27.perYear + ': double cut'; row.over = u.over; }
+        row.label = row.label.charAt(0).toUpperCase() + row.label.slice(1);
+        if (lv.half && od) { row.pay += officePart(0.5); row.note = 'Worked ' + fmtH(od.worked || 0); }
+        else if (lv.half && (!today || d < today)) { row.cut += 0.5; row.uninformed = 0.5; row.note = 'Other half absent without leave: double cut'; }
       } else if (lv) {
         const want = lv.half ? 0.5 : 1, paid = Math.min(want, leaveLeft); leaveLeft -= paid;
         row.status = paid ? 'leave_paid' : 'leave'; row.pay = paid; row.label = (lv.half ? 'Half-day ' : '') + (paid ? 'paid leave' : 'unpaid leave');
@@ -89,24 +138,28 @@
         else {
           row.pay = od.pay; row.hours = od.hours;
           row.status = od.kind === 'late' ? 'late' : od.kind === 'half' ? 'half' : od.pay < 1 ? 'short' : 'present';
-          row.label = { present: 'Present', late: 'Late (' + Math.round(od.late) + ' min)', half: 'Half day (came ' + fmtT(od.inMin) + ')', short: 'Short day' }[row.status] + ' · ' + fmtH(od.worked);
+          row.label = { present: 'Present', late: 'Late (' + Math.round(od.late) + ' min)', half: 'Half day (' + (od.why || 'came ' + fmtT(od.inMin)) + ')', short: 'Short day' }[row.status] + ' · ' + fmtH(od.worked);
           if (od.kind === 'late') lates++;
           if (od.lunchAuto) row.note = 'Lunch not marked: 45 min deducted';
           else if (od.lunch > RULES.lunch) row.note = 'Lunch ' + Math.round(od.lunch) + ' min';
           if (typeA && prevEvening) row.note = (row.note ? row.note + ' · ' : '') + 'Late start allowed after evening shoot';
         }
       } else if (d === today) { row.status = 'today'; row.label = 'Not checked in yet'; }
-      else { row.status = 'absent'; row.label = 'Absent'; }
+      else if (v2) {
+        const rq = reqOn(d); row.status = 'absent'; row.cut = 1; row.uninformed = 1;
+        row.label = (rq ? (rq.status === 'declined' ? 'Leave declined' : 'Leave not approved yet') : 'Absent without leave') + ' · double cut';
+      } else { row.status = 'absent'; row.label = 'Absent'; }
       if (od && od.inMin != null && !row.inAt) { row.inAt = fmtT(od.inMin); if (od.outMin != null) row.outAt = fmtT(od.outMin); }
       const mk = markOn(d);
       if (mk && row.status !== 'before') {
         const was = row.label, wasLate = row.status === 'late';
         if (mk.set_status) {
-          const st = mk.set_status;
+          const st = mk.set_status; row.cut = 0; delete row.uninformed; delete row.over;
           if (st === 'present') { row.status = 'present'; row.pay = 1; row.label = 'Present'; }
           else if (st === 'half') { row.status = 'half'; row.pay = 0.5; row.label = 'Half day'; }
           else if (st === 'absent') { row.status = 'absent'; row.pay = 0; row.label = 'Absent'; }
           else if (st === 'shoot') { row.status = typeA ? 'shoot_paid' : 'shoot'; row.pay = typeA ? 1 : 0; row.label = typeA ? 'On shoot (paid office day)' : 'On shoot (unpaid office day)'; }
+          else if (st === 'leave' && v2) { const u = useLeave(d, 1, 'planned'); row.status = u.paid ? 'leave_paid' : 'leave'; row.pay = u.paid; row.cut = u.over; row.label = (u.paid ? 'Paid leave' : 'Unpaid leave') + (u.over ? ' · over ' + RULES27.perYear + ': double cut' : ''); }
           else if (st === 'leave') { const paid = Math.min(1, leaveLeft); leaveLeft -= paid; row.status = paid ? 'leave_paid' : 'leave'; row.pay = paid; row.label = paid ? 'Paid leave' : 'Unpaid leave (no paid leave left)'; }
           if (wasLate) lates--;
           row.label += ' · marked by ' + mk.by_name; row.marked = { by: mk.by_name, why: mk.why, was };
@@ -122,8 +175,14 @@
       }
       days.push(row);
     });
-    const lateCut = Math.floor(lates / RULES.latesPerHalf) * 0.5;
-    const paidDays = Math.max(0, days.reduce((s, r) => s + r.pay, 0) - lateCut);
+    let lateHalf = 0;
+    if (v2) { // the 4th late of the month and every late after it = half day (relieved lates are not counted)
+      const lr = days.filter(r => r.status === 'late' && !r.relief); lates = lr.length;
+      lr.forEach((r, i) => { r.lateNo = i + 1; if (i + 1 >= RULES27.lateHalfFrom) { r.status = 'half'; r.pay = Math.min(r.pay, 0.5); r.lateHalf = true; lateHalf++; r.label = 'Half day (late no. ' + (i + 1) + ' this month, came ' + r.inAt + ')' + r.label.replace(/^[^·]*/, ' '); } });
+    }
+    const lateCut = v2 ? 0 : Math.floor(lates / RULES.latesPerHalf) * 0.5;
+    const cuts = round2(days.reduce((s, r) => s + (r.cut || 0), 0));
+    const paidDays = Math.max(0, days.reduce((s, r) => s + r.pay, 0) - lateCut - cuts);
     const gross = Math.round(daily * round2(paidDays)); // from the paid days shown on the payslip, so anyone can check it
     const recovery = [];
     (o.advances || []).filter(a => a.status === 'approved').forEach(a => {
@@ -144,14 +203,21 @@
     const nMarked = days.filter(r => r.marked).length, nRelief = days.filter(r => r.relief).length;
     if (nMarked) lines.push(['Days marked by hand', nMarked]);
     if (nRelief) lines.push(['Days given relief (paid full, late not counted)', nRelief]);
-    if (lates) lines.push(['Late marks', lates + (lateCut ? ' → ' + lateCut + ' day cut' : ' (3 = ½ day cut)')]);
+    if (v2) {
+      const un = round2(days.reduce((s, r) => s + (r.uninformed || 0), 0)), ov = round2(days.reduce((s, r) => s + (r.over || 0), 0));
+      if (lates) lines.push(['Late marks', lates + (lateHalf ? ' (' + lateHalf + ' from the 4th = half day)' : ' (the 4th late = half day)')]);
+      if (un) lines.push(['Away without approved leave (double cut)', un + ' → −' + un + ' more']);
+      if (ov) lines.push(['Leave over ' + RULES27.perYear + ' a year (double cut)', ov + ' → −' + ov + ' more']);
+      lines.push(['Leaves this year', (bank.year === month.slice(0, 4) ? bank.used : 0) + ' of ' + RULES27.perYear]);
+      lines.push(['Leave left (carried forward)', 'sick ' + bank.sick + ' · paid ' + bank.paid]);
+    } else if (lates) lines.push(['Late marks', lates + (lateCut ? ' → ' + lateCut + ' day cut' : ' (3 = ½ day cut)')]);
     lines.push(['Paid days', round2(paidDays)]);
     lines.push(['Salary for paid days', inr(gross)]);
     recovery.forEach(r => lines.push(['Advance recovery', '−' + inr(r.amount) + (r.left ? ' (' + inr(r.left) + ' left)' : ' (cleared)')]));
-    return { email: emp.email, name: emp.name, month, upto, workingDays, daily, days, lates, lateCut, paidDays: round2(paidDays), gross, recovery, net: gross - recTotal, lines };
+    return { email: emp.email, name: emp.name, month, upto, workingDays, daily, days, lates, lateCut, cuts, v2, bank: v2 ? { sick: bank.sick, paid: bank.paid, used: bank.year === month.slice(0, 4) ? bank.used : 0 } : null, paidDays: round2(paidDays), gross, recovery, net: gross - recTotal, lines };
   }
   function round2(n) { return Math.round(n * 100) / 100; }
   function inr(n) { return '₹' + Math.round(n).toLocaleString('en-IN'); }
-  const api = { monthCalc, monthDays, fmtT, fmtH, istMin, RULES };
+  const api = { monthCalc, monthDays, fmtT, fmtH, istMin, RULES, RULES27 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MutosPay = api;
 })(typeof window !== 'undefined' ? window : globalThis);

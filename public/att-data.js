@@ -13,14 +13,15 @@
   // everything needed to work out a month for some employees (RLS limits an employee to their own rows)
   async function loadMonth(c, month, emails) {
     const from = month + '-01', to = lastDay(month), prev = shiftMonth(month, -1) + '-28';
+    const bankFrom = from > '2027-01-01' ? '2027-01-01' : from; // 2027 rules: leave carried forward, replayed from 1 Jan 2027 (payroll.js)
     const q = (t, f) => { let x = c.from(t).select('*'); if (f) x = f(x); return x; };
     const only = x => emails && emails.length === 1 ? x.eq('email', emails[0]) : x;
     const [pu, ho, rq, st, mk] = await Promise.all([
       q('att_punch', x => only(x.gte('day', from).lte('day', to)).order('at', { ascending: true }).range(0, 9999)),
-      q('holidays', x => x.gte('day', from).lte('day', to)),
+      q('holidays', x => x.gte('day', bankFrom).lte('day', to)),
       q('att_requests', x => only(x).order('created_at', { ascending: false })),
       q('att_settings', x => x.eq('id', 1).maybeSingle()),
-      q('att_marks', x => only(x.gte('day', from).lte('day', to)).range(0, 9999)) // 084 (cancelled ones are skipped in payroll.js); without it, no marks
+      q('att_marks', x => only(x.gte('day', bankFrom).lte('day', to)).range(0, 9999)) // 084 (cancelled ones are skipped in payroll.js); without it, no marks
     ]);
     [pu, ho, rq].forEach(r => { if (r.error) throw r.error; });
     return { month, punches: pu.data || [], holidays: ho.data || [], requests: rq.data || [], settings: st.data || {}, marks: (mk && !mk.error && mk.data) || [], prevFrom: prev };

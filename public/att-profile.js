@@ -17,9 +17,10 @@
     const pl = Number(emp.paid_leave || 0);
     return [
       ['Present', n(['present', 'open']), 'ok'], ['Late', calc.lates, calc.lates >= 3 ? 'bad' : calc.lates ? 'wait' : 'ok'], ['Half days', n(['half']), n(['half']) ? 'wait' : 'ok'],
-      ['Short days', n(['short']), 'mute'], ['Leave', leaveUsed, 'mute'], ['Paid leave left', pl ? Math.max(0, pl - paidUsed) + ' of ' + pl : 'none', 'mute'],
+      ['Short days', n(['short']), 'mute'], ['Leave', leaveUsed, 'mute'], ['Paid leave left', calc.bank ? 'sick ' + calc.bank.sick + ' · paid ' + calc.bank.paid : pl ? Math.max(0, pl - paidUsed) + ' of ' + pl : 'none', 'mute'],
+      ['Leaves this year', calc.bank ? calc.bank.used + ' of 5' : '', calc.bank && calc.bank.used > 5 ? 'bad' : 'mute'], ['Double cut', calc.cuts || 0, 'bad'],
       ['Office + shoot', n(['shoot_office']), 'ok'], ['Shoot days', n(['shoot', 'shoot_paid', 'shoot_office']), 'mute'], ['Absent', n(['absent']), n(['absent']) ? 'bad' : 'ok'], ['No check-out', n(['missing']), n(['missing']) ? 'bad' : 'ok']
-    ].filter(x => x[0] === 'Present' || x[0] === 'Late' || x[0] === 'Absent' || x[0] === 'Paid leave left' || (typeof x[1] === 'number' ? x[1] > 0 : true));
+    ].filter(x => x[0] === 'Present' || x[0] === 'Late' || x[0] === 'Absent' || x[0] === 'Paid leave left' || (x[0] === 'Leaves this year' && calc.bank) || (typeof x[1] === 'number' ? x[1] > 0 : x[1] !== ''));
   }
   const TONE = { ok: ['#dcebe6', '#1f4d43'], wait: ['#f2dfa7', '#5c4410'], bad: ['#fbe2dc', '#7a2d1e'], mute: ['#efe4d6', '#2a1e22'] };
   function summaryHtml(calc, emp) {

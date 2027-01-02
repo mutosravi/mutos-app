@@ -103,7 +103,8 @@
   if (me.role === 'crew') $('to-shoots').hidden = false;
   $('hello').textContent = 'Hello, ' + String(emp.name).split(' ')[0];
   $('av').textContent = String(emp.name).charAt(0).toUpperCase();
-  $('sub').textContent = 'Your time ' + A.t12(emp.start_time) + ' · weekly off ' + A.WEEK[emp.weekly_off] + (emp.paid_leave > 0 ? ' · ' + emp.paid_leave + ' paid leave a month' : '');
+  const endOf = () => emp.end_time ? A.t12(emp.end_time) : P.fmtT((+String(emp.start_time).slice(0, 2)) * 60 + (+String(emp.start_time).slice(3, 5)) + 525);
+  $('sub').textContent = 'In by 10:15 am · out after ' + endOf() + ' · weekly off ' + A.WEEK[emp.weekly_off] + ' · 1 paid sick leave' + (emp.paid_leave > 0 ? ' + ' + emp.paid_leave + ' paid leave' : '') + ' a month';
 
   let viewMonth = A.monthOf(A.todayIST()), data = null, shoots = [], calc = null, selDay = null;
   async function load() {
@@ -204,7 +205,9 @@
     $('cal').querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => { selDay = b.dataset.d; renderMonth(); }));
     const used = new Set(calc.days.map(d => d.status));
     $('legend').innerHTML = Object.entries(A.STATUS).filter(([k]) => used.has(k)).map(([, s]) => '<span style="background:' + s[1] + ';color:' + s[2] + '">' + esc(s[0]) + '</span>').join('');
-    $('m-late').innerHTML = '<div class="ans ' + (calc.lates % 3 === 2 ? 'wait' : 'ok') + '" style="margin:0">Late marks this month: <b>' + calc.lates + '</b>' + (calc.lateCut ? ' (' + calc.lateCut + ' day cut)' : '') + ' · every 3rd = ½ day cut' + (calc.lates % 3 === 2 ? '. Next one cuts ½ day.' : '') + '</div>' + (window.MutosAttProfile ? window.MutosAttProfile.summaryHtml(calc, emp) : '');
+    $('m-late').innerHTML = (calc.v2
+      ? '<div class="ans ' + (calc.lates >= 3 ? 'wait' : 'ok') + '" style="margin:0">Late marks this month: <b>' + calc.lates + '</b> · from the 4th late, each one = half day' + (calc.lates === 3 ? '. Next one is a half day.' : '') + (calc.bank ? '<br>Leave left: sick ' + calc.bank.sick + ' · paid ' + calc.bank.paid + ' · ' + calc.bank.used + ' of 5 used this year' : '') + '</div>'
+      : '<div class="ans ' + (calc.lates % 3 === 2 ? 'wait' : 'ok') + '" style="margin:0">Late marks this month: <b>' + calc.lates + '</b>' + (calc.lateCut ? ' (' + calc.lateCut + ' day cut)' : '') + ' · every 3rd = ½ day cut' + (calc.lates % 3 === 2 ? '. Next one cuts ½ day.' : '') + '</div>') + (window.MutosAttProfile ? window.MutosAttProfile.summaryHtml(calc, emp) : '');
     const r = selDay && calc.days.find(x => x.date === selDay);
     $('m-day').innerHTML = r ? '<div class="evrow" style="cursor:default"><span class="txt"><b>' + esc(r.day + ' · ' + (r.label || '')) + '</b><span>' + esc([r.inAt ? 'In ' + r.inAt : '', r.outAt ? 'Out ' + r.outAt : '', r.note].filter(Boolean).join(' · ') || ' ') + '</span></span>' + (r.date <= A.todayIST() && !['off', 'before', 'holiday'].includes(r.status) ? '<button type="button" class="chip" data-fix="' + r.date + '">Ask to correct</button>' : '') + '</div>' : '<p class="sub">Tap a day to see its check-in times.</p>';
     const fx = $('m-day').querySelector('[data-fix]'); if (fx) fx.addEventListener('click', () => newRequest('fix', fx.dataset.fix));
@@ -216,7 +219,7 @@
   const REQ = { leave: 'Leave', fix: 'Attendance correction', advance: 'Advance' };
   const dn = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
   function reqText(r) {
-    if (r.kind === 'leave') return (r.half ? 'Half day ' : '') + 'Leave ' + dn(r.day) + (r.day_to && r.day_to !== r.day ? ' to ' + dn(r.day_to) : '');
+    if (r.kind === 'leave') return (r.emergency ? 'Emergency · ' : '') + (r.half ? 'Half day ' : '') + (r.leave_type === 'sick' ? 'Sick leave ' : 'Leave ') + dn(r.day) + (r.day_to && r.day_to !== r.day ? ' to ' + dn(r.day_to) : '');
     if (r.kind === 'fix') return 'Fix ' + dn(r.day) + ': ' + { in: 'check-in', lunch_out: 'lunch out', lunch_in: 'back from lunch', out: 'check-out' }[r.fix_kind] + ' at ' + A.t12(r.fix_time);
     return 'Advance ' + A.rs(r.amount) + (r.status === 'approved' ? ' · ' + A.rs(r.per_month) + ' a month · ' + A.rs(r.amount - r.recovered) + ' left' : '');
   }
@@ -232,19 +235,41 @@
     const open = curData().requests.filter(r => r.kind === 'advance' && r.status !== 'declined').reduce((s, r) => s + Number(r.amount) - Number(r.recovered), 0);
     const avail = Math.max(0, Number(emp.monthly_salary) - open);
     const bg = document.createElement('div'); bg.className = 'sheet-bg';
-    const body = kind === 'leave' ? '<div class="form-grid"><label>From<input type="date" class="in" id="r-day" value="' + t + '"></label><label>To <span class="hint">(optional)</span><input type="date" class="in" id="r-to"></label></div><label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0 10px"><input type="checkbox" id="r-half" style="width:20px;height:20px;accent-color:var(--rose)">Half day</label>' + (emp.paid_leave > 0 ? '<p class="sub">You have ' + emp.paid_leave + ' paid leave a month; more is unpaid.</p>' : '<p class="sub">Leave is unpaid for you, but it is recorded so it is not counted as absent.</p>')
+    const bankNow = (todayCalc() || {}).bank, in20 = new Date(Date.parse(t + 'T12:00:00Z') + 20 * 864e5).toISOString().slice(0, 10);
+    const body = kind === 'leave' ? '<div class="seg" id="r-type" role="radiogroup" style="display:flex;gap:6px;margin-bottom:10px"><button type="button" class="chip on" data-lt="planned" aria-pressed="true">Leave</button><button type="button" class="chip" data-lt="sick" aria-pressed="false">Sick</button></div>' +
+      '<div class="form-grid"><label>From<input type="date" class="in" id="r-day" value="' + in20 + '"></label><label>To <span class="hint">(optional)</span><input type="date" class="in" id="r-to"></label></div>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0 6px"><input type="checkbox" id="r-half" style="width:20px;height:20px;accent-color:var(--rose)">Half day</label>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 8px"><input type="checkbox" id="r-emg" style="width:20px;height:20px;accent-color:var(--rose)">Emergency</label>' +
+      '<p class="sub" id="r-hint"></p>' + (bankNow ? '<p class="sub">Left: sick ' + bankNow.sick + ' · paid ' + bankNow.paid + ' · ' + bankNow.used + ' of 5 leaves used this year</p>' : '')
       : kind === 'fix' ? '<div class="form-grid"><label>Day<input type="date" class="in" id="r-day" max="' + t + '" value="' + (day || t) + '"></label><label>What to fix<select class="in" id="r-kind"><option value="out">Check-out</option><option value="in">Check-in</option><option value="lunch_out">Lunch out</option><option value="lunch_in">Back from lunch</option></select></label><label>Real time<input type="time" class="in" id="r-time" value="19:00"></label></div>'
       : '<p class="sub">You can ask up to one month\'s salary in total. Available now: <b>' + A.rs(avail) + '</b>. Ravi decides how much is cut each month.</p><div class="form-grid"><label>Amount (₹)<input type="number" class="in" id="r-amt" min="1" max="' + avail + '" inputmode="numeric"></label></div>';
     bg.innerHTML = '<div class="sheet" role="dialog" aria-modal="true"><h3>' + REQ[kind] + '</h3>' + body + '<label class="form-grid" style="display:block"><span style="font-size:12px;font-weight:600;color:var(--muted)">Reason</span><textarea class="in" id="r-why" rows="2" maxlength="300" placeholder="' + (kind === 'fix' ? 'e.g. phone switched off' : kind === 'leave' ? 'e.g. family function' : 'e.g. medical') + '"></textarea></label>' +
       '<div class="pillrow" style="margin-top:12px"><button type="button" class="pillbtn light" id="cx">Cancel</button><button type="button" class="pillbtn" id="go">Send to Ravi</button></div></div>';
     document.body.appendChild(bg);
     if (what && bg.querySelector('#r-kind')) bg.querySelector('#r-kind').value = what; // check-in or check-out, picked for them
+    let ltype = 'planned';
+    const hint = () => { // 2027 rules (089): leave 20+ days ahead; sick from today; anything sooner only as an emergency
+      const h = bg.querySelector('#r-hint'); if (!h) return; const d = bg.querySelector('#r-day').value, emg = bg.querySelector('#r-emg').checked;
+      h.textContent = emg ? 'Emergency: counts only when Muto\'s approves it. Write what happened.' : ltype === 'sick' ? 'Sick leave: today or later. 1 paid sick leave a month.' : (d && d < in20 ? 'Leave needs 20 days notice (from ' + dn(in20) + '). Tick Emergency if it cannot wait.' : 'Leave needs 20 days notice. Over 5 leaves a year = double cut.');
+    };
+    bg.querySelectorAll('[data-lt]').forEach(b => b.addEventListener('click', () => {
+      ltype = b.dataset.lt; bg.querySelectorAll('[data-lt]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      if (ltype === 'sick') bg.querySelector('#r-day').value = t; hint();
+    }));
+    ['r-day', 'r-emg'].forEach(id => { const el = bg.querySelector('#' + id); if (el) el.addEventListener('change', hint); });
+    hint();
     const v = id => { const el = bg.querySelector('#' + id); return el ? (el.type === 'checkbox' ? el.checked : el.value) : null; };
     bg.querySelector('#cx').addEventListener('click', () => bg.remove());
     bg.addEventListener('click', e => { if (e.target === bg) bg.remove(); });
     bg.querySelector('#go').addEventListener('click', async () => {
       const row = { kind, reason: (v('r-why') || '').trim() };
-      if (kind === 'leave') { row.day = v('r-day'); row.day_to = v('r-to') || null; row.half = !!v('r-half'); if (!row.day) { toast('Pick the date.', true); return; } if (row.day_to && row.day_to < row.day) { toast('"To" is before "From".', true); return; } }
+      if (kind === 'leave') {
+        row.day = v('r-day'); row.day_to = v('r-to') || null; row.half = !!v('r-half'); row.leave_type = ltype; row.emergency = !!v('r-emg');
+        if (!row.day) { toast('Pick the date.', true); return; } if (row.day_to && row.day_to < row.day) { toast('"To" is before "From".', true); return; }
+        if (!row.emergency && ltype === 'planned' && row.day < in20) { toast('Leave needs 20 days notice (from ' + dn(in20) + '). For an emergency, tick Emergency.', true); return; }
+        if (!row.emergency && ltype === 'sick' && row.day < t) { toast('Sick leave for a past day: tick Emergency and write what happened.', true); return; }
+        if (row.emergency && row.reason.length < 5) { toast('Write what the emergency is.', true); return; }
+      }
       if (kind === 'fix') { row.day = v('r-day'); row.fix_kind = v('r-kind'); row.fix_time = v('r-time'); if (!row.day || !row.fix_time) { toast('Pick the day and time.', true); return; } if (!row.reason) { toast('Write why, so Ravi can approve it.', true); return; } }
       if (kind === 'advance') { row.amount = Number(v('r-amt')); if (!(row.amount > 0)) { toast('Enter the amount.', true); return; } if (row.amount > avail) { toast('Up to ' + A.rs(avail) + ' is available.', true); return; } }
       bg.querySelector('#go').disabled = true;

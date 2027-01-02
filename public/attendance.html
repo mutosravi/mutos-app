@@ -132,7 +132,7 @@
         (isToday ? '' : '<button type="button" class="chip yes" id="td-today">Today</button>') + '</div></section>' +
       '<div class="statgrid" style="margin-top:14px;grid-template-columns:repeat(4,minmax(0,1fr))"><div class="stat"><b>' + count(['open', 'present', 'late', 'half', 'short', 'shoot_office']) + '</b><span>in office</span></div><div class="stat honey"><b>' + count(['late', 'half']) + '</b><span>late</span></div><div class="stat lilac"><b>' + count(['shoot', 'shoot_paid']) + '</b><span>on shoot</span></div><div class="stat peach"><b>' + (isToday ? count(['today']) : count(['absent', 'missing'])) + '</b><span>' + (isToday ? 'not in yet' : 'absent / no check-out') + '</span></div></div>' +
       (flagged.length ? '<div class="ans wait">' + flagged.length + ' came in on today\'s holiday without being asked. Add them to the holiday\'s "asked to come in" list (Holidays tab) if you want to pay them for it.</div>' : '') +
-      '<div style="margin-top:12px">' + (rows.length ? rows.map(({ e, d }) => '<div class="card row2">' + whoBtn(e, '<b>' + esc(e.name) + '</b><div class="meta">' + esc([A.t12(e.start_time) + ' start', d.inAt ? 'in ' + d.inAt : '', d.outAt ? 'out ' + d.outAt : '', d.note].filter(Boolean).join(' · ')) + '</div>') + '<span style="display:flex;gap:6px;align-items:center">' + pill(d.status || 'today') + (decider && (owner || e.email !== me.email) ? '<button type="button" class="chip" data-prof="' + esc(e.email) + '" data-pday="' + viewDay + '" data-fix="1" title="Correct ' + esc(e.name) + '\'s times on this day">✎ Correct</button>' : '') + '</span></div>').join('') : '<div class="empty">No employees yet. Add them in People.</div>') + '</div>';
+      '<div style="margin-top:12px">' + (rows.length ? rows.map(({ e, d }) => '<div class="card row2">' + whoBtn(e, '<b>' + esc(e.name) + '</b><div class="meta">' + esc([A.t12(e.start_time) + (e.end_time ? '–' + A.t12(e.end_time) : ' start'), d.inAt ? 'in ' + d.inAt : '', d.outAt ? 'out ' + d.outAt : '', d.note].filter(Boolean).join(' · ')) + '</div>') + '<span style="display:flex;gap:6px;align-items:center">' + pill(d.status || 'today') + (decider && (owner || e.email !== me.email) ? '<button type="button" class="chip" data-prof="' + esc(e.email) + '" data-pday="' + viewDay + '" data-fix="1" title="Correct ' + esc(e.name) + '\'s times on this day">✎ Correct</button>' : '') + '</span></div>').join('') : '<div class="empty">No employees yet. Add them in People.</div>') + '</div>';
     $('td-prev').addEventListener('click', () => goDay(dayShift(viewDay, -1)));
     $('td-next').addEventListener('click', () => { if (viewDay < today) goDay(dayShift(viewDay, 1)); });
     $('td-date').addEventListener('change', e => goDay(e.target.value));
@@ -141,14 +141,18 @@
 
   // ---------- requests ----------
   const dn = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  function noticeOf(r) { // 2027 rules: 20 days notice for leave
+    const n = Math.round((Date.parse(r.day + 'T12:00:00Z') - Date.parse(new Date(r.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) + 'T12:00:00Z')) / 864e5);
+    return n <= 0 ? 'same day' : n + ' days notice';
+  }
   function reqText(r) {
-    if (r.kind === 'leave') return (r.half ? 'Half-day leave ' : 'Leave ') + dn(r.day) + (r.day_to && r.day_to !== r.day ? ' → ' + dn(r.day_to) : '');
+    if (r.kind === 'leave') return (r.emergency ? '⚠ Emergency · ' : '') + (r.half ? 'Half-day ' : '') + (r.leave_type === 'sick' ? 'sick leave ' : 'leave ') + dn(r.day) + (r.day_to && r.day_to !== r.day ? ' → ' + dn(r.day_to) : '');
     if (r.kind === 'fix') return 'Fix ' + dn(r.day) + ': ' + { in: 'check-in', lunch_out: 'lunch out', lunch_in: 'back from lunch', out: 'check-out' }[r.fix_kind] + ' at ' + A.t12(r.fix_time);
     return 'Advance ' + A.rs(r.amount) + (r.status === 'approved' ? ' · ' + A.rs(r.per_month) + '/month · ' + A.rs(r.amount - r.recovered) + ' left' : '');
   }
   function renderReq() {
     const rs = cur.requests.slice().sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.created_at.localeCompare(a.created_at));
-    $('tab-req').innerHTML = '<div class="sechead"><h2>Requests</h2></div>' + (rs.length ? rs.map(r => '<div class="card"><div class="row2"><div><b>' + esc(empOf(r.email).name) + '</b> · ' + esc(reqText(r)) + '<div class="meta">' + esc(r.reason || 'no reason given') + ' · asked ' + esc(new Date(r.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '</div></div>' +
+    $('tab-req').innerHTML = '<div class="sechead"><h2>Requests</h2></div>' + (rs.length ? rs.map(r => '<div class="card"><div class="row2"><div><b>' + esc(empOf(r.email).name) + '</b> · ' + esc(reqText(r)) + '<div class="meta">' + esc(r.reason || 'no reason given') + ' · asked ' + esc(new Date(r.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + (r.kind === 'leave' && r.day ? ' · ' + noticeOf(r) : '') + '</div></div>' +
       '<span class="pill ' + ({ pending: 'wait', approved: 'ok', declined: 'no' }[r.status]) + '">' + r.status + '</span></div>' +
       (r.status === 'pending' && canDecide(r) ? '<div class="acts"><button type="button" class="chip yes" data-ok="' + r.id + '">Approve</button><button type="button" class="chip" data-no="' + r.id + '">Decline</button></div>' : '') + '</div>').join('') : '<div class="empty">No requests.</div>') +
       (owner ? '' : mgr ? '<p class="sub">Advances and your own requests are decided by Ravi.</p>' : '<p class="sub">Only Ravi can approve requests.</p>');
@@ -234,7 +238,7 @@
   function renderPeople() {
     const todo = notSetUp();
     $('tab-people').innerHTML = '<div class="sechead"><h2>Attendance set up</h2>' + (owner ? '<button type="button" class="allbtn" id="pp-add">＋ Someone new</button>' : '') + '</div>' +
-      (emps.length ? emps.map(e => '<div class="card row2"><div>' + whoBtn(e, '<b>' + (personOfEmp(e) ? '<span class="pill mute" style="margin-right:6px">' + esc(personOfEmp(e).code) + '</span>' : '') + esc(e.name) + '</b>')  + (e.active ? '' : ' <span class="pill mute">left</span>') + '<div class="meta">' + esc([e.email, A.rs(e.monthly_salary) + '/month', A.t12(e.start_time) + ' start', 'off ' + A.WEEK[e.weekly_off], e.paid_leave > 0 ? e.paid_leave + ' paid leave/month' : 'no paid leave', e.person_key ? 'shooter · Type ' + e.shoot_type + (e.shoot_type === 'A' ? ' (shoot = paid office day)' : ' (shoot = unpaid office day)') : 'office only'].join(' · ')) + '</div></div>' +
+      (emps.length ? emps.map(e => '<div class="card row2"><div>' + whoBtn(e, '<b>' + (personOfEmp(e) ? '<span class="pill mute" style="margin-right:6px">' + esc(personOfEmp(e).code) + '</span>' : '') + esc(e.name) + '</b>')  + (e.active ? '' : ' <span class="pill mute">left</span>') + '<div class="meta">' + esc([e.email, A.rs(e.monthly_salary) + '/month', A.t12(e.start_time) + (e.end_time ? '–' + A.t12(e.end_time) : ' start'), 'off ' + A.WEEK[e.weekly_off], e.paid_leave > 0 ? e.paid_leave + ' paid leave/month' : 'no paid leave', e.person_key ? 'shooter · Type ' + e.shoot_type + (e.shoot_type === 'A' ? ' (shoot = paid office day)' : ' (shoot = unpaid office day)') : 'office only'].join(' · ')) + '</div></div>' +
         '<span style="display:flex;gap:6px"><button type="button" class="chip" data-prof="' + esc(e.email) + '">Attendance</button>' + (owner ? '<button type="button" class="chip" data-edit="' + esc(e.email) + '">Edit</button>' : '') + '</span></div>').join('') : '<div class="empty">Nobody yet. Set people up from the list below.</div>') +
       (todo.length ? '<div class="sechead" style="margin-top:18px"><h2>Not set up yet · ' + todo.length + '</h2></div><p class="sub">Everyone on the People list (Home → People). Add salary, start time and weekly off to start their attendance.</p>' +
         todo.map(p => '<div class="card row2"><div><b><span class="pill mute" style="margin-right:6px">' + esc(p.code) + '</span>' + esc(p.name) + '</b><div class="meta">' + esc(p.email || 'No Gmail yet') + '</div></div>' + (owner ? '<button type="button" class="chip" data-setup="' + p.id + '">Set up</button>' : '') + '</div>').join('') : '');
@@ -252,6 +256,7 @@
       '<label>Also on the crew list?<select class="in" id="f-pk"><option value="">No, office only</option>' + feeds.map(f => '<option value="' + esc(f.person_key) + '"' + (x.person_key === f.person_key ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></label>' +
       '<label>Monthly salary (₹)<input class="in" id="f-sal" type="number" min="0" value="' + esc(x.monthly_salary) + '"></label>' +
       '<label>Start time<input class="in" id="f-start" type="time" value="' + esc(String(x.start_time).slice(0, 5)) + '"></label>' +
+      '<label>End time<input class="in" id="f-end" type="time" value="' + esc(x.end_time ? String(x.end_time).slice(0, 5) : '') + '"><span class="hint">Check-out before it = half day. Empty = start + 8 h 45 min</span></label>' +
       '<label>Weekly off<select class="in" id="f-off">' + A.WEEK.map((w, i) => '<option value="' + i + '"' + (Number(x.weekly_off) === i ? ' selected' : '') + '>' + w + '</option>').join('') + '</select></label>' +
       '<label>Paid leave per month<input class="in" id="f-leave" type="number" min="0" max="10" step="0.5" value="' + esc(x.paid_leave) + '"><span class="hint">0 = no paid leave</span></label>' +
       '<label>Shoot days<select class="in" id="f-type"><option value="B"' + (x.shoot_type !== 'A' ? ' selected' : '') + '>Type B: unpaid office day (full shoot pay)</option><option value="A"' + (x.shoot_type === 'A' ? ' selected' : '') + '>Type A: paid office day (lower shoot pay)</option></select></label>' +
@@ -268,7 +273,9 @@
       if (!v('f-name').value.trim()) { toast('Enter the name.', true); return; }
       const row = { email, name: v('f-name').value.trim(), person_key: v('f-pk').value || null, monthly_salary: Number(v('f-sal').value) || 0, start_time: v('f-start').value || '10:00', weekly_off: Number(v('f-off').value), paid_leave: Number(v('f-leave').value) || 0,
         shoot_type: v('f-type').value, joined: v('f-join').value || null, bank: v('f-bank').value.trim() || null, active: v('f-active').checked };
-      const { error } = await c.from('employees').upsert(row);
+      const endT = v('f-end').value || null; if (endT || (x.end_time || null)) row.end_time = endT; // 089
+      let { error } = await c.from('employees').upsert(row);
+      if (error && /end_time/.test(error.message || '')) error = { message: 'End time needs the 2027 attendance rules: run supabase/089_att_rules_2027.sql in Supabase first.' };
       if (error) { toast(error.message, true); return; }
       // keep the People list's Gmail in step
       if (person && !person.email) await c.from('people').update({ email }).eq('id', person.id);
