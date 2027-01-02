@@ -536,9 +536,9 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
       ((isBill(d) || d.kind === 'purchase') && d.status !== 'cancelled' && bal(d) > 0 ? '<button type="button" class="pillbtn rose" id="dv-pay">' + (d.kind === 'purchase' ? 'Pay this' : 'Record payment') + '</button>' : '') +
       '<button type="button" class="pillbtn light" id="dv-copyas">Copy as new</button>' +
       (d.status !== 'cancelled' && !(d.paid > 0) ? '<button type="button" class="pillbtn light" id="dv-cancel">Cancel…</button>' : '') + '</div>' +
-      (q && d.booked_at && live(d) ? boardPart(d) : '') +
+      ((q || isBill(d)) && d.booked_at && live(d) ? boardPart(d) : '') +
       (isBill(d) && d.status !== 'cancelled' && !d.wedding_key && !p.wedding_key ? '<div class="warnbox" id="dv-nolink">Not linked to a client: its deliverables do not reach After shoot.<div class="acts" style="margin-top:6px"><select class="in" id="dv-lk" style="flex:1 1 220px"><option value="">Pick the client</option>' +
-        weddings.slice().sort((a, b) => String(b.last).localeCompare(String(a.last))).map(w => '<option value="' + esc(w.key) + '">' + esc(w.title) + '</option>').join('') + '</select><button type="button" class="pillbtn" id="dv-lkgo">Link to client</button></div></div>' : '') +
+        weddings.slice().sort((a, b) => String(b.last).localeCompare(String(a.last))).map(w => '<option value="' + esc(w.key) + '">' + esc(w.title) + '</option>').join('') + '</select><button type="button" class="pillbtn" id="dv-lkgo">Link to client</button></div><div class="acts" style="margin-top:6px"><span class="meta" style="flex:1 1 200px">New client? Put the bill\'s functions on the board.</span><button type="button" class="pillbtn rose" id="dv-board">＋ Put on the board</button></div></div>' : '') +
       (pays.length ? '<h4>Payments</h4><div class="lst">' + pays.map(txnRow).join('') + '</div>' : '') +
       '<div class="preview">' + S.docHtml(d, p, Object.assign({}, settings, { gstin: settings.gstin }), banks.filter(b => b.on_bills && b.active && b.kind === 'bank')) + '</div>', true);
     wire(bg); S.fillQr(bg);
@@ -572,6 +572,7 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     on('dv-edit', () => { close(bg); editDoc(d.kind, d); });
     on('dv-bill', () => { close(bg); editDoc('invoice', null, { from: d }); });
     on('dv-book', () => { close(bg); bookSheet(d); });
+    on('dv-board', () => { close(bg); bookSheet(d); }); // 090: a bill with no client puts its functions on the board
     on('dv-lost', () => { close(bg); lostSheet(d); });
     bg.querySelectorAll('[data-tbcgo]').forEach(b => b.addEventListener('click', async () => {
       const i = +b.dataset.tbcgo, inp = bg.querySelector('[data-tbcdate="' + i + '"]'), dt = inp ? inp.value : (d.lines[i] || {}).date;
@@ -617,16 +618,21 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
   function bookSheet(d) {
     const p = partyOf(d.party), wk = d.wedding_key || p.wedding_key, w0 = wk && weddings.find(x => x.key === wk);
     const name0 = (w0 && w0.title) || d.title || String(p.name || '').replace(/^(mr|mrs|ms|miss|dr|shri|smt)\.?\s+/i, '');
-    const fl = (d.lines || []).filter(isShootLine);
-    const bg = sheet('<h3>Booked: ' + esc(d.number) + '</h3><p class="sub">The functions go on the shoot board as shoots (no crew yet). The bill can come later; it changes nothing on the board.</p>' +
+    const fl = (d.lines || []).filter(isShootLine), bill = isBill(d);
+    // 090: a bill's lines may have no function or date written: filled in here (item name without the tier as a first guess)
+    const FN = /wedding|haldi|mehndi|mehendi|sangeet|engagement|ring|reception|cocktail|roka|sagan|tilak|pre.?wedding|birthday|anniversary|event|shoot|function|party|puja|pooja|lagan|phera|shaadi/i;
+    const fnGuess = l => String(l.event || '').trim() || (FN.test(l.name || '') && !/album|frame|pendrive|drive|print|calendar|extra hour/i.test(l.name || '') ? String(l.name).replace(/\s*\((standard|premium)\)\s*/i, ' ').trim() : '');
+    const lnRows = () => (d.lines || []).map((l, i) => '<div class="lrow bk-ln" data-i="' + i + '" style="cursor:default;grid-template-columns:1fr"><span class="meta">' + esc(l.name || 'Line ' + (i + 1)) + (l.ev ? ' · ✓ on the board' : '') + '</span>' +
+      (l.ev ? '' : '<span style="display:flex;gap:6px;flex-wrap:wrap"><input class="in" data-bf="event" placeholder="Function (leave empty for an item)" value="' + esc(fnGuess(l)) + '" style="flex:2 1 180px"><input class="in" type="date" data-bf="date" value="' + esc(hasDate(l) ? l.date : '') + '" style="flex:1 1 140px"><select class="in" data-bf="slot" style="flex:1 1 110px">' + ['Evening', 'Morning', 'Full day'].map(x => '<option' + ((l.slot || 'Evening') === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></span>') + '</div>').join('');
+    const bg = sheet('<h3>' + (bill ? 'Put on the board: ' : 'Booked: ') + esc(d.number) + '</h3><p class="sub">' + (bill ? 'Each function becomes a shoot on the board (no crew yet), the client shows in Clients and the bill is linked.' : 'The functions go on the shoot board as shoots (no crew yet). The bill can come later; it changes nothing on the board.') + '</p>' +
       '<div class="form-grid"><label class="wide">Client on the board<input class="in" id="bk-client" list="dl-clients" autocomplete="off" value="' + esc(name0) + '"></label>' +
       '<div class="wide meta" id="bk-match"></div>' +
       '<label>Kind of client<select class="in" id="bk-occ">' + [['wedding', 'Wedding'], ['engagement', 'Engagement'], ['anniversary', 'Anniversary'], ['birthday', 'Birthday'], ['event', 'Event'], ['other', 'Other']].map(([k, t]) => '<option value="' + k + '">' + t + '</option>').join('') + '</select></label>' +
       '<label>Contact on the day<input class="in" id="bk-cn" value="' + esc(p.name || '') + '"></label><label>Their phone<input class="in" id="bk-cp" inputmode="tel" value="' + esc(p.phone || '') + '"></label>' +
       '<label class="wide">Client Gmail (optional: their login to the client page)<input class="in" id="bk-mail" type="email" placeholder="name@gmail.com"></label></div>' +
-      '<h4>Functions</h4>' + (fl.length ? '<div class="lst">' + fl.map(l => '<div class="lrow" style="cursor:default"><span class="nm">' + esc(l.event) + '</span><span class="amt">' + (hasDate(l) ? '' : '<span class="pill wait">date to confirm</span>') + '</span><span class="meta">' + esc([hasDate(l) ? S.day(l.date) : '', l.slot, l.place, l.coverage].filter(Boolean).join(' · ')) + '</span><span></span></div>').join('') + '</div>'
+      '<h4>Functions</h4>' + (bill ? '<div class="lst" id="bk-lines">' + lnRows() + '</div><p class="meta">Lines with no date wait as "date to confirm". Albums and other items: leave the function empty.</p>' : fl.length ? '<div class="lst">' + fl.map(l => '<div class="lrow" style="cursor:default"><span class="nm">' + esc(l.event) + '</span><span class="amt">' + (hasDate(l) ? '' : '<span class="pill wait">date to confirm</span>') + '</span><span class="meta">' + esc([hasDate(l) ? S.day(l.date) : '', l.slot, l.place, l.coverage].filter(Boolean).join(' · ')) + '</span><span></span></div>').join('') + '</div>'
         : '<p class="warnbox">No line has a function (Event) written: nothing would go on the board. Edit the quotation first.</p>') +
-      '<div class="acts"><button type="button" class="pillbtn light" id="bk-x">Back</button><button type="button" class="pillbtn rose" id="bk-go"' + (fl.length ? '' : ' disabled') + '>Book and put on the board</button></div>', true);
+      '<p class="warnbox" id="bk-err" hidden></p><div class="acts"><button type="button" class="pillbtn light" id="bk-x">Back</button><button type="button" class="pillbtn rose" id="bk-go"' + (fl.length || bill ? '' : ' disabled') + '>' + (bill ? 'Put on the board' : 'Book and put on the board') + '</button></div>', true);
     const g = id => bg.querySelector('#' + id);
     const occ0 = (w0 && w0.events.find(e => e.occasion) || {}).occasion; if (occ0) g('bk-occ').value = occ0;
     const match = () => {
@@ -642,16 +648,31 @@ body.mbb .bank button { border-radius: 10px; border: 1px solid var(--line); box-
     g('bk-go').addEventListener('click', async () => {
       const title = g('bk-client').value.trim(); if (!title) { toast('Write the client\'s name for the board', true); return; }
       const w = match(), mail = g('bk-mail').value.trim();
-      if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { toast('That Gmail does not look right', true); return; }
+      const err = m => { g('bk-err').textContent = m; g('bk-err').hidden = false; toast(m, true); };
+      if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { err('That Gmail does not look right.'); return; }
+      if (bill) { // write the functions / dates typed here onto the bill's lines first
+        const nl = JSON.parse(JSON.stringify(d.lines || [])); let changed = false;
+        bg.querySelectorAll('.bk-ln').forEach(r => {
+          const i = +r.dataset.i, l = nl[i], v = k => { const x = r.querySelector('[data-bf="' + k + '"]'); return x ? x.value.trim() : null; };
+          if (!l || l.ev || v('event') === null) return;
+          const ev = v('event'), dt = v('date'), sl = v('slot');
+          if ((l.event || '') !== ev) { if (ev) l.event = ev; else delete l.event; changed = true; }
+          if (ev && dt && l.date !== dt) { l.date = dt; delete l.tbc; changed = true; }
+          if (ev && (l.slot || 'Evening') !== sl) { l.slot = sl; changed = true; }
+        });
+        if (!w && !nl.some(l => l.ev || (String(l.event || '').trim() && /^\d{4}-\d{2}-\d{2}$/.test(l.date || '')))) { err('Give at least one function a name and a date, so the client shows on the board.'); return; }
+        g('bk-go').disabled = true;
+        if (changed) { const up = await c.from('sales_docs').update({ lines: nl }).eq('id', d.id); if (up.error) { g('bk-go').disabled = false; err(errMsg(up.error)); return; } }
+      }
       g('bk-go').disabled = true;
       const r = await c.rpc('sales_book', { p_doc: d.id, p_title: title, p_key: w ? w.key : null, p_occasion: g('bk-occ').value, p_contact_name: g('bk-cn').value.trim() || null, p_contact_phone: g('bk-cp').value.trim() || null, p_emails: mail ? [mail] : null });
-      if (r.error || (r.data && r.data.error)) { g('bk-go').disabled = false; toast((r.data && r.data.error) ? r.data.error : /sales_book/.test(errMsg(r.error)) ? 'Run supabase/049_booking_to_board.sql in Supabase first.' : errMsg(r.error), true); return; }
+      if (r.error || (r.data && r.data.error)) { g('bk-go').disabled = false; const m = (r.data && r.data.error) ? r.data.error : /sales_book/.test(errMsg(r.error)) ? 'Run supabase/049_booking_to_board.sql in Supabase first.' : errMsg(r.error); err(bill && /Book from a quotation/.test(m) ? 'Run supabase/090_bill_to_board.sql in Supabase first.' : m); return; }
       close(bg); await loadBoard(); await refresh();
-      const done = sheet('<h3>Booked ✓</h3><p class="sub" id="bk-done">' + esc(bookedText(r.data)) + (r.data.login ? ' The client can sign in with ' + esc(mail) + '.' : '') + '</p>' +
+      const done = sheet('<h3>' + (bill ? 'On the board ✓' : 'Booked ✓') + '</h3><p class="sub" id="bk-done">' + esc(bookedText(r.data)) + (r.data.login ? ' The client can sign in with ' + esc(mail) + '.' : '') + '</p>' +
         '<p class="meta">Assign the crew on the board. The client page fills in once your board has synced.</p>' +
-        '<div class="acts"><button type="button" class="pillbtn light" id="bk-close">Done</button><button type="button" class="pillbtn rose" id="bk-adv">Record the advance</button></div>');
+        '<div class="acts"><button type="button" class="pillbtn light" id="bk-close">Done</button>' + (bill ? '' : '<button type="button" class="pillbtn rose" id="bk-adv">Record the advance</button>') + '</div>');
       done.querySelector('#bk-close').addEventListener('click', () => { close(done); openDoc(docs.find(x => x.id === d.id)); });
-      done.querySelector('#bk-adv').addEventListener('click', () => { close(done); payForm('in', { party: d.party }); });
+      if (done.querySelector('#bk-adv')) done.querySelector('#bk-adv').addEventListener('click', () => { close(done); payForm('in', { party: d.party }); });
     });
   }
   function lostSheet(d) {

@@ -68,7 +68,7 @@ function handle(e, d) {
     if (d.fn === 'sales_book') {   // 049 (simplified; the SQL itself is tested in rls_booking.sql)
       const a = d.args, q = T.sales_docs.get(a.p_doc);
       if (!staff(e)) return { data: { error: 'Only the admin or the manager can book.' }, error: null };
-      if (!q || q.kind !== 'quotation' || q.status === 'cancelled') return { data: { error: 'Book from a quotation.' }, error: null };
+      if (!q || !['quotation', 'invoice', 'gst_invoice'].includes(q.kind) || q.status === 'cancelled') return { data: { error: 'Put a quotation or a sales bill on the board.' }, error: null };
       const ttl = String(a.p_title || q.title || '').trim(), wk = a.p_key || q.wedding_key || 'w:' + ttl.toLowerCase(); const made = [], linked = [], tbc = [];
       bookCalls.push(JSON.parse(JSON.stringify(a)));
       q.lines = q.lines.map((l, i) => {
@@ -83,6 +83,9 @@ function handle(e, d) {
         T.docs.set('events/' + id, { collection: 'events', id, data: { id, name: nm, wedding: ttl, date: l.date, slot: l.slot || 'Evening', eventType: l.type || (/wedding/i.test(nm) ? 'full' : 'short'), coverage: l.coverage || '', location: l.place || '', contactName: a.p_contact_name || '', contactPhone: a.p_contact_phone || '', status: 'confirmed', assignments: [], equipmentIds: [], assistantIds: [], bookedFrom: q.id, ...(a.p_occasion && a.p_occasion !== 'wedding' ? { occasion: a.p_occasion } : {}) } });
         made.push({ i, id, name: nm, date: l.date }); return Object.assign({}, l, { ev: id });
       });
+      if (q.kind !== 'quotation' && !made.length && !linked.length && ![...T.docs.values()].some(x => x.collection === 'events' && String(x.data.wedding || '').toLowerCase() === ttl.toLowerCase()))
+        return { data: null, error: { message: 'Give at least one function a name and a date, so the client shows on the board.' } };   // 090
+      if (q.kind !== 'quotation') { const pt = T.parties.get(q.party); if (pt && !pt.wedding_key) pt.wedding_key = wk; }
       Object.assign(q, { wedding_key: wk, title: q.title || ttl, booked_at: q.booked_at || now(), booked_by: q.booked_by || e });
       if (q.lead && T.leads.get(q.lead)) { leadStatus(T.leads.get(q.lead), 'booked', e, { wedding_key: wk, next_follow: null, next_note: null }); llog(q.lead, 'booked', 'Booked from quotation ' + q.number, e); }
       log(e, 'Booked quotation ' + q.number);
@@ -583,6 +586,26 @@ const server = http.createServer((q, s) => { let p = decodeURIComponent(q.url.sp
   await L.waitForSelector('.preview .dlv');
   const dlv = await L.$$eval('.preview .dlv li', x => x.map(li => li.textContent));
   ok(dlv.includes('1 Trailer video') && dlv.some(t => /150 Edited photographs/.test(t)), 'one trailer for the booking, photos added up (' + dlv.join(' | ') + ')');
+
+  { // 090 (2 Jan 2027, Ravi: "I made a sales invoice but no client was added and linked"): a bill with no client puts itself on the board
+    const inv0 = [...T.sales_docs.values()].filter(x => x.kind === 'invoice').pop();
+    const pid = uid(); T.parties.set(pid, Object.assign({}, T.parties.get(inv0.party), { id: pid, name: 'Mr Kohli', phone: '9811122233', wedding_key: null }));
+    const did = uid(); T.sales_docs.set(did, Object.assign(JSON.parse(JSON.stringify(inv0)), { id: did, number: 'MF/SL/26-27/999', party: pid, wedding_key: null, title: null, booked_at: null, token: uid(), paid: 0,
+      lines: [{ name: 'Wedding (Standard)', qty: 1, rate: 150000, gst: 0 }, { name: 'Album 30 sheets', qty: 1, rate: 20000, gst: 0 }] }));
+    await L.goto(B + '/sales.html?doc=' + did); await L.waitForSelector('#dv-board');
+    await L.click('#dv-board'); await L.waitForSelector('#bk-lines');
+    ok(await L.inputValue('#bk-client') === 'Kohli' && await L.inputValue('.bk-ln[data-i="0"] [data-bf="event"]') === 'Wedding' && await L.inputValue('.bk-ln[data-i="1"] [data-bf="event"]') === '',
+      'bill → Put on the board: client "Kohli", the Wedding line offered as a function, the album left as an item');
+    await L.click('#bk-go'); await L.waitForFunction(() => !document.getElementById('bk-err').hidden);
+    ok(/at least one function a name and a date/.test(await L.textContent('#bk-err')) && !T.sales_docs.get(did).wedding_key, 'no date on any function: refused, the reason shown in the window');
+    await L.fill('.bk-ln[data-i="0"] [data-bf="date"]', istDay(30)); await L.click('#bk-go'); await L.waitForSelector('#bk-done');
+    const kd = T.sales_docs.get(did), kev = [...T.docs.values()].filter(x => x.collection === 'events' && x.data.wedding === 'Kohli');
+    ok(kev.length === 1 && kev[0].data.date === istDay(30) && kd.wedding_key === 'w:kohli' && T.parties.get(pid).wedding_key === 'w:kohli' && kd.lines[0].ev === kev[0].id && !kd.lines[1].event && kd.total === inv0.total,
+      'Kohli Wedding is on the board, the bill and the party are linked to the client, the album stays an item, the total is unchanged');
+    ok(/On the board ✓/.test(await L.textContent('.sheet')) && !(await L.$('#bk-adv')), '"On the board ✓" (no "Record the advance" for a bill)');
+    await L.click('#bk-close'); await L.waitForSelector('.sheet h4');
+    ok(!(await L.$('#dv-nolink')) && /✓ Kohli Wedding/.test(await L.textContent('.sheet')), 'the bill no longer says "not linked" and shows what is on the board');
+  }
 
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await b.close(); server.close();
