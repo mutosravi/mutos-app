@@ -191,5 +191,11 @@ ok(r.days.length === days.indexOf(d3) + 1 && day(r, d3).status === 'open', 'this
   x = P.monthCalc({ emp: e27, month: '2026-12', punches: [], upto: '2026-12-02' });
   ok(!x.v2 && day(x, '2026-12-01').cut === 0, 'December 2026 keeps the old rules');
 }
+{ // which shoot it was (2 Jan 2027, Ravi)
+  const e = { email: 'c@x.com', name: 'C', monthly_salary: 26000, start_time: '10:00', weekly_off: 0, paid_leave: 0, shoot_type: 'B' };
+  const r = P.monthCalc({ emp: e, month: '2027-01', upto: '2027-01-05', shoots: [{ date: '2027-01-04', slot: 'Evening', shoot: 'Sharma Haldi', venue: 'Taj Lucknow' }] });
+  const d = r.days.find(x => x.date === '2027-01-04');
+  ok(d.status === 'shoot' && d.shootText === 'Sharma Haldi (Evening) · Taj Lucknow' && /^Shoot: Sharma Haldi/.test(d.note), 'an "on shoot" day names the shoot (' + d.note + ')');
+}
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

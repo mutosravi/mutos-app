@@ -31,7 +31,7 @@
     const ks = (keys || []).filter(Boolean); if (!ks.length) return new Map();
     const { data, error } = await c.from('crew_feed').select('person_key, data').in('person_key', ks);
     if (error) return new Map();
-    return new Map((data || []).map(r => [r.person_key, ((r.data && r.data.shoots) || []).map(s => ({ date: s.date, slot: s.slot }))]));
+    return new Map((data || []).map(r => [r.person_key, ((r.data && r.data.shoots) || []).map(s => ({ date: s.date, slot: s.slot, shoot: s.shoot || '', venue: s.venue || '' }))]));
   }
   function calcFor(emp, d, shoots, opts) {
     const mine = x => x.email === emp.email;

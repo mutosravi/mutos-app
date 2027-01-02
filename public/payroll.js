@@ -203,6 +203,11 @@
           row.note = (row.note ? row.note + ' · ' : '') + 'Late not counted · Why: ' + mk.why;
         }
       }
+      // which shoot it was (2 Jan 2027, Ravi: "when it shows 'on shoot', please also show which shoot it was")
+      if (sh && row.status !== 'before') {
+        row.shootText = sh.filter(x => x.shoot).map(x => x.shoot + (x.slot ? ' (' + x.slot + ')' : '') + (x.venue ? ' · ' + x.venue : '')).join(', ');
+        if (row.shootText) row.note = 'Shoot: ' + row.shootText + (row.note ? ' · ' + row.note : '');
+      }
       days.push(row);
     });
     let lateHalf = 0;

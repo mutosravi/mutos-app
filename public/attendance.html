@@ -94,7 +94,7 @@
     if (e.error) throw e.error;
     emps = e.data || []; feeds = f.error ? [] : (f.data || []);
     try { const pr = await c.from('people').select('id, code, name, email, crew_keys, active').order('code'); people = pr.error ? [] : (pr.data || []); } catch (x) { people = []; }
-    shootsBy = new Map(feeds.map(r => [r.person_key, ((r.data && r.data.shoots) || []).map(s => ({ date: s.date, slot: s.slot }))]));
+    shootsBy = new Map(feeds.map(r => [r.person_key, ((r.data && r.data.shoots) || []).map(s => ({ date: s.date, slot: s.slot, shoot: s.shoot || '', venue: s.venue || '' }))]));
     cur = await A.loadMonth(c, A.monthOf(today));
     const pend = cur.requests.filter(r => r.status === 'pending').length; $('nav-req').textContent = pend || ''; $('nav-req').hidden = !pend;
   }
